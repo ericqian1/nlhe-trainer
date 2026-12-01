@@ -4,6 +4,8 @@ import { gradeDecision } from './grade.js';
 import { gridKey, comboCount } from './cards.js';
 import { $, h, fill, cardEl } from './dom.js';
 import { initEquity, renderEquity } from './equity-ui.js';
+import { renderDrills } from './drill-ui.js';
+import { renderSolver } from './solver-ui.js';
 
 const STORE_KEY = 'nlhe-trainer:table:v1';
 const DEFAULT_TABLE = ['casual', 'omc', 'casual', 'pro', 'tilted', 'casual', 'omc', 'pro', 'casual'];
@@ -61,10 +63,12 @@ function actionName(action, ctx) {
 
 // ---- screens ----------------------------------------------------------------------
 
+const SCREENS = ['train', 'drills', 'solver', 'equity', 'ranges', 'setup'];
+
 function showScreen(name) {
   app.screen = name;
   history.replaceState(null, '', `#${name}`);
-  for (const s of ['train', 'equity', 'ranges', 'setup']) $(`#screen-${s}`).hidden = s !== name;
+  for (const s of SCREENS) $(`#screen-${s}`).hidden = s !== name;
   for (const b of document.querySelectorAll('nav.tabs button')) b.classList.toggle('active', b.dataset.screen === name);
   if (name === 'train') {
     if (!app.hand || (app.tableDirty && app.hand.over)) nextHand();
@@ -73,6 +77,8 @@ function showScreen(name) {
   if (name === 'ranges') renderRanges();
   if (name === 'setup') renderSetup();
   if (name === 'equity') renderEquity();
+  if (name === 'drills') renderDrills();
+  if (name === 'solver') renderSolver();
 }
 
 function renderStats() {
@@ -466,7 +472,11 @@ async function boot() {
   app.table = stored || DEFAULT_TABLE.slice();
   renderStats();
   const fromHash = location.hash.slice(1);
-  showScreen(['train', 'equity', 'ranges', 'setup'].includes(fromHash) ? fromHash : stored ? 'train' : 'setup');
+  showScreen(SCREENS.includes(fromHash) ? fromHash : stored ? 'train' : 'setup');
+  window.addEventListener('hashchange', () => {
+    const name = location.hash.slice(1);
+    if (SCREENS.includes(name) && name !== app.screen) showScreen(name);
+  });
 }
 
 boot();

@@ -2,9 +2,10 @@
   "name": "nlhe-trainer",
   "private": true,
   "type": "module",
-  "description": "Preflop decision and sizing trainer for 9-handed $1/$2 NLHE",
+  "description": "Preflop trainer, heads-up postflop drills and a range-vs-range solver for 9-handed $1/$2 NLHE",
   "scripts": {
     "start": "node scripts/serve.js",
-    "test": "node tests/engine.test.js && node tests/equity.test.js && node tests/granular-ranges.test.js"
+    "test": "node tests/engine.test.js && node tests/equity.test.js && node tests/granular-ranges.test.js && node tests/solver.test.js && node tests/drill.test.js",
+    "bank": "node scripts/build-bank.mjs"
   }
 }

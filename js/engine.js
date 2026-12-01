@@ -10,7 +10,7 @@ export const POSITIONS = ['UTG', 'UTG+1', 'UTG+2', 'LJ', 'HJ', 'CO', 'BTN', 'SB'
 // Physical seat (0-8) that holds action-order position posIdx, given the button seat.
 export const seatForPosition = (button, posIdx) => (button + 3 + posIdx) % 9;
 
-export function createHand({ seatProfiles, button, heroSeat, rng = Math.random }) {
+export function createHand({ seatProfiles, button, heroSeat, rng = Math.random, stack = STACK }) {
   const deck = shuffle(newDeck(), rng);
   const players = POSITIONS.map((pos, idx) => {
     const seat = seatForPosition(button, idx);
@@ -20,7 +20,7 @@ export function createHand({ seatProfiles, button, heroSeat, rng = Math.random }
       pos, idx, seat, isHero,
       profile: isHero ? null : seatProfiles[seat],
       cards, key: handKey(cards[0], cards[1]),
-      stack: STACK, committed: 0,
+      stack, committed: 0,
       folded: false, allIn: false, acted: false,
       limped: false, investLevel: 0,
     };
@@ -29,6 +29,8 @@ export function createHand({ seatProfiles, button, heroSeat, rng = Math.random }
     players, pot: 0, currentBet: BB, minRaiseInc: BB, level: 1, lastRaiseTo: BB,
     raiserIdx: -1, callers: 0, toAct: 0, log: [], over: false, result: null,
     heroIdx: players.findIndex((p) => p.isHero),
+    startStack: stack,
+    decisions: [], // { idx, ctx, action } for every voluntary action
   };
   post(s, 7, SB, 'posts SB $1');
   post(s, 8, BB, 'posts BB $2');
@@ -77,6 +79,7 @@ export function getContext(s, i) {
     raiserProfile: raiser ? raiser.profile : null,
     invested: p.investLevel >= 2 && p.investLevel >= s.level - 1,
     pot: s.pot, committed: p.committed, stack: p.stack,
+    deep: s.startStack >= 300, // 150bb+ uses the deep-stack chart adjustments
   };
 }
 
@@ -91,6 +94,7 @@ export function applyAction(s, i, action, raiseTo) {
   const ctx = getContext(s, i);
   if (action === 'raise' && !ctx.canRaise) action = 'call';
   if (action === 'fold' && ctx.toCall === 0) action = 'call';
+  s.decisions.push({ idx: i, ctx, action });
 
   if (action === 'fold') {
     p.folded = true;

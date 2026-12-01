@@ -1,0 +1,357 @@
+// Postflop drill: plays a scenario's heads-up hand from the flop to the end,
+// with the villain acting from the solved strategy skewed by its profile, and
+// grades every hero decision against the solution (GTO) and against the best
+// exploit of the villain's profile.
+//
+// The flop (and the scenario's turn) come from a precomputed export. Streets
+// that aren't in it, and turn spots where the hero picks a size the turn
+// solution doesn't contain, are solved live through `solve(spot)`, which
+// returns a Promise of an export (a Web Worker in the browser).
+
+import { loadSolution, comboStrategy, handCombo } from './bank.js';
+import { BET_SIZES, betTo, raiseTo, COMBOS, cardToId } from './solver.js';
+import { skewInfo, skewInPlace } from './tendencies.js';
+import { evaluate } from './equity.js';
+import { BB } from './sizing.js';
+
+export const STREETS = ['flop', 'turn', 'river'];
+const SIZE_LABEL = { 0.3: '30%', 0.7: '70%', 1: '100%', 1.5: '150%', allin: 'All-in' };
+
+// Grade thresholds, as a share of the pot at the decision.
+export const GRADES = [
+  { name: 'Best', max: 0.01 },
+  { name: 'Good', max: 0.03 },
+  { name: 'Inaccuracy', max: 0.08 },
+  { name: 'Mistake', max: Infinity },
+];
+export function gradeFor(loss, pot) {
+  const share = loss / Math.max(pot, 1);
+  return GRADES.find((g) => share <= g.max || (g.name === 'Best' && loss <= 0.2)).name;
+}
+
+export class Drill {
+  // scn: scenario (see scenario.js); flop: export of the flop solve.
+  // opts: { solve(spot) -> Promise<export>, rng }
+  constructor(scn, flop, opts) {
+    this.scn = scn;
+    this.solveLive = opts.solve;
+    this.rng = opts.rng || Math.random;
+    this.heroP = scn.heroIP ? 1 : 0;
+    this.villainP = 1 - this.heroP;
+    this.profile = scn.profile;
+    this.heroCombo = handCombo(scn.hero);
+    this.villainCombo = handCombo(scn.villain);
+    this.street = 0;
+    this.log = [];
+    this.decisions = [];
+    this.over = false;
+    this.result = null;
+    this.busy = null; // text while a live solve runs
+    this.potStart = scn.pot; // pot at the start of the current solve
+    const start = scn.stackBB * BB;
+    this.invested = { hero: start - scn.stacks.hero, villain: start - scn.stacks.villain };
+    this.setSolution(loadSolution(flop), 0);
+  }
+
+  setSolution(sol, street) {
+    this.sol = sol;
+    this.solStreet = street; // the export's street 0
+    this.node = 0;
+    this.reach = [sol.weights[0].slice(), sol.weights[1].slice()];
+    this.streetPath = [];
+    this.streetStart = { reach: [sol.weights[0].slice(), sol.weights[1].slice()], node: 0 };
+  }
+
+  get board() {
+    return this.scn.board.slice(0, 3 + this.street);
+  }
+
+  get current() {
+    return this.sol.nodes[this.node];
+  }
+
+  // Pot and contributions at the current node, in dollars.
+  get potNow() {
+    const n = this.current;
+    return this.sol.pot + n.c[0] + n.c[1];
+  }
+
+  heroToAct() {
+    return !this.over && !this.busy && this.current.p === this.heroP;
+  }
+
+  // ---- hero options ---------------------------------------------------------------
+
+  // Buttons for the hero: every size the player may choose, mapped to the
+  // solution's action index (-1 when a live re-solve is needed).
+  options() {
+    const n = this.current;
+    const { pot, stack } = this.sol;
+    const me = n.p;
+    const opp = 1 - me;
+    const base = n.base;
+    const find = (type, to) => n.t.findIndex((t, a) => n.to[a] === to && (t === type || (to >= stack && t === 'allin')));
+    const opts = [];
+    const add = (o) => {
+      if (!opts.some((x) => x.to === o.to && x.kind === o.kind)) opts.push(o);
+    };
+    if (n.c[opp] > n.c[me]) {
+      add({ kind: 'fold', label: 'Fold', to: n.c[me], idx: n.t.indexOf('fold') });
+      const callTo = Math.min(n.c[opp], stack);
+      add({ kind: 'call', label: `Call $${callTo - base}`, to: callTo, idx: n.t.indexOf('call') });
+      if (n.c[opp] < stack && n.t.some((t) => t === 'raise' || t === 'allin')) {
+        const to = raiseTo(base, n.c[opp], stack, n.ag);
+        if (to < stack) add({ kind: 'raise', label: `Raise to $${to - base}`, to, idx: find('raise', to) });
+        add({ kind: 'raise', label: `All-in $${stack - base}`, to: stack, idx: find('allin', stack) });
+      }
+    } else {
+      add({ kind: 'check', label: 'Check', to: n.c[me], idx: n.t.indexOf('check') });
+      for (const size of BET_SIZES) {
+        const to = betTo(size, base, n.c, pot, stack);
+        const label = to >= stack ? `All-in $${stack - base}` : `Bet $${to - base} (${SIZE_LABEL[size]})`;
+        add({ kind: 'bet', label, to, size, idx: find(to >= stack ? 'allin' : 'bet', to) });
+      }
+    }
+    return opts;
+  }
+
+  // ---- solution view for the current hero node ----------------------------------
+
+  // { probs, ev, xev } for the hero's hand at the current node (null when
+  // the node has no EVs, e.g. a live solve without them).
+  heroView() {
+    const n = this.current;
+    const probs = comboStrategy(this.sol, n, this.heroCombo);
+    return { probs, ev: n.ev || null, xev: n.xev || null, locked: n.locked, types: n.t, tos: n.to, base: n.base };
+  }
+
+  // ---- acting ----------------------------------------------------------------------
+
+  async heroAct(opt) {
+    if (!this.heroToAct()) throw new Error('Not the hero\'s turn');
+    let idx = opt.idx;
+    if (idx < 0) {
+      await this.resolveStreet('Solving your bet size…');
+      idx = this.options().find((o) => o.kind === opt.kind && o.to === opt.to)?.idx ?? -1;
+      if (idx < 0) throw new Error('Size not available after re-solve');
+    }
+    const n = this.current;
+    const view = this.heroView();
+    const pot = this.potNow;
+    const d = { street: STREETS[this.street], board: this.board.slice(), pot, label: opt.label, chosen: idx, types: n.t, tos: n.to, base: n.base, locked: n.locked, probs: view.probs };
+    if (view.ev) {
+      const best = argmax(view.ev);
+      d.ev = view.ev;
+      d.best = best;
+      d.loss = view.ev[best] - view.ev[idx];
+      d.grade = gradeFor(d.loss, pot);
+    }
+    if (view.xev) {
+      const best = argmax(view.xev);
+      d.xev = view.xev;
+      d.xbest = best;
+      d.xloss = view.xev[best] - view.xev[idx];
+    }
+    this.decisions.push(d);
+    await this.apply(idx);
+  }
+
+  // Run villain actions (and live solves) until the hero acts or the hand ends.
+  async advance() {
+    while (!this.over && this.current.p === this.villainP) {
+      const n = this.current;
+      const probs = comboStrategy(this.sol, n, this.villainCombo);
+      const strength = this.sol.vs[this.street - this.solStreet] ?? 0.5;
+      skewInPlace(this.profile, skewInfo(n.t, n.locked), probs, strength);
+      let r = this.rng();
+      let a = 0;
+      for (; a < probs.length - 1; a++) {
+        if (n.locked[a]) continue;
+        r -= probs[a];
+        if (r <= 0) break;
+      }
+      while (n.locked[a] && a > 0) a--;
+      await this.apply(a);
+    }
+  }
+
+  async apply(a) {
+    const n = this.current;
+    const p = n.p;
+    const nP = this.sol.hands[p].length;
+    const r = this.reach[p];
+    for (let i = 0; i < nP; i++) r[i] *= Math.max(n.strat[a * nP + i], 1e-4);
+    this.streetPath.push({ type: n.t[a], rel: n.to[a] - n.base });
+    this.logAction(p, n, a);
+    const kid = n.k[a];
+    if (typeof kid === 'number') {
+      this.node = kid;
+      return this.advance();
+    }
+    const c = kid.c;
+    if (kid.t === 'fold') return this.finish({ folder: kid.f, c });
+    if (kid.t === 'show') return this.finish({ showdown: true, c });
+    if (kid.t === 'allin') return this.finish({ showdown: true, c, runout: true });
+    // Next street.
+    this.street++;
+    if (kid.n !== undefined) {
+      this.node = kid.n;
+      this.streetPath = [];
+      this.streetStart = { reach: [this.reach[0].slice(), this.reach[1].slice()], node: kid.n };
+      this.blockBoard();
+      return this.advance();
+    }
+    this.commit(c);
+    await this.solveNextStreet();
+    return this.advance();
+  }
+
+  // Zero both reaches for hands that hold a board card.
+  blockBoard() {
+    const dead = new Set(this.board.map(cardToId));
+    for (let p = 0; p < 2; p++) {
+      this.sol.hands[p].forEach((k, i) => {
+        const [x, y] = COMBOS[k];
+        if (dead.has(x) || dead.has(y)) this.reach[p][i] = 0;
+      });
+    }
+  }
+
+  // Move this solve's contributions into the pot before starting a new solve.
+  commit(c) {
+    this.potStart = this.sol.pot + c[0] + c[1];
+    this.invested.hero += c[this.heroP];
+    this.invested.villain += c[this.villainP];
+    this.stackNow = this.sol.stack - c[0];
+  }
+
+  globalRanges(reach) {
+    return [0, 1].map((p) => {
+      const out = new Float64Array(1326);
+      this.sol.hands[p].forEach((k, i) => (out[k] = reach[p][i]));
+      return out;
+    });
+  }
+
+  spotFor(board, ranges, pot, stack) {
+    return {
+      board, pot, stack, ranges, heroP: this.heroP, profile: this.profile,
+      heroCards: this.scn.hero, villainCards: this.scn.villain, nextCards: [],
+    };
+  }
+
+  async solveNextStreet() {
+    this.blockBoardFor(this.board);
+    const ranges = this.globalRanges(this.reach);
+    ensure(ranges[this.heroP], this.heroCombo);
+    ensure(ranges[this.villainP], this.villainCombo);
+    this.busy = `Solving the ${STREETS[this.street]}…`;
+    try {
+      const out = await this.solveLive(this.spotFor(this.board, ranges, this.potStart, this.stackNow));
+      this.setSolution(loadSolution(out), this.street);
+    } finally {
+      this.busy = null;
+    }
+  }
+
+  blockBoardFor(board) {
+    const dead = new Set(board.map(cardToId));
+    for (let p = 0; p < 2; p++) {
+      this.sol.hands[p].forEach((k, i) => {
+        const [x, y] = COMBOS[k];
+        if (dead.has(x) || dead.has(y)) this.reach[p][i] = 0;
+      });
+    }
+  }
+
+  // Re-solve the current street from its start with the hero's extra sizes in
+  // the tree, then replay this street's actions so far.
+  async resolveStreet(text) {
+    const startNode = this.sol.nodes[this.streetStart.node];
+    const ranges = this.globalRanges(this.streetStart.reach);
+    ensure(ranges[this.heroP], this.heroCombo);
+    ensure(ranges[this.villainP], this.villainCombo);
+    const pot = this.sol.pot + startNode.c[0] + startNode.c[1];
+    const stack = this.sol.stack - startNode.base;
+    const path = this.streetPath.slice();
+    const before = { pot: this.potStart, invested: { ...this.invested } };
+    this.busy = text;
+    try {
+      const out = await this.solveLive(this.spotFor(this.board, ranges, pot, stack));
+      if (this.street !== this.solStreet) {
+        // Entering a new solve mid-hand: book the earlier streets' money.
+        this.invested.hero += startNode.base;
+        this.invested.villain += startNode.base;
+        this.potStart = pot;
+      }
+      this.setSolution(loadSolution(out), this.street);
+      for (const step of path) {
+        const n = this.current;
+        const a = n.t.findIndex((t, i) => !n.locked[i] && t === step.type && n.to[i] - n.base === step.rel);
+        const idx = a >= 0 ? a : n.t.findIndex((t, i) => t === step.type && n.to[i] - n.base === step.rel);
+        const nP = this.sol.hands[n.p].length;
+        for (let i = 0; i < nP; i++) this.reach[n.p][i] *= Math.max(n.strat[idx * nP + i], 1e-4);
+        this.streetPath.push(step);
+        this.node = n.k[idx];
+      }
+    } catch (e) {
+      this.potStart = before.pot;
+      this.invested = before.invested;
+      throw e;
+    } finally {
+      this.busy = null;
+    }
+  }
+
+  logAction(p, n, a) {
+    const who = p === this.heroP ? 'hero' : 'villain';
+    const t = n.t[a];
+    const amt = n.to[a] - n.base;
+    let text;
+    if (t === 'check') text = 'checks';
+    else if (t === 'fold') text = 'folds';
+    else if (t === 'call') text = `calls $${amt}`;
+    else if (t === 'bet') text = `bets $${amt}`;
+    else if (t === 'raise') text = `raises to $${amt}`;
+    else text = `all-in $${amt}`;
+    this.log.push({ street: STREETS[this.street], who, text });
+  }
+
+  finish({ folder, showdown, c }) {
+    this.commit(c);
+    const pot = this.potStart;
+    let heroWins;
+    if (!showdown) heroWins = folder === this.villainP ? 1 : 0;
+    else {
+      this.street = 2;
+      const score = (cards) => {
+        const ids = [...cards, ...this.scn.board].map(cardToId);
+        return evaluate(ids, 7);
+      };
+      const h = score(this.scn.hero);
+      const v = score(this.scn.villain);
+      heroWins = h > v ? 1 : h === v ? 0.5 : 0;
+    }
+    this.over = true;
+    this.result = {
+      showdown: !!showdown,
+      heroWins,
+      pot,
+      net: heroWins * pot - this.invested.hero,
+    };
+  }
+}
+
+function argmax(xs) {
+  let b = 0;
+  for (let i = 1; i < xs.length; i++) if (xs[i] > xs[b]) b = i;
+  return b;
+}
+
+function ensure(range, combo) {
+  let max = 0;
+  for (const x of range) max = Math.max(max, x);
+  if (range[combo] < 1e-3 * max) range[combo] = 1e-3 * max;
+}
+
+export const bb = (dollars) => dollars / BB;
