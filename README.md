@@ -74,7 +74,17 @@ How it works:
 - Accuracy is reported as **exploitability in % of the pot**. Bank spots target 0.5%; the Solver tab offers 2% (fast), 0.5% and 0.2%.
 - Measured on a laptop-class machine: a narrow 3-bet pot flop takes ~0.4 GB and ~1 minute to 0.3%; wide single-raised and limped pots need 1.3 to 4 GB and several minutes to tens of minutes.
 
-Validation (`tests/solver.test.js`): the polarised river game (nuts + air vs a bluff-catcher) matches the textbook equilibrium for pot- and half-pot bets (bluff ratio, minimum defence and both EVs), turn and flop solves converge below 0.2% with constant-sum values, and solving with and without isomorphism gives identical values.
+**Node locking.** In the strategy browser, open *Node lock* on any flop node: lock the acting player's whole range to frequencies you set (each hand keeps its preferences from the solution, scaled to match), or lock a single hand class picked in the grid, then re-solve. The other player's strategy becomes the best response to the lock. Locks are flop-only.
+
+Validation (`tests/solver.test.js`), all against published equilibria:
+
+- **Kuhn poker** (played as a river with three disjoint hands): the first player's value is −1/18 ante, the second player calls the middle hand 1/3 and bluffs 1/3, and the first player bets its best hand 3× as often as it bluffs.
+- **AKQ half-street game** (Chen & Ankenman): bluffs 1/(P+1), calls (P−1)/(P+1).
+- **Polarised river** (nuts + air vs a bluff-catcher), pot and half-pot bets: bluff ratio, minimum defence and both EVs.
+- **Node locks**: a station that always calls gets no bluffs; an over-bluffer gets called every time.
+- Turn and flop solves converge below 0.2% with constant-sum values; isomorphism on and off agree.
+
+`scripts/compare-texassolver.mjs` cross-checks against [TexasSolver](https://github.com/bupticybee/TexasSolver) (open source, results aligned with PioSolver by its author) on turn and river spots whose trees match exactly: `write <dir>` makes its input files, you run its console solver, and `compare <dir>` prints both solvers' frequencies node by node. TexasSolver is not bundled or called by the app.
 
 ## Building the scenario bank
 

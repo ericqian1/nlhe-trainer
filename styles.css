@@ -510,3 +510,11 @@ details summary { cursor: pointer; color: var(--muted); font-size: .88rem; margi
 .combo-table .bar-cell { width: 30%; min-width: 60px; }
 .combo-table h3 { margin: 4px 0; }
 .players .hand { display: flex; gap: 4px; }
+
+/* Node locking */
+.lock-panel { margin: 0.8rem 0; padding: 0.5rem 0.75rem; border: 1px solid var(--border, #ccc); border-radius: 8px; }
+.lock-panel summary { cursor: pointer; font-weight: 600; }
+.lock-panel .row { gap: 0.6rem; margin: 0.4rem 0; justify-content: flex-start; }
+.lock-panel input.lock-in { width: 4.2em; }
+.lock-list { margin: 0.4rem 0; padding-left: 1.2rem; }
+button.link { background: none; border: none; padding: 0 0.3em; cursor: pointer; color: inherit; }

@@ -32,7 +32,7 @@ export const DEFAULT_TARGET = 0.005; // exploitability, as a fraction of the pot
 
 // spot: { board: [...cards], pot, stack, ranges: [oop, ip] (Float64Array(1326)),
 //   heroP: 0|1, profile, heroCards, villainCards, nextCards: [turn] for a
-//   flop solve, sizes?: [oop, ip], start? }
+//   flop solve, sizes?: [oop, ip], start?, nodeLocks? (see Solver) }
 // opts: { target, maxIterations, checkEvery, onProgress({ iterations, exploitability, ms, stats }) }
 export function solveSpot(spot, opts = {}) {
   const target = opts.target ?? DEFAULT_TARGET;
@@ -45,6 +45,7 @@ export function solveSpot(spot, opts = {}) {
     sizes: [[sizes[0]], [sizes[1]]],
     locked: { player: spot.heroP, bets: BET_SIZES, raiseAllin: true },
     algorithm: 'dcfr', sumStreets: 3, start: spot.start,
+    nodeLocks: spot.nodeLocks,
   });
   const stats = solver.stats();
   if (opts.onBuilt) opts.onBuilt(stats);

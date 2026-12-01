@@ -109,6 +109,121 @@ test('locked sizes stay out of the solution but get EVs', () => {
   assert.ok(s.exploitability() < 0.02, `exploitability ${s.exploitability()}`);
 });
 
+// Node locking: lock IP to call every bet in the polarised river game. The
+// best response for OOP is then to value-bet only: air stops bluffing.
+test('node lock: a calling station gets no bluffs', () => {
+  const oop = merge(range('KhKc KhKd KdKc'), range('3c4c 3d4d 3h4h 3c4d 3d4c 3h4c'));
+  const ipHands = 'QsQh QsQd QsQc QhQd QhQc QdQc';
+  const ip = range(ipHands);
+  const make = (nodeLocks) => new Solver({ board: board('Ks 2c 7d 9h 2s'), pot: 100, stack: 1000, ranges: [oop, ip], sizes: [[1], [1]], maxAggression: 1, algorithm: 'dcfr', nodeLocks });
+  const probe = make([]);
+  const bet = probe.root.types.indexOf('bet');
+  const facing = probe.root.children[bet];
+  const strat = {};
+  for (const h of ipHands.split(' ')) strat[comboOf(h.slice(0, 2), h.slice(2))] = facing.types.map((t) => (t === 'call' ? 1 : 0));
+  const s = make([{ path: [bet], strat }]);
+  s.run(300);
+  assert.ok(s.exploitability() < 0.002, `exploitability ${s.exploitability()}`);
+  const air = ['3c4c', '3d4d', '3h4h', '3c4d', '3d4c', '3h4c'].reduce((a, h) => a + s.handStrategy(s.root, s.local[0][comboOf(h.slice(0, 2), h.slice(2))])[bet], 0) / 6;
+  close(air, 0, 0.02, 'air bet frequency vs a station');
+  close(s.handStrategy(s.root, s.local[0][comboOf('Kh', 'Kc')])[bet], 1, 0.01, 'nuts bet');
+  const call = s.rangeStrategy(s.root.children[bet], s.walk([bet]).reach[1])[s.root.children[bet].types.indexOf('call')];
+  close(call, 1, 1e-9, 'locked call frequency');
+  // OOP now wins 3 nut combos x 200 and checks air down for 0: (3*200)/9 = 66.7.
+  close(s.rootValue(0, 'avg'), 200 / 3, 0.7, 'OOP EV vs a station');
+});
+
+// Lock OOP to bluff all its air: IP must call every time (bluffs > 1/3 of bets).
+test('node lock: an over-bluffer gets called', () => {
+  const air = '3c4c 3d4d 3h4h 3c4d 3d4c 3h4c';
+  const oop = merge(range('KhKc KhKd KdKc'), range(air));
+  const ip = range('QsQh QsQd QsQc QhQd QhQc QdQc');
+  const probe = new Solver({ board: board('Ks 2c 7d 9h 2s'), pot: 100, stack: 1000, ranges: [oop, ip], sizes: [[1], [1]], maxAggression: 1 });
+  const bet = probe.root.types.indexOf('bet');
+  const strat = {};
+  for (const h of air.split(' ')) strat[comboOf(h.slice(0, 2), h.slice(2))] = probe.root.types.map((t) => (t === 'bet' ? 1 : 0));
+  const s = new Solver({ board: board('Ks 2c 7d 9h 2s'), pot: 100, stack: 1000, ranges: [oop, ip], sizes: [[1], [1]], maxAggression: 1, algorithm: 'dcfr', nodeLocks: [{ path: [], strat }] });
+  s.run(300);
+  const facing = s.root.children[bet];
+  close(s.rangeStrategy(facing, s.walk([bet]).reach[1])[facing.types.indexOf('call')], 1, 0.02, 'IP calls everything');
+  assert.ok(s.exploitability() < 0.002, `exploitability ${s.exploitability()}`);
+});
+
+// A lock that treats suits differently must switch off the isomorphism that
+// would otherwise merge those suits; a suit-blind lock keeps it.
+test('node locks and suit isomorphism', () => {
+  const r0 = range('AhKh AsKs AdKd AcKc QhQs QdQc QhQd QsQc');
+  const r1 = range('KhQh KsQs KcQc KdQd 9h9s 9d9c 9h9d 9s9c');
+  const cfg = { board: board('2d 5d Jd 4s'), pot: 60, stack: 200, ranges: [r0, r1], sizes: [[0.7], [0.7]], algorithm: 'dcfr' };
+  const probe = new Solver(cfg);
+  const A = probe.root.types.length;
+  const checkAll = probe.root.types.map((t) => (t === 'check' ? 1 : 0));
+  const sym = {};
+  for (const h of ['AhKh', 'AsKs', 'AdKd', 'AcKc']) sym[comboOf(h.slice(0, 2), h.slice(2))] = checkAll;
+  const asym = { [comboOf('Ah', 'Kh')]: checkAll };
+  const a = new Solver({ ...cfg, nodeLocks: [{ path: [], strat: sym }] });
+  assert.ok(a.validPerm.filter(Boolean).length > 1, 'suit-blind lock keeps isomorphism');
+  const b = new Solver({ ...cfg, nodeLocks: [{ path: [], strat: asym }] });
+  const count = (x) => x.validPerm.filter(Boolean).length;
+  assert.ok(count(b) < count(probe), 'suit-specific lock drops the permutations that move hearts');
+  const c = new Solver({ ...cfg, isomorphism: false, nodeLocks: [{ path: [], strat: sym }] });
+  const d = new Solver({ ...cfg, isomorphism: false, nodeLocks: [{ path: [], strat: asym }] });
+  for (const x of [a, b, c, d]) x.run(30);
+  // A pure lock leaves exact regret ties at zero, which float rounding breaks
+  // differently in the two traversal orders; the values agree to 0.01% of the pot.
+  close(a.rootValue(0, 'avg'), c.rootValue(0, 'avg'), 0.006, 'suit-blind lock, with and without isomorphism');
+  close(b.rootValue(0, 'avg'), d.rootValue(0, 'avg'), 1e-6, 'suit-specific lock (no isomorphism left to use)');
+  assert.strictEqual(A, a.root.types.length);
+});
+
+// Kuhn poker on a river: both players hold one of three disjoint combos
+// (QQ < KK < AA, so "J, Q, K"), antes 10 each, one bet of 10, no raises.
+// Published equilibrium (Kuhn 1950): the first player's value is -1/18 ante;
+// the second player calls with Q 1/3 and bluffs J 1/3 after a check; the
+// first player bets K three times as often as it bluffs J.
+test('Kuhn poker matches the published equilibrium', () => {
+  const hands = 'QsQh KsKh AsAh';
+  const s = new Solver({ board: board('2c 5d 9h Js 3c'), pot: 20, stack: 1000, ranges: [range(hands), range(hands)], sizes: [[0.5], [0.5]], maxAggression: 1, algorithm: 'dcfr' });
+  s.run(3000);
+  assert.ok(s.exploitability() < 0.001, `exploitability ${s.exploitability()}`);
+  close(s.rootValue(0, 'avg'), 10 - 10 / 18, 0.02, 'first player value');
+  const L = (p, h) => s.local[p][comboOf(h.slice(0, 2), h.slice(2))];
+  const root = s.root;
+  const bet = root.types.indexOf('bet');
+  const check = root.types.indexOf('check');
+  const jBet = s.handStrategy(root, L(0, 'QsQh'))[bet];
+  const kBet = s.handStrategy(root, L(0, 'AsAh'))[bet];
+  assert.ok(jBet <= 1 / 3 + 0.02, `J bluff ${jBet}`);
+  close(kBet, 3 * jBet, 0.03, 'K bets 3x the J bluff');
+  close(s.handStrategy(root, L(0, 'KsKh'))[bet], 0, 0.02, 'Q checks');
+  const facing = root.children[bet];
+  close(s.handStrategy(facing, L(1, 'KsKh'))[facing.types.indexOf('call')], 1 / 3, 0.02, 'second player calls Q');
+  const afterCheck = root.children[check];
+  close(s.handStrategy(afterCheck, L(1, 'QsQh'))[afterCheck.types.indexOf('bet')], 1 / 3, 0.02, 'second player bluffs J');
+  close(s.handStrategy(afterCheck, L(1, 'AsAh'))[afterCheck.types.indexOf('bet')], 1, 0.02, 'second player bets K');
+});
+
+// The AKQ half-street game (Chen & Ankenman, The Mathematics of Poker): the
+// first player must check (a node lock), pot P bets, one bet of 1. The bettor
+// bluffs Q 1/(P+1) of the time and the caller calls K (P-1)/(P+1).
+test('AKQ half-street game via a node lock', () => {
+  const hands = 'QsQh KsKh AsAh';
+  const probe = new Solver({ board: board('2c 5d 9h Js 3c'), pot: 30, stack: 1000, ranges: [range(hands), range(hands)], sizes: [[1 / 3], [1 / 3]], maxAggression: 1 });
+  const checkAll = probe.root.types.map((t) => (t === 'check' ? 1 : 0));
+  const strat = Object.fromEntries(hands.split(' ').map((h) => [comboOf(h.slice(0, 2), h.slice(2)), checkAll]));
+  const s = new Solver({ board: board('2c 5d 9h Js 3c'), pot: 30, stack: 1000, ranges: [range(hands), range(hands)], sizes: [[1 / 3], [1 / 3]], maxAggression: 1, algorithm: 'dcfr', nodeLocks: [{ path: [], strat }] });
+  s.run(2000);
+  const L = (p, h) => s.local[p][comboOf(h.slice(0, 2), h.slice(2))];
+  const afterCheck = s.root.children[s.root.types.indexOf('check')];
+  const bet = afterCheck.types.indexOf('bet');
+  assert.strictEqual(afterCheck.tos[bet], 10);
+  close(s.handStrategy(afterCheck, L(1, 'QsQh'))[bet], 1 / 4, 0.02, 'Q bluffs 1/(P+1)');
+  close(s.handStrategy(afterCheck, L(1, 'AsAh'))[bet], 1, 0.01, 'A bets');
+  close(s.handStrategy(afterCheck, L(1, 'KsKh'))[bet], 0, 0.02, 'K checks');
+  const facing = afterCheck.children[bet];
+  close(s.handStrategy(facing, L(0, 'KsKh'))[facing.types.indexOf('call')], 1 / 2, 0.02, 'K calls (P-1)/(P+1)');
+});
+
 test('profile tendencies move probability the right way', () => {
   const types = ['fold', 'call', 'raise'];
   const casual = skew('casual', types, [0.5, 0.3, 0.2], 0.4);

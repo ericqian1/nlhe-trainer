@@ -79,7 +79,11 @@ export class Solver {
   //   locked: { player, bets: [...], raiseAllin } extra first-street actions,
   //   start: { player, c: [c0, c1], aggr, checked } to start mid-street,
   //   leaf: 'chance' (default, full runouts) | 'equity' (street only),
-  //   raiseMult, maxAggression, sumStreets (default 2), isomorphism (default true) }
+  //   raiseMult, maxAggression, sumStreets (default 2), isomorphism (default true),
+  //   nodeLocks: [{ path: [action indices from the root, first street only],
+  //                 strat: { [globalCombo]: [prob per action] } }] }
+  // A node lock fixes the acting player's strategy for the listed hands at
+  // that node; the rest of the game is solved around it.
   constructor(cfg) {
     this.cfg = cfg;
     this.board = cfg.board.map(cardToId);
@@ -99,6 +103,45 @@ export class Solver {
     if (this.leaf === 'equity') this.E = equityMatrix(this.board, this.hands[0], this.hands[1]);
     this.allocate();
     this.setupBuffers();
+    this.setupNodeLocks(cfg.nodeLocks || []);
+  }
+
+  // Resolve node locks into per-node fixed strategies (local hand indices).
+  setupNodeLocks(locks) {
+    for (const lock of locks) {
+      let node = this.root;
+      for (const a of lock.path) {
+        if (node.kind !== ACT || !node.children[a]) throw new Error('A node lock path leaves the first street');
+        node = node.children[a];
+      }
+      if (node.kind !== ACT) throw new Error('A node lock must be on an action node');
+      const A = node.types.length;
+      const nP = this.n[node.player];
+      node.fixed ||= new Float64Array(A * nP);
+      node.fixedMask ||= new Uint8Array(nP);
+      for (const [k, probs] of Object.entries(lock.strat)) {
+        const i = this.local[node.player][k];
+        if (i < 0) continue;
+        if (probs.length !== A) throw new Error(`A node lock needs ${A} action probabilities`);
+        const sum = probs.reduce((x, y) => x + Math.max(0, y), 0);
+        if (!(sum > 0)) continue;
+        for (let a = 0; a < A; a++) node.fixed[a * nP + i] = Math.max(0, probs[a]) / sum;
+        node.fixedMask[i] = 1;
+      }
+    }
+  }
+
+  // Overwrite the locked hands' rows of a strategy at a node-locked node.
+  applyFixed(node, out) {
+    const nP = this.n[node.player];
+    const A = node.types.length;
+    const F = node.fixed;
+    const M = node.fixedMask;
+    for (let i = 0; i < nP; i++) {
+      if (!M[i]) continue;
+      for (let a = 0; a < A; a++) out[a * nP + i] = F[a * nP + i];
+    }
+    return out;
   }
 
   // ---- setup ------------------------------------------------------------------
@@ -164,6 +207,13 @@ export class Solver {
           map[i] = j;
         }
         this.permLocal[p][g] = map;
+      }
+      // Node locks must look the same after the permutation too.
+      for (const lock of this.cfg.nodeLocks || []) {
+        for (const [k, probs] of Object.entries(lock.strat)) {
+          const other = lock.strat[COMBO_PERM[g][k]];
+          if (!other || other.some((x, a) => Math.abs(x - probs[a]) > 1e-9)) return false;
+        }
       }
       return true;
     });
@@ -495,7 +545,7 @@ export class Solver {
         }
         else for (let a = 0; a < A; a++) out[a * nP + i] = uniform;
       }
-      return out;
+      return node.fixed ? this.applyFixed(node, out) : out;
     }
     for (let i = 0; i < nP; i++) {
       let sum = 0;
@@ -512,7 +562,7 @@ export class Solver {
       const keep = 1 - each * nLocked;
       for (let a = 0; a < A; a++) out[a * nP + i] = locked[a] ? each : out[a * nP + i] * keep;
     }
-    return out;
+    return node.fixed ? this.applyFixed(node, out) : out;
   }
 
   // Final strategy used for play and evaluation: the average where it is
@@ -527,7 +577,7 @@ export class Solver {
       for (let a = 0; a < A; a++) sum += S[a * nP + i];
       for (let a = 0; a < A; a++) out[a * nP + i] = sum > 0 ? S[a * nP + i] / sum : 1 / A;
     }
-    return out;
+    return node.fixed ? this.applyFixed(node, out) : out;
   }
 
   // ---- CFR+ ----------------------------------------------------------------------------
@@ -738,6 +788,17 @@ export class Solver {
           if (mode === 'br' && node.locked[a]) continue;
           const v = b.child[a];
           for (let i = 0; i < nP; i++) if (v[i] > values[i]) values[i] = v[i];
+        }
+        // Node-locked hands can't deviate: they play their fixed strategy.
+        if (node.fixed) {
+          const F = node.fixed;
+          const M = node.fixedMask;
+          for (let i = 0; i < nP; i++) {
+            if (!M[i]) continue;
+            let x = 0;
+            for (let a = 0; a < A; a++) x += F[a * nP + i] * b.child[a][i];
+            values[i] = x;
+          }
         }
       }
       return values;

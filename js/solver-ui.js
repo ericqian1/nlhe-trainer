@@ -26,6 +26,8 @@ const st = {
   sol: null, // loaded export for browsing
   path: [], // export node indices from the root
   pick: null, // selected 13x13 class
+  locks: [], // node locks: { path: [action idx], line, p, labels, classes: { key: probs } }
+  lockedSolve: false, // the result was solved with node locks
   error: null,
   note: null,
 };
@@ -74,6 +76,8 @@ async function generate() {
   st.result = null;
   st.sol = null;
   st.estimate = null;
+  st.locks = [];
+  st.lockedSolve = false;
   try {
     const f = st.form;
     const scn = generateScenario({
@@ -127,6 +131,24 @@ function scenarioSummary() {
       h('button', { class: 'primary', disabled: !!st.solving || !est, onclick: solve }, 'Solve')));
 }
 
+// Re-solve the same tree (same sizes) with the node locks applied.
+function solveWithLocks() {
+  const base = st.spot || spotOf(st.scn);
+  const byPath = new Map();
+  for (const lock of st.locks) {
+    const key = lock.path.join(',');
+    const strat = byPath.get(key) || {};
+    KEY_OF_COMBO.forEach((cls, k) => {
+      if (lock.classes[cls]) strat[k] = lock.classes[cls];
+    });
+    byPath.set(key, strat);
+  }
+  const nodeLocks = [...byPath].map(([key, strat]) => ({ path: key ? key.split(',').map(Number) : [], strat }));
+  st.spot = { ...base, sizes: st.sol.sizes, nodeLocks: nodeLocks.length ? nodeLocks : undefined };
+  st.lockedSolve = nodeLocks.length > 0;
+  return solve();
+}
+
 const sizeName = (s) => (s === 'allin' ? 'all-in' : `${Math.round(s * 100)}%`);
 
 async function solve() {
@@ -140,7 +162,7 @@ async function solve() {
       renderRun();
     });
     st.result = { scenario: st.scn, flop: out };
-    openResult(st.result);
+    openResult(st.result, { keepLocks: true });
   } catch (e) {
     if (e.message !== 'Cancelled') st.error = e.message;
   }
@@ -171,7 +193,8 @@ function renderRun() {
   const out = st.result.flop;
   return fill(box, h('h2', null, 'Result'),
     h('p', { class: 'small' }, `Exploitability ${(out.exploitability * 100).toFixed(2)}% of the pot after ${out.iterations} iterations (${Math.round(out.ms / 1000)} s). `,
-      `Bet sizes: OOP ${sizeName(out.sizes[0])}, IP ${sizeName(out.sizes[1])}; raises 3x, then all-in.`),
+      `Bet sizes: OOP ${sizeName(out.sizes[0])}, IP ${sizeName(out.sizes[1])}; raises 3x, then all-in.`,
+      st.lockedSolve ? h('strong', null, ` Solved with ${st.locks.length} node lock${st.locks.length > 1 ? 's' : ''}: the unlocked player's strategy is the best response to them, not GTO.`) : null),
     st.note ? h('p', { class: 'small good' }, st.note) : null,
     h('div', { class: 'row' },
       h('button', { class: 'primary', onclick: () => playScenario(st.result) }, 'Play as drill'),
@@ -208,7 +231,11 @@ async function loadFile(e) {
   render();
 }
 
-export function openResult(data) {
+export function openResult(data, { keepLocks = false } = {}) {
+  if (!keepLocks) {
+    st.locks = [];
+    st.lockedSolve = false;
+  }
   st.result = data;
   st.scn = data.scenario;
   st.sol = loadSolution(data.flop);
@@ -278,7 +305,111 @@ function renderBrowse() {
       st.pick ? comboTable(node, reach, labels, colors) : h('p', { class: 'muted small' }, 'Click a hand for its combos.')),
     h('div', { class: 'act-row wrap' }, kids),
     hide.some(Boolean) ? h('p', { class: 'small muted' }, '* Your other bet sizes: not part of the solution, kept in the tree at a tiny frequency so their EVs and the villain\'s responses are solved.') : null,
+    lockPanel(node, reach, labels, hide),
     rangeSummary(reach));
+}
+
+// ---- node locking ---------------------------------------------------------------------
+
+// Action indices from the root along the current path, or null once the
+// path reaches the turn (locks are flop-only).
+function actionPath() {
+  const sol = st.sol;
+  const out = [];
+  for (let k = 0; k + 1 < st.path.length; k++) {
+    const n = sol.nodes[st.path[k]];
+    const a = n.k.findIndex((kid) => kid === st.path[k + 1]);
+    if (a < 0) return null;
+    out.push(a);
+  }
+  return sol.nodes[st.path[st.path.length - 1]].s === 0 ? out : null;
+}
+
+// Reach-weighted strategy of each 13x13 class at a node: { key: { w, probs } }.
+function classStrategies(node, reach) {
+  const sol = st.sol;
+  const p = node.p;
+  const nP = sol.hands[p].length;
+  const A = node.t.length;
+  const out = {};
+  for (let i = 0; i < nP; i++) {
+    const key = KEY_OF_COMBO[sol.hands[p][i]];
+    const w = reach[p][i] > 0 ? reach[p][i] : 1e-9;
+    const c = (out[key] ||= { w: 0, probs: new Array(A).fill(0) });
+    c.w += w;
+    for (let a = 0; a < A; a++) c.probs[a] += w * node.strat[a * nP + i];
+  }
+  for (const c of Object.values(out)) c.probs = c.probs.map((x) => x / c.w);
+  return out;
+}
+
+// Scale the solved class strategies so the range plays `target` frequencies
+// (iterative proportional fitting): hands keep their relative preferences.
+export function fitFrequencies(classes, target, iterations = 60) {
+  const keys = Object.keys(classes);
+  const A = target.length;
+  const q = keys.map((k) => classes[k].probs.map((x, a) => (target[a] > 0 ? Math.max(x, 1e-4) : 0)));
+  const w = keys.map((k) => classes[k].w);
+  const W = w.reduce((x, y) => x + y, 0);
+  for (let it = 0; it < iterations; it++) {
+    const g = new Array(A).fill(0);
+    q.forEach((row, c) => row.forEach((x, a) => (g[a] += (w[c] * x) / W)));
+    q.forEach((row) => {
+      let sum = 0;
+      for (let a = 0; a < A; a++) {
+        row[a] = g[a] > 0 ? (row[a] * target[a]) / g[a] : 0;
+        sum += row[a];
+      }
+      for (let a = 0; a < A; a++) row[a] = sum > 0 ? row[a] / sum : 1 / A;
+    });
+  }
+  return Object.fromEntries(keys.map((k, c) => [k, q[c].map((x) => Math.round(x * 1e4) / 1e4)]));
+}
+
+function lockPanel(node, reach, labels, hide) {
+  const path = actionPath();
+  if (!path || st.solving) return null;
+  const sol = st.sol;
+  const visible = node.t.map((_, a) => !hide[a]);
+  const freqs = rangeFreqs(sol, node, reach[node.p]);
+  const inputs = node.t.map((_, a) => (visible[a]
+    ? h('label', { class: 'small' }, `${labels[a]} `, h('input', { type: 'number', min: 0, max: 100, step: 1, value: Math.round(freqs[a] * 100), 'data-a': a, class: 'lock-in' }), '%')
+    : null));
+  const read = (box) => {
+    const t = node.t.map(() => 0);
+    box.querySelectorAll('.lock-in').forEach((el) => (t[Number(el.dataset.a)] = Math.max(0, Number(el.value) || 0)));
+    const sum = t.reduce((x, y) => x + y, 0);
+    return sum > 0 ? t.map((x) => x / sum) : null;
+  };
+  const line = path.length ? path.map((a, k) => {
+    const n = sol.nodes[st.path[k]];
+    return `${n.p === sol.heroP ? 'you' : 'V'} ${actionLabels(n, sol.pot)[a]}`;
+  }).join(', ') : 'first action';
+  const add = (classes, what) => {
+    st.locks = st.locks.filter((l) => !(l.path.join(',') === path.join(',') && l.what === what));
+    st.locks.push({ path, line, what, p: node.p, classes });
+    renderBrowse();
+  };
+  const who = node.p === sol.heroP ? 'your' : 'the villain\'s';
+  const panel = h('details', { class: 'lock-panel', open: st.locks.length > 0 },
+    h('summary', null, `Node lock${st.locks.length ? ` (${st.locks.length})` : ''}`),
+    h('p', { class: 'small muted' }, `Fix ${who} strategy here and re-solve: the other player then best-responds to it. `,
+      'A range lock keeps each hand\'s preferences from the solution and scales them to the frequencies you set.'),
+    h('div', { class: 'row wrap' }, inputs),
+    h('div', { class: 'row wrap' },
+      h('button', { onclick: (e) => {
+        const t = read(e.target.closest('.lock-panel'));
+        if (t) add(fitFrequencies(classStrategies(node, reach), t), 'range');
+      } }, 'Lock the range to these frequencies'),
+      st.pick ? h('button', { onclick: (e) => {
+        const t = read(e.target.closest('.lock-panel'));
+        if (t) add({ [st.pick]: t }, st.pick);
+      } }, `Lock ${st.pick} only`) : h('span', { class: 'small muted' }, 'Pick a hand in the grid to lock just that hand.')),
+    st.locks.length ? h('ul', { class: 'lock-list small' }, st.locks.map((l, k) => h('li', null,
+      `${l.p === sol.heroP ? 'You' : 'Villain'} at ${l.line}: ${l.what === 'range' ? 'whole range' : l.what} `,
+      h('button', { class: 'link', title: 'Remove', onclick: () => { st.locks.splice(k, 1); renderBrowse(); } }, '✕')))) : null,
+    st.locks.length ? h('button', { class: 'primary', onclick: solveWithLocks }, `Re-solve with ${st.locks.length} lock${st.locks.length > 1 ? 's' : ''}`) : null);
+  return panel;
 }
 
 const handIdx = (cards) => comboOf(cards[0], cards[1]);
