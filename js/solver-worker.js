@@ -17,7 +17,7 @@ self.onmessage = (e) => {
       const board = spot.board.map(cardToId);
       const sizes = chooseSizes({ board, pot: spot.pot, stack: spot.stack, ranges: spot.ranges, iterations: 30 }).sizes;
       const t0 = Date.now();
-      const s = new Solver({ board, pot: spot.pot, stack: spot.stack, ranges: spot.ranges, sizes: [[sizes[0]], [sizes[1]]], locked: { player: spot.heroP, bets: BET_SIZES, raiseAllin: true }, algorithm: 'dcfr', sumStreets: 3 });
+      const s = new Solver({ board, pot: spot.pot, stack: spot.stack, ranges: spot.ranges, sizes: [[sizes[0]], [sizes[1]]], firstStreetSizes: spot.flopSizes ? [[spot.flopSizes[0]], [spot.flopSizes[1]]] : undefined, locked: { player: spot.heroP, bets: BET_SIZES, raiseAllin: true }, algorithm: 'dcfr', sumStreets: 3 });
       const buildMs = Date.now() - t0;
       s.run(2);
       post({ type: 'estimate', stats: s.stats(), sizes, buildMs, msPerIteration: s.ms / 2 });

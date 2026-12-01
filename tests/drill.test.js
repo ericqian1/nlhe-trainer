@@ -81,6 +81,35 @@ test('200bb charts flat more hands than 100bb', () => {
   if (calls(shallow) > 0) assert.ok(deep.map.get('22')?.includes('call'), 'small pairs flat deep');
 });
 
+test('200bb: bluff 4-bets stay raise-or-fold, no OOP gapper flats vs a 3-bet', () => {
+  const ctx = (pos, raiserPos) => ({ kind: 'vs3bet', pos, raiserPos, wasOpener: true, limpers: 0, cleanHeadsUp: true, deep: true });
+  const btn = lookup('pro', ctx('BTN', 'SB'));
+  for (const k of ['Q7s', 'J7s', 'K9o', 'QTo']) if (btn.map.has(k)) assert.ok(!btn.map.get(k).includes('call'), `${k} vs SB 3-bet`);
+  assert.ok(btn.map.get('QQ').includes('call'), 'QQ may flat deep');
+  const co = lookup('pro', ctx('CO', 'BTN'));
+  for (const k of ['KJo', 'ATo']) if (co.map.has(k)) assert.ok(!co.map.get(k).includes('call'), `${k} OOP vs BTN 3-bet`);
+  const utg = lookup('pro', ctx('UTG', 'BTN'));
+  for (const k of ['64s', '75s', '22']) assert.ok(!(utg.map.get(k) || []).includes('call'), `UTG flats ${k} vs BTN 3-bet`);
+});
+
+test('a fold returns the uncalled bet before the pot is shown', () => {
+  const d = Object.create(Drill.prototype);
+  Object.assign(d, { heroP: 0, villainP: 1, sol: { pot: 113, stack: 350 }, invested: { hero: 50, villain: 50 }, scn: { board: [] }, street: 0 });
+  d.finish({ folder: 1, c: [350, 0] });
+  assert.strictEqual(d.result.pot, 113);
+  assert.strictEqual(d.result.net, 63);
+});
+
+test('hand log uses "you" verbs for the hero', () => {
+  const d = Object.create(Drill.prototype);
+  Object.assign(d, { heroP: 0, log: [], street: 0 });
+  const n = { t: ['check', 'bet', 'allin'], to: [0, 50, 350], base: 0 };
+  d.logAction(0, n, 0);
+  d.logAction(0, n, 2);
+  d.logAction(1, n, 1);
+  assert.deepStrictEqual(d.log.map((e) => e.text), ['check', 'go all-in for $350', 'bets $50']);
+});
+
 test('grades scale with the pot', () => {
   assert.strictEqual(gradeFor(0.1, 100), 'Best');
   assert.strictEqual(gradeFor(2, 100), 'Good');

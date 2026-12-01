@@ -79,6 +79,7 @@ export class Solver {
   //   locked: { player, bets: [...], raiseAllin } extra first-street actions,
   //   start: { player, c: [c0, c1], aggr, checked } to start mid-street,
   //   leaf: 'chance' (default, full runouts) | 'equity' (street only),
+  //   firstStreetSizes: [[...], [...]] sizes on the first street only (else sizes),
   //   raiseMult, maxAggression, sumStreets (default 2), isomorphism (default true),
   //   nodeLocks: [{ path: [action indices from the root, first street only],
   //                 strat: { [globalCombo]: [prob per action] } }] }
@@ -262,7 +263,8 @@ export class Solver {
         ? this.close(board, c.slice(), s, false)
         : this.act(opp, c.slice(), aggr, true, board, s, base));
       const tos = new Map();
-      for (const f of this.cfg.sizes[player]) tos.set(this.betTo(f, base, c), false);
+      const sizes = s === 0 && this.cfg.firstStreetSizes ? this.cfg.firstStreetSizes[player] : this.cfg.sizes[player];
+      for (const f of sizes) tos.set(this.betTo(f, base, c), false);
       if (lock) for (const f of lock.bets) {
         const to = this.betTo(f, base, c);
         if (!tos.has(to)) tos.set(to, true);

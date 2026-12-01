@@ -5,7 +5,7 @@
 
 import { $, h, fill, cardEl } from './dom.js';
 import { PROFILES, PROFILE_ORDER } from './profiles.js';
-import { generateScenario, playPreflop, headsUpVillain, flopRanges, POT_LABELS, TEXTURES } from './scenario.js';
+import { generateScenario, playPreflop, headsUpVillain, flopRanges, flopSizesFor, POT_LABELS, TEXTURES } from './scenario.js';
 import { solveInWorker, estimateInWorker, cancelSolves } from './solver-client.js';
 import { loadSolution, comboStrategy } from './bank.js';
 import { strategyGrid, actionLabels, actionColors, freqBar, freqLegend, rangeFreqs, KEY_OF_COMBO } from './grid.js';
@@ -104,6 +104,7 @@ function spotOf(scn) {
     stack: Math.min(scn.stacks.hero, scn.stacks.villain),
     ranges: heroP === 0 ? [r.hero, r.villain] : [r.villain, r.hero],
     heroP, profile: scn.profile, heroCards: scn.hero, villainCards: scn.villain,
+    flopSizes: flopSizesFor(scn.potType),
   };
 }
 
@@ -118,7 +119,7 @@ function scenarioSummary() {
     const secs = (est.msPerIteration * iters) / 1000 + est.buildMs / 1000;
     estLine = h('p', { class: 'small' }, `Tree ${est.stats.nodes.toLocaleString()} nodes · about ${Math.round(est.stats.mb * 1.6)} MB · `,
       `${(est.msPerIteration / 1000).toFixed(2)} s per iteration · roughly ${secs < 90 ? `${Math.round(secs)} s` : `${Math.round(secs / 60)} min`} (`,
-      `≈${iters} iterations). Bet sizes chosen: OOP ${sizeName(est.sizes[0])}, IP ${sizeName(est.sizes[1])}.`);
+      `≈${iters} iterations). Bet sizes: ${sizesText(est.sizes, st.spot.flopSizes)}.`);
   }
   return h('div', { class: 'scn-summary' },
     h('p', null, h('strong', null, `${POT_LABELS[scn.potType]} · ${scn.stackBB}bb`), ` · you ${scn.heroPos} (${scn.heroIP ? 'IP' : 'OOP'}) `,
@@ -144,11 +145,14 @@ function solveWithLocks() {
     byPath.set(key, strat);
   }
   const nodeLocks = [...byPath].map(([key, strat]) => ({ path: key ? key.split(',').map(Number) : [], strat }));
-  st.spot = { ...base, sizes: st.sol.sizes, nodeLocks: nodeLocks.length ? nodeLocks : undefined };
+  st.spot = { ...base, sizes: st.sol.sizes, flopSizes: st.sol.flopSizes || undefined, nodeLocks: nodeLocks.length ? nodeLocks : undefined };
   st.lockedSolve = nodeLocks.length > 0;
   return solve();
 }
 
+const sizesText = (sizes, flop) => (flop
+  ? `flop ${sizeName(flop[0])} for both, then OOP ${sizeName(sizes[0])}, IP ${sizeName(sizes[1])}`
+  : `OOP ${sizeName(sizes[0])}, IP ${sizeName(sizes[1])}`);
 const sizeName = (s) => (s === 'allin' ? 'all-in' : `${Math.round(s * 100)}%`);
 
 async function solve() {
@@ -193,7 +197,7 @@ function renderRun() {
   const out = st.result.flop;
   return fill(box, h('h2', null, 'Result'),
     h('p', { class: 'small' }, `Exploitability ${(out.exploitability * 100).toFixed(2)}% of the pot after ${out.iterations} iterations (${Math.round(out.ms / 1000)} s). `,
-      `Bet sizes: OOP ${sizeName(out.sizes[0])}, IP ${sizeName(out.sizes[1])}; raises 3x, then all-in.`,
+      `Bet sizes: ${sizesText(out.sizes, out.flopSizes)}; raises 3x, then all-in.`,
       st.lockedSolve ? h('strong', null, ` Solved with ${st.locks.length} node lock${st.locks.length > 1 ? 's' : ''}: the unlocked player's strategy is the best response to them, not GTO.`) : null),
     st.note ? h('p', { class: 'small good' }, st.note) : null,
     h('div', { class: 'row' },

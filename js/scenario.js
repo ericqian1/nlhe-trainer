@@ -24,6 +24,11 @@ export const POT_TYPES = { 1: 'LIMP', 2: 'SRP', 3: '3BP', 4: '4BP' };
 export const POT_LABELS = { LIMP: 'Limped pot', SRP: 'Single-raised pot', '3BP': '3-bet pot', '4BP': '4-bet pot' };
 export const STACK_DEPTHS = [100, 200]; // in bb
 
+// Flop bet size for both players by pot type. In 3-bet and 4-bet pots the
+// flop is played with a small size (low SPR: a third of the pot is the
+// standard c-bet); otherwise the size comes from the pre-solve (chooseSizes).
+export const flopSizesFor = (potType) => (potType === '3BP' || potType === '4BP' ? [0.3, 0.3] : undefined);
+
 // Postflop acting order: SB, BB, UTG ... BTN.
 export const postflopOrder = (idx) => (idx >= 7 ? idx - 7 : idx + 2);
 

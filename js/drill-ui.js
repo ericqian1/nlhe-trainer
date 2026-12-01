@@ -279,7 +279,7 @@ function renderTable() {
           h('div', { class: 'hand' }, showVillain ? scn.villain.map((c) => cardEl(c, 'lg')) : [h('span', { class: 'pcard lg back' }), h('span', { class: 'pcard lg back' })])))),
     h('details', { class: 'small' }, h('summary', null, 'Preflop action'),
       h('ol', { class: 'log' }, (st.pre ? st.pre.s.log : scn.preflopLog).map((e) =>
-        h('li', { class: e.isHero ? 'hero' : '' }, h('span', { class: 'log-pos' }, e.pos), e.isHero ? 'You ' : '', e.text)))),
+        h('li', { class: e.isHero ? 'hero' : '' }, h('span', { class: 'log-pos' }, e.pos), e.isHero ? `You ${e.text.replace(/^(\S+?)s\b/, '$1')}` : e.text)))),
     d && d.log.length ? h('ol', { class: 'log street-log' }, d.log.map((e) => h('li', { class: e.who === 'hero' ? 'hero' : '' },
       h('span', { class: 'log-pos' }, e.street), e.who === 'hero' ? 'You ' : 'Villain ', e.text))) : null,
     st.error ? h('p', { class: 'error' }, st.error) : null);

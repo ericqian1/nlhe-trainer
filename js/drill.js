@@ -307,17 +307,21 @@ export class Drill {
     const who = p === this.heroP ? 'hero' : 'villain';
     const t = n.t[a];
     const amt = n.to[a] - n.base;
+    // Second person for the hero ("You check"), third for the villain.
+    const v = (you, them) => (who === 'hero' ? you : them);
     let text;
-    if (t === 'check') text = 'checks';
-    else if (t === 'fold') text = 'folds';
-    else if (t === 'call') text = `calls $${amt}`;
-    else if (t === 'bet') text = `bets $${amt}`;
-    else if (t === 'raise') text = `raises to $${amt}`;
-    else text = `all-in $${amt}`;
+    if (t === 'check') text = v('check', 'checks');
+    else if (t === 'fold') text = v('fold', 'folds');
+    else if (t === 'call') text = `${v('call', 'calls')} $${amt}`;
+    else if (t === 'bet') text = `${v('bet', 'bets')} $${amt}`;
+    else if (t === 'raise') text = `${v('raise', 'raises')} to $${amt}`;
+    else text = `${v('go', 'goes')} all-in for $${amt}`;
     this.log.push({ street: STREETS[this.street], who, text });
   }
 
   finish({ folder, showdown, c }) {
+    // On a fold, the uncalled part of the last bet goes back to the bettor.
+    if (!showdown) c = [Math.min(c[0], c[1]), Math.min(c[0], c[1])];
     this.commit(c);
     const pot = this.potStart;
     let heroWins;

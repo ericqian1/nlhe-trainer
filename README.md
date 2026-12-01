@@ -1,4 +1,6 @@
-# Preflop Trainer — $1/$2 NLHE
+# NLHE Trainer — $1/$2
+
+**Live app:** https://ericqian1.github.io/nlhe-trainer/
 
 A static, no-build web app for drilling preflop decisions and raise sizing in a 9-handed $1/$2 live cash game ($200 stacks), plus postflop drills against a GTO solver, the solver itself, and a postflop equity and EV-0 calculator.
 
@@ -108,7 +110,7 @@ The curated plan covers SRP, 3-bet and 4-bet pots, IP and OOP, 100bb and 200bb, 
 
 - **One bet size** per player per spot (the solution shape asked for). Raises are 3× and the third raise is all-in.
 - **Preflop ranges** entering the flop come from the profile charts, not from a preflop solve.
-- **200bb** ranges are the Pro charts adjusted by rule, not solved: wherever the 100bb chart flats, it also flats every pocket pair, 54s–T9s and 64s–T8s; facing a 3-bet or 4-bet, re-raises other than AA/KK become raise-or-call.
+- **200bb** ranges are the Pro charts adjusted by rule, not solved: facing limpers or an open, wherever the 100bb chart flats it also flats every pocket pair, 54s–T9s and 64s–T8s; facing a 3-bet it adds pairs and suited connectors only when the caller is in position; facing a 3-bet or 4-bet, value re-raises other than AA/KK (QQ, JJ, TT, AK, AQs) become raise-or-call while bluffs stay raise-or-fold.
 - **Profile tendencies** are heuristics applied to the solved strategy by hand strength; the "vs profile" answer is a best response to that skewed strategy, from the villain's range as the GTO line narrows it.
 
 ## Running locally

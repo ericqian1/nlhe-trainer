@@ -17,7 +17,7 @@ import os from 'os';
 import { fork } from 'child_process';
 import { fileURLToPath } from 'url';
 import { loadRanges } from '../js/profiles.js';
-import { generateScenario, playPreflop, headsUpVillain, flopRanges } from '../js/scenario.js';
+import { generateScenario, playPreflop, headsUpVillain, flopRanges, flopSizesFor } from '../js/scenario.js';
 import { solveSpot } from '../js/bank.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -82,6 +82,7 @@ export function spotFor(scn) {
     heroCards: scn.hero,
     villainCards: scn.villain,
     heroInRange: r.heroInRange,
+    flopSizes: flopSizesFor(scn.potType),
   };
 }
 
@@ -120,6 +121,45 @@ export function writeIndex() {
   return entries.length;
 }
 
+// Hand class of a hero hand ("KK", "AKs", "T9o").
+function handClass([a, b]) {
+  const R = '23456789TJQKA';
+  const [hi, lo] = R.indexOf(a[0]) >= R.indexOf(b[0]) ? [a, b] : [b, a];
+  return hi[0] === lo[0] ? hi[0] + lo[0] : hi[0] + lo[0] + (a[1] === b[1] ? 's' : 'o');
+}
+
+// Spread the hero's hands: spots already in the bank keep their seed; for the
+// others, try other seeds until the hero's hand class is new to the bank.
+function diversify(plan) {
+  const used = new Set();
+  const fresh = [];
+  for (const spec of plan) {
+    try {
+      const scn = scenarioFor(spec);
+      if (fs.existsSync(path.join(bankDir, `${scn.id}.json`))) used.add(handClass(scn.hero));
+      else fresh.push(spec);
+    } catch (e) {
+      fresh.push(spec);
+    }
+  }
+  for (const spec of fresh) {
+    let best = spec;
+    for (let k = 0; k < 30; k++) {
+      const trial = { ...spec, seed: spec.seed + 100000 * k };
+      try {
+        const cls = handClass(scenarioFor(trial).hero);
+        if (!used.has(cls)) {
+          best = trial;
+          used.add(cls);
+          break;
+        }
+      } catch (e) { /* no scenario for this seed */ }
+    }
+    Object.assign(spec, best);
+  }
+  return plan;
+}
+
 async function main() {
   fs.mkdirSync(bankDir, { recursive: true });
   const target = Number(opt('target', 0.005));
@@ -141,7 +181,7 @@ async function main() {
       stackBB: Number(opt('stack', 100)), texture: opt('texture', null), profile: opt('profile', 'pro'),
       seed: Number(opt('seed', Date.now() % 1e9)) + i,
     }));
-  } else plan = curatedPlan();
+  } else plan = diversify(curatedPlan());
 
   // Cheapest spots first (cost grows with the number of hands in both ranges).
   const size = (spec) => {

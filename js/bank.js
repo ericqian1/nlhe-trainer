@@ -32,7 +32,8 @@ export const DEFAULT_TARGET = 0.005; // exploitability, as a fraction of the pot
 
 // spot: { board: [...cards], pot, stack, ranges: [oop, ip] (Float64Array(1326)),
 //   heroP: 0|1, profile, heroCards, villainCards, nextCards: [turn] for a
-//   flop solve, sizes?: [oop, ip], start?, nodeLocks? (see Solver) }
+//   flop solve, sizes?: [oop, ip], flopSizes?: [oop, ip] (first street only),
+//   start?, nodeLocks? (see Solver) }
 // opts: { target, maxIterations, checkEvery, onProgress({ iterations, exploitability, ms, stats }) }
 export function solveSpot(spot, opts = {}) {
   const target = opts.target ?? DEFAULT_TARGET;
@@ -43,6 +44,7 @@ export function solveSpot(spot, opts = {}) {
   const solver = new Solver({
     board, pot: spot.pot, stack: spot.stack, ranges: spot.ranges,
     sizes: [[sizes[0]], [sizes[1]]],
+    firstStreetSizes: spot.flopSizes ? [[spot.flopSizes[0]], [spot.flopSizes[1]]] : undefined,
     locked: { player: spot.heroP, bets: BET_SIZES, raiseAllin: true },
     algorithm: 'dcfr', sumStreets: 3, start: spot.start,
     nodeLocks: spot.nodeLocks,
@@ -167,6 +169,7 @@ export function exportSolution(solver, spot, sizes) {
     stack: spot.stack,
     start: spot.start || null,
     sizes,
+    flopSizes: spot.flopSizes || null,
     heroP,
     profile: spot.profile || 'pro',
     hands: solver.hands.map((h) => toB64(Uint16Array.from(h))),
