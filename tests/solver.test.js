@@ -2,6 +2,7 @@
 import assert from 'assert';
 import { Solver, comboOf, cardToId, BET_SIZES } from '../js/solver.js';
 import { skew } from '../js/tendencies.js';
+import { SPOTS, parseClasses } from '../scripts/compare-texassolver.mjs';
 
 let passed = 0;
 function test(name, fn) {
@@ -222,6 +223,53 @@ test('AKQ half-street game via a node lock', () => {
   close(s.handStrategy(afterCheck, L(1, 'KsKh'))[bet], 0, 0.02, 'K checks');
   const facing = afterCheck.children[bet];
   close(s.handStrategy(facing, L(0, 'KsKh'))[facing.types.indexOf('call')], 1 / 2, 0.02, 'K calls (P-1)/(P+1)');
+});
+
+// Reference: TexasSolver 0.2 (console, DCFR, 0.07% pot) on the same river
+// tree, run with scripts/compare-texassolver.mjs on 2026-12-01. Range
+// frequencies in % at each node of the river.
+test('river spot agrees with TexasSolver', () => {
+  const spot = SPOTS.find((x) => x.id === 'river-srp');
+  const s = new Solver({ board: board(spot.board), pot: spot.pot, stack: spot.stack, ranges: [parseClasses(spot.oop), parseClasses(spot.ip)], sizes: [[spot.size], [spot.size]], maxAggression: 2, algorithm: 'dcfr' });
+  s.run(150);
+  const ref = [
+    [[], { check: 25.9, bet: 74.1 }],
+    [[0], { check: 69.7, bet: 30.3 }],
+    [[0, 1], { fold: 49.0, call: 28.2, allin: 22.8 }],
+    [[1], { fold: 56.0, call: 40.6, allin: 3.4 }],
+  ];
+  for (const [path, want] of ref) {
+    const { node, reach } = s.walk(path);
+    const freqs = s.rangeStrategy(node, reach[node.player]);
+    for (const [t, pct] of Object.entries(want)) close(100 * freqs[node.types.indexOf(t)], pct, 1.5, `${path.join(',') || 'root'} ${t}`);
+  }
+});
+
+// The river subgames inside a turn solve must be the equilibria of those
+// subgames: compare them with independent river solves from the same ranges.
+test('river subgames of a turn solve match independent river solves', () => {
+  const spot = SPOTS.find((x) => x.id === 'turn-3bp');
+  const s = new Solver({ board: board(spot.board), pot: spot.pot, stack: spot.stack, ranges: [parseClasses(spot.oop), parseClasses(spot.ip)], sizes: [[spot.size], [spot.size]], maxAggression: 2, algorithm: 'dcfr', sumStreets: 3 });
+  s.run(150);
+  const { node, reach } = s.walk([0, 0]); // check, check: the river is next
+  for (const k of [0, 7]) {
+    const card = node.reps[k];
+    const ro = reach[1].slice();
+    for (const j of s.withCard[1][card]) ro[j] = 0;
+    const v = s.evaluate(node.children[k], 0, ro, 'avg');
+    let full = 0;
+    for (let i = 0; i < s.n[0]; i++) if (s.cardsOf[0][2 * i] !== card && s.cardsOf[0][2 * i + 1] !== card) full += reach[0][i] * v[i];
+    const r = [0, 1].map((p) => {
+      const out = new Float64Array(1326);
+      s.hands[p].forEach((h, i) => (out[h] = reach[p][i]));
+      return out;
+    });
+    const ind = new Solver({ board: [...s.board, card], pot: spot.pot, stack: spot.stack, ranges: r, sizes: [[spot.size], [spot.size]], maxAggression: 2, algorithm: 'dcfr' });
+    ind.run(300);
+    const vi = ind.evaluate(ind.root, 0, ind.weights[1], 'avg');
+    const indTot = ind.weights[0].reduce((x, w, i) => x + w * vi[i], 0);
+    close(full / indTot, 1, 0.002, `river ${k} subgame value`);
+  }
 });
 
 test('profile tendencies move probability the right way', () => {

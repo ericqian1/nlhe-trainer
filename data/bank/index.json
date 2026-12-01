@@ -139,6 +139,41 @@
    ]
   },
   {
+   "id": "3BP-SBvBB-100bb-8s8h9h-6j92zc",
+   "file": "3BP-SBvBB-100bb-8s8h9h-6j92zc.json",
+   "tags": [
+    "3BP",
+    "OOP",
+    "100bb",
+    "pro",
+    "two-tone",
+    "paired",
+    "low",
+    "wet"
+   ],
+   "potType": "3BP",
+   "heroIP": false,
+   "stackBB": 100,
+   "profile": "pro",
+   "heroPos": "SB",
+   "villainPos": "BB",
+   "flop": [
+    "8s",
+    "8h",
+    "9h"
+   ],
+   "hero": [
+    "Jh",
+    "As"
+   ],
+   "exploitability": 0.0046,
+   "iterations": 50,
+   "sizes": [
+    0.3,
+    0.3
+   ]
+  },
+  {
    "id": "3BP-SBvBTN-100bb-6h8h9d-uxkuju",
    "file": "3BP-SBvBTN-100bb-6h8h9d-uxkuju.json",
    "tags": [
@@ -509,6 +544,41 @@
    ],
    "exploitability": 0.0006,
    "iterations": 25,
+   "sizes": [
+    0.3,
+    0.3
+   ]
+  },
+  {
+   "id": "SRP-LJvHJ-200bb-KcJh9c-1upsd3a",
+   "file": "SRP-LJvHJ-200bb-KcJh9c-1upsd3a.json",
+   "tags": [
+    "SRP",
+    "OOP",
+    "200bb",
+    "omc",
+    "two-tone",
+    "high",
+    "connected",
+    "wet"
+   ],
+   "potType": "SRP",
+   "heroIP": false,
+   "stackBB": 200,
+   "profile": "omc",
+   "heroPos": "LJ",
+   "villainPos": "HJ",
+   "flop": [
+    "Kc",
+    "Jh",
+    "9c"
+   ],
+   "hero": [
+    "Qh",
+    "Ah"
+   ],
+   "exploitability": 0.0045,
+   "iterations": 150,
    "sizes": [
     0.3,
     0.3

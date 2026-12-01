@@ -84,7 +84,15 @@ Validation (`tests/solver.test.js`), all against published equilibria:
 - **Node locks**: a station that always calls gets no bluffs; an over-bluffer gets called every time.
 - Turn and flop solves converge below 0.2% with constant-sum values; isomorphism on and off agree.
 
-`scripts/compare-texassolver.mjs` cross-checks against [TexasSolver](https://github.com/bupticybee/TexasSolver) (open source, results aligned with PioSolver by its author) on turn and river spots whose trees match exactly: `write <dir>` makes its input files, you run its console solver, and `compare <dir>` prints both solvers' frequencies node by node. TexasSolver is not bundled or called by the app.
+`scripts/compare-texassolver.mjs` cross-checks against [TexasSolver](https://github.com/bupticybee/TexasSolver) (open source, results aligned with PioSolver by its author) on turn and river spots whose trees match exactly: `write <dir>` makes its input files, you run its console solver, and `compare <dir>` prints both solvers' frequencies node by node. TexasSolver is not bundled or called by the app. Results on 2026-12-01:
+
+| Spot | Range frequencies (reached nodes) | TexasSolver's solution in this solver's game |
+|---|---|---|
+| River, pot-size bet | within 1.1 points | 0.07% pot exploitable (its own figure: 0.07%); OOP value 75.79 vs 75.77 |
+| Turn, 3-bet pot, pot-size bet | within 0.5 points, except the call/jam split facing a bet (5 vs 0–14 points) | 0.78% pot; OOP value 23.35 vs 23.39 |
+| Turn, single-raised pot, half-pot bet | within 2 points | 0.41% pot; OOP value 31.25 vs 31.25 |
+
+The river agrees exactly. On turns the values agree to 0.04% of the pot but TexasSolver's mix is slightly exploitable here; part of that is a modelling difference (TexasSolver weights each river card by 1/46 instead of the exact 1/44 for a given pair of hands, see `TEXAS_DENOM=1` in the script), and this solver's river subgames inside a turn solve match independent river solves (a regression test).
 
 ## Building the scenario bank
 

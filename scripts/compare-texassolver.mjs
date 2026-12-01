@@ -86,15 +86,31 @@ function inputFile(spot) {
   return `${lines.join('\n')}\n`;
 }
 
+
+// TexasSolver divides a chance node's reach by (52 - board - 2) cards, though
+// only 52 - board - 4 can fall for a given pair of hands; this solver uses the
+// exact count. TEXAS_DENOM=1 copies TexasSolver's weighting, to show that the
+// remaining turn gap comes from it.
+// Average best-response gain over both players, as a share of the pot. Same as
+// exploitability() in a constant-sum game, and still valid under TEXAS_DENOM.
+const gain = (s) => [0, 1].reduce((x, p) => x + s.rootValue(p, 'br') - s.rootValue(p, 'avg'), 0) / 2 / s.pot;
+
+function mimic(s) {
+  if (!process.env.TEXAS_DENOM) return s;
+  for (const node of s.nodes) if (node.denom) node.denom = 52 - node.board.length - 2;
+  return s;
+}
+
 export function ourSolve(spot) {
   const s = new Solver({
     board: spot.board.split(' ').map(cardToId), pot: spot.pot, stack: spot.stack,
     ranges: [parseClasses(spot.oop), parseClasses(spot.ip)], sizes: [[spot.size], [spot.size]],
     maxAggression: 2, algorithm: 'dcfr', sumStreets: 3,
   });
+  mimic(s);
   while (s.iterations < 2000) {
     s.run(50);
-    if (s.exploitability() < 0.001) break;
+    if (gain(s) < 0.001) break;
   }
   return s;
 }
@@ -104,7 +120,7 @@ const ourKind = (t) => (t === 'check' || t === 'call' || t === 'fold' ? t : 'agg
 
 export function compare(spot, theirs) {
   const s = ourSolve(spot);
-  console.log(`\n${spot.id}: ${spot.board}, pot ${spot.pot}, stack ${spot.stack}, bet ${spot.size * 100}% (ours: ${s.iterations} iterations, ${(s.exploitability() * 100).toFixed(3)}% pot)`);
+  console.log(`\n${spot.id}: ${spot.board}, pot ${spot.pot}, stack ${spot.stack}, bet ${spot.size * 100}% (ours: ${s.iterations} iterations, ${(gain(s) * 100).toFixed(3)}% pot)`);
   const rows = [];
   const visit = (node, tnode, line, reach) => {
     if (!node || node.types === undefined || !tnode || tnode.node_type !== 'action_node') return;
@@ -144,7 +160,7 @@ export function compare(spot, theirs) {
     node.types.forEach((t, a) => {
       const next = [reach[0].slice(), reach[1].slice()];
       for (let i = 0; i < nP; i++) next[p][i] *= sigma[a * nP + i];
-      visit(node.children[a], tnode.childrens[tnode.actions[map[a]]], `${line ? `${line} ` : ''}${p === 0 ? 'OOP' : 'IP'} ${t}`, next);
+      visit(node.children[a], tnode.childrens && tnode.childrens[tnode.actions[map[a]]], `${line ? `${line} ` : ''}${p === 0 ? 'OOP' : 'IP'} ${t}`, next);
     });
   };
   visit(s.root, theirs, '', [s.weights[0].slice(), s.weights[1].slice()]);
@@ -153,7 +169,64 @@ export function compare(spot, theirs) {
     else console.log(`  ${r.line.padEnd(34)} ${r.who.padEnd(3)} ours: ${r.ours}\n  ${''.padEnd(38)} them: ${r.theirs}   per-combo gap ${r.gap.toFixed(1)}%`);
   }
   const gaps = rows.filter((r) => !r.note).map((r) => r.gap);
+  crossCheck(spot, theirs, s);
   return gaps.length ? Math.max(...gaps) : null;
+}
+
+// Mixed strategies often differ between solvers where hands are indifferent.
+// The real test: lock both players' first-street strategies to TexasSolver's,
+// solve the later streets here, then measure how exploitable that profile is
+// in this solver's game (no locks in the best response).
+function crossCheck(spot, theirs, ours) {
+  const nodeLocks = [];
+  const walk = (node, tnode, path) => {
+    if (!node || node.types === undefined || !tnode || tnode.node_type !== 'action_node') return;
+    const map = node.types.map((t) => tnode.actions.findIndex((a) => KIND(a.split(' ')[0]) === ourKind(t)));
+    if (map.some((x) => x < 0)) return;
+    const strat = {};
+    for (const [name, probs] of Object.entries(tnode.strategy.strategy)) strat[comboOf(name.slice(0, 2), name.slice(2))] = map.map((j) => probs[j]);
+    nodeLocks.push({ path, strat });
+    node.types.forEach((_, a) => walk(node.children[a], tnode.childrens && tnode.childrens[tnode.actions[map[a]]], [...path, a]));
+  };
+  walk(ours.root, theirs, []);
+  const s = new Solver({
+    board: spot.board.split(' ').map(cardToId), pot: spot.pot, stack: spot.stack,
+    ranges: [parseClasses(spot.oop), parseClasses(spot.ip)], sizes: [[spot.size], [spot.size]],
+    maxAggression: 2, algorithm: 'dcfr', sumStreets: 3, nodeLocks,
+  });
+  mimic(s);
+  while (s.iterations < 2000) {
+    s.run(50);
+    if (gain(s) < 0.0005) break;
+  }
+  const restricted = gain(s);
+  for (const node of s.nodes) delete node.fixed;
+  if (process.env.DEBUG) {
+    const node = (path) => path.reduce((n, a) => n.children[a], s.root);
+    for (const lk of nodeLocks) {
+      const n = node(lk.path);
+      const p = n.player;
+      const { reach } = s.walk(lk.path);
+      const sigma = s.strategy(n);
+      const nP = s.n[p];
+      let loss = 0;
+      const worst = [];
+      for (let i = 0; i < nP; i++) {
+        if (!(reach[p][i] > 0)) continue;
+        const ev = s.actionValues(n, i, reach[1 - p]);
+        const mix = ev.reduce((x, v, a) => x + v * sigma[a * nP + i], 0);
+        const l = (Math.max(...ev) - mix) * reach[p][i];
+        loss += l;
+        worst.push([l, COMBOS[s.hands[p][i]].map(idToCard).join(''), ev.map((v) => v.toFixed(1)).join('/'), n.types.map((_, a) => sigma[a * nP + i].toFixed(2)).join('/')]);
+      }
+      worst.sort((x, y) => y[0] - x[0]);
+      console.log('   node', lk.path.join(','), 'player', p, [...n.types].join('/'), 'loss', loss.toFixed(3), worst.slice(0, 3).map((w) => w.join(' ')).join(' | '));
+    }
+  }
+  if (process.env.DEBUG) console.log('  locked solve', s.iterations, 'its, restricted', restricted, 'br', [0, 1].map((p) => s.rootValue(p, 'br') - s.rootValue(p, 'avg')));
+  const pct = (x) => `${(x * 100).toFixed(3)}% pot`;
+  console.log(`  TexasSolver's ${spot.board.split(' ').length === 5 ? 'river' : 'turn'} strategy played in this solver's game: exploitable by ${pct(gain(s))} (ours ${pct(gain(ours))}); `
+    + `OOP value ${s.rootValue(0, 'avg').toFixed(2)} vs ours ${ours.rootValue(0, 'avg').toFixed(2)} (pot ${spot.pot})`);
 }
 
 const main = import.meta.url === pathToFileURL(process.argv[1]).href;
