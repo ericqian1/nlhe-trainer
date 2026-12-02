@@ -240,50 +240,60 @@ export function pickRepEntry(list, S, { lastWasReview = false, lastId = null, we
 }
 
 // Full-hand dealing order: every matching scenario once per cycle in a
-// shuffled order, a hand with a mistake dealt again a few hands later, and
-// never the same scenario twice in a row when there is another. In focus
-// mode the pick is weighted by the leak profile over the scenarios not
-// played in the last few hands.
-export const AGAIN_AFTER = 3;
+// shuffled order, never the same scenario twice in a row when there is
+// another. A hand with a Mistake comes back AGAIN_GAPS[0] hands later, then
+// once more AGAIN_GAPS[1] hands after that, at most (a full hand replays the
+// same cards, so more repeats only teach the answer). In focus mode the pick
+// is weighted by the leak profile over the scenarios not played in the last
+// few hands; due misses still come first.
+export const AGAIN_GAPS = [3, 10];
 export class DealCycle {
   constructor(rng = Math.random) {
     this.rng = rng;
     this.queue = [];
     this.base = '';
     this.recent = [];
+    this.n = 0; // hands dealt
+    this.misses = []; // [{ id, at }]
+    this.replays = {}; // id -> times queued again
   }
 
   next(ids, weight = null) {
     if (!ids.length) return null;
     const last = this.recent[this.recent.length - 1];
+    const ok = (x) => ids.includes(x) && (x !== last || ids.length === 1);
     let id;
-    if (weight) {
+    const miss = this.misses.find((m) => m.at <= this.n && ok(m.id));
+    if (miss) {
+      id = miss.id;
+      this.misses = this.misses.filter((m) => m !== miss);
+    } else if (weight) {
       const keep = Math.min(5, Math.floor(ids.length / 2));
       const recent = new Set(this.recent.slice(-keep));
       const pool = ids.filter((x) => !recent.has(x));
       id = pickByWeight(pool.length ? pool : ids, weight, this.rng);
-      this.queue = this.queue.filter((x) => x !== id);
     } else {
       const base = ids.slice().sort().join('|');
       if (base !== this.base) {
         this.base = base;
-        this.queue = this.queue.filter((x) => ids.includes(x)); // keep queued misses
-        const queued = new Set(this.queue);
-        this.queue.push(...this.shuffled(ids.filter((x) => !queued.has(x))));
+        this.queue = this.shuffled(ids);
       }
       if (!this.queue.length) this.queue = this.shuffled(ids);
       if (this.queue.length > 1 && this.queue[0] === last) this.queue.push(this.queue.shift());
       if (this.queue[0] === last && ids.length > 1) this.queue.unshift(ids.find((x) => x !== last));
       id = this.queue.shift();
     }
+    this.n++;
     this.recent = [...this.recent, id].slice(-10);
     return id;
   }
 
-  // Deal a scenario again soon (after a mistake).
+  // Deal a scenario again later (after a Mistake), at most AGAIN_GAPS.length times.
   again(id) {
-    if (this.queue.slice(0, AGAIN_AFTER + 1).includes(id)) return;
-    this.queue.splice(Math.min(AGAIN_AFTER, this.queue.length), 0, id);
+    const k = this.replays[id] || 0;
+    if (k >= AGAIN_GAPS.length || this.misses.some((m) => m.id === id)) return;
+    this.replays[id] = k + 1;
+    this.misses.push({ id, at: this.n + AGAIN_GAPS[k] });
   }
 
   shuffled(xs) {

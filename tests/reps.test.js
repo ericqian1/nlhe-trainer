@@ -4,7 +4,7 @@ import fs from 'fs';
 import { loadRanges } from '../js/profiles.js';
 import { generateScenario, playPreflop, headsUpVillain, flopRanges, flopSizesFor, mulberry32 } from '../js/scenario.js';
 import { solveSpot, loadSolution, comboEVs, handCombo } from '../js/bank.js';
-import { repNodes, dealHand, gradeRep, RepScheduler, BOX_GAPS, pickRepEntry, DealCycle, AGAIN_AFTER } from '../js/reps.js';
+import { repNodes, dealHand, gradeRep, RepScheduler, BOX_GAPS, pickRepEntry, DealCycle, AGAIN_GAPS } from '../js/reps.js';
 
 loadRanges(fs.readFileSync(new URL('../data/ranges.csv', import.meta.url), 'utf8'));
 
@@ -147,8 +147,22 @@ test('full-hand deal cycle: each scenario once per cycle, misses come back', () 
   const D = new DealCycle(mulberry32(8));
   const x = D.next(ids);
   D.again(x);
-  const nextFew = [D.next(ids), D.next(ids), D.next(ids), D.next(ids)];
-  assert.strictEqual(nextFew[AGAIN_AFTER], x, `missed scenario dealt again after ${AGAIN_AFTER} others`);
+  const order = Array.from({ length: 20 }, () => D.next(ids));
+  const at = order.map((id, i) => (id === x ? i + 1 : -1)).filter((i) => i > 0);
+  assert.strictEqual(at[0], AGAIN_GAPS[0] + 1, `a missed scenario comes back after ${AGAIN_GAPS[0]} other hands`);
+  D.again(x);
+  D.again(x); // capped
+  const more = Array.from({ length: 30 }, () => D.next(ids));
+  assert.strictEqual(new DealCycle().again('q') ?? 'ok', 'ok');
+  const replays = Object.values(D.replays)[0];
+  assert.strictEqual(replays, AGAIN_GAPS.length, 'at most AGAIN_GAPS.length replays');
+  assert.ok(more.length === 30);
+  // Focus mode still serves due misses first.
+  const G = new DealCycle(mulberry32(3));
+  const y = G.next(ids, () => 1);
+  G.again(y);
+  const fseq = Array.from({ length: AGAIN_GAPS[0] + 1 }, () => G.next(ids, (id) => (id === y ? 0.0001 : 1)));
+  assert.strictEqual(fseq[AGAIN_GAPS[0]], y, 'focus mode honours misses');
   // Narrowing the filters keeps to the new set.
   const sub = ['b', 'c'];
   for (let k = 0; k < 6; k++) assert.ok(sub.includes(D.next(sub)));

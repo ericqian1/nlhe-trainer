@@ -20,6 +20,7 @@ import { leakProfile, focusWeight, actionKind, situationOf, handFacetsOn } from 
 
 const USER_KEY = 'nlhe-trainer:userbank:v1';
 const MODE_KEY = 'nlhe-trainer:drillmode';
+const SKIP_PRE_KEY = 'nlhe-trainer:skippreflop';
 const REPS_KEY = 'nlhe-trainer:reps:v1';
 const HISTORY_KEY = 'nlhe-trainer:history:v1';
 const LOCAL = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
@@ -44,7 +45,7 @@ const st = {
   loaded: false,
   entries: [],
   filters: { pot: new Set(), pos: new Set(), stack: new Set(), profile: new Set(), texture: new Set(), source: new Set() },
-  skipPreflop: false,
+  skipPreflop: store(SKIP_PRE_KEY).get() !== false, // bank hands all reach the flop, so their preflop answer is never fold
   cur: null, // { entry, scn, flop }
   phase: 'idle', // 'preflop' | 'postflop' | 'done'
   pre: null,
@@ -196,10 +197,12 @@ function renderFilters() {
       })))),
     h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: st.focus, disabled: !profile().facetLeaks.length, onchange: (e) => { st.focus = e.target.checked; render(); } }),
       'Focus on my leaks', profile().facetLeaks.length ? null : h('span', { class: 'muted small' }, ' (after ~20 graded decisions)')),
-    reps ? null : h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: st.skipPreflop, onchange: (e) => (st.skipPreflop = e.target.checked) }), 'Skip preflop'),
+    reps ? null : h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: st.skipPreflop, onchange: (e) => { st.skipPreflop = e.target.checked; store(SKIP_PRE_KEY).set(st.skipPreflop); render(); } }), 'Skip preflop'),
+    reps || st.skipPreflop ? null : h('p', { class: 'muted small' }, 'Every hand here reaches the flop, so preflop is never a fold. Unbiased preflop practice: the Pre-Flop tab.'),
     h('div', { class: 'row' },
       h('button', { class: 'primary', disabled: !list.length, onclick: () => (reps ? dealRep(repList()) : deal(matches())) }, reps ? `Deal rep (${plural(list.length, 'scenario')})` : `Deal (${list.length})`),
       h('a', { href: '#solver', class: 'small' }, 'Generate new →')),
+    st.loaded && st.entries.length && !matches().length ? h('p', { class: 'muted small' }, 'No scenarios match these filters.') : null,
     reps && !list.length && matches().length ? h('p', { class: 'muted small' }, `${plural(matches().length, 'matching scenario')} ${matches().length === 1 ? 'was' : 'were'} solved before range reps existed and need re-solving (`, h('code', null, 'npm run bank -- --rebuild'), '). Try other filters or Full hands.') : null,
     st.loaded && !st.entries.length ? h('p', { class: 'muted small' }, 'The bank is empty. Generate a scenario on the Solver tab, or build the bank with ', h('code', null, 'npm run bank'), '.') : null,
     reps ? repStatsLine() : statsLine(),
@@ -245,6 +248,7 @@ function statsLine() {
 // ---- dealing -------------------------------------------------------------------------
 
 async function deal(list) {
+  if (st.dealing) return;
   st.error = null;
   if (!list.length) {
     st.error = 'No scenarios match these filters.';
@@ -253,6 +257,8 @@ async function deal(list) {
   const w = focusW();
   const byId = new Map(list.map((e) => [e.id, e]));
   const entry = byId.get(cycle.next(list.map((e) => e.id), w && ((id) => w(byId.get(id)))));
+  st.dealing = true;
+  const first = !st.cur;
   try {
     let data = entry.data;
     if (!data) {
@@ -261,10 +267,19 @@ async function deal(list) {
       data = await res.json();
     }
     startScenario(entry, data);
+    if (first) scrollToTable();
   } catch (e) {
     st.error = `Could not load ${entry.id}: ${e.message}`;
     render();
+  } finally {
+    st.dealing = false;
   }
+}
+
+// On a phone the table starts below the filters: bring it into view.
+function scrollToTable() {
+  const box = $('#drill-table');
+  if (box.getBoundingClientRect().top > window.innerHeight * 0.6) box.scrollIntoView({ block: 'start', behavior: 'smooth' });
 }
 
 export function playScenario(data, source = 'mine') {
@@ -377,7 +392,7 @@ async function heroPostflop(opt) {
           facets: { ...(cur.entry.facets || scenarioFacets(cur.scn)), ...handFacetsOn(cur.scn.hero, fb.d.board) },
         });
       }
-      if (fb.d.grade === 'Mistake' || fb.d.grade === 'Inaccuracy') cycle.again(cur.entry.id);
+      if (fb.d.grade === 'Mistake') cycle.again(cur.entry.id);
     }
     await d.advance();
   });
@@ -427,15 +442,21 @@ async function loadEntry(entry) {
 // Pick the next rep: a missed hand that is due (never two reviews in a row),
 // else a scenario from pickRepEntry and its most overdue (or unseen) spot.
 async function dealRep(list) {
+  if (st.dealing) return;
   st.error = null;
   if (!list.length) {
     st.error = matches().length ? 'None of the matching scenarios have range reps yet.' : 'No scenarios match these filters.';
     return render();
   }
+  st.dealing = true;
   try {
     const S = sched();
     const ids = new Set(list.map((e) => e.id));
-    const retry = st.lastWasReview ? null : S.dueRetry((key) => ids.has(key.slice(0, key.lastIndexOf('#'))));
+    const lastId = st.rep && list.length > 1 ? st.rep.entry.id : null;
+    const retry = st.lastWasReview ? null : S.dueRetry((key) => {
+      const id = key.slice(0, key.lastIndexOf('#'));
+      return ids.has(id) && id !== lastId;
+    });
     let entry;
     let rep;
     let hand = null;
@@ -468,12 +489,13 @@ async function dealRep(list) {
     st.rep = { entry, scn: item.data.scenario, sol: item.sol, rep, hand, result: null, chosen: -1 };
     if (first) {
       render();
-      const box = $('#drill-table');
-      if (box.getBoundingClientRect().top > window.innerHeight * 0.6) box.scrollIntoView({ block: 'start', behavior: 'smooth' });
+      scrollToTable();
       return;
     }
   } catch (e) {
     st.error = `Could not deal a rep: ${e.message}`;
+  } finally {
+    st.dealing = false;
   }
   render();
 }
@@ -597,7 +619,7 @@ function renderRepFeedback() {
     h('div', { class: 'fb-head' }, h('span', { class: 'verdict' }, g.grade), h('span', { class: 'muted' }, `flop · ${labels[R.chosen]} · ${keyOf(R.hand.cards)}`)),
     h('p', null, h('strong', null, 'GTO '), gto || '—'),
     h('p', null, lossLine(g, labels, R.chosen, node.locked)),
-    g.xev && prof !== 'pro' ? h('p', null, h('strong', null, `vs ${PROFILES[prof].label} `), xLine(g.xbest, g.xloss, R.chosen, labels))
+    g.xev && prof !== 'pro' ? h('p', null, h('strong', null, `vs ${PROFILES[prof].label} `), xLine(g.xbest, g.xloss, R.chosen, labels, node.locked))
       : prof !== 'pro' ? h('p', { class: 'muted' }, `vs ${PROFILES[prof].label}: no read here (they rarely play this line, or your cards block the hands that do), so GTO is the reference.`) : null,
     h('div', { class: 'table-scroll' }, h('table', { class: 'ev-table small' },
       h('tr', null, h('th', null, 'EV (bb)'), node.t.map((_, a) => h('th', null, labels[a]))),
@@ -610,8 +632,11 @@ function renderRepFeedback() {
       strategyGrid(sol, node, reach, { highlight: keyOf(R.hand.cards), pot: sol.pot, hide }))));
 }
 
+let keyAt = 0;
 document.addEventListener('keydown', (e) => {
   if (!isVisible() || e.metaKey || e.ctrlKey || e.altKey || e.target.matches('input, select, textarea')) return;
+  if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('button, a, summary')) return; // the focused control's own action
+  if (e.repeat || performance.now() - keyAt < 250) return; // a double press would act on the next decision unseen
   if (st.mode === 'hand') return handKey(e);
   if (!st.rep) return;
   const node = st.rep.sol.nodes[st.rep.rep.idx];
@@ -619,10 +644,12 @@ document.addEventListener('keydown', (e) => {
     const a = Number(e.key) - 1;
     if (a >= 0 && a < node.t.length) {
       e.preventDefault();
+      keyAt = performance.now();
       repAct(a);
     }
   } else if (e.key === 'Enter' || e.key === ' ' || e.key === 'n') {
     e.preventDefault();
+    keyAt = performance.now();
     dealRep(repList());
   }
 });
@@ -633,6 +660,7 @@ function handKey(e) {
   const k = e.key.toLowerCase();
   const press = (fn) => {
     e.preventDefault();
+    keyAt = performance.now();
     fn();
   };
   if (st.phase === 'preflop' && st.pre.ctx) {
@@ -720,7 +748,10 @@ function renderActions() {
 }
 
 function resultText(r) {
-  const amt = (x) => `$${Math.round(Math.abs(x))} (${bbs(Math.abs(x))})`;
+  const amt = (x) => {
+    const a = Math.abs(x);
+    return `$${a < 10 ? a.toFixed(2).replace(/\.00$/, '') : Math.round(a)} (${bbs(a)})`;
+  };
   const how = r.showdown ? (r.heroWins === 0.5 ? 'Split pot at showdown' : 'At showdown') : r.heroWins ? 'Villain folds' : 'You fold';
   return `${how}: you ${r.net >= 0 ? 'win' : 'lose'} ${amt(r.net)}.`;
 }
@@ -767,7 +798,8 @@ function lossLine(g, labels, chosen, locked) {
 }
 
 // vs-profile line: never call the profile's best play "yours" unless it is.
-function xLine(xbest, xloss, chosen, labels) {
+function xLine(xbest, xloss, chosen, labels, locked) {
+  if (locked[chosen]) return `${labels[xbest]} (your size is off-solution, so its EV here is unverified)`;
   if (xbest === chosen) return `${labels[xbest]} (yours)`;
   return `${labels[xbest]}${xloss >= 0.1 ? ` (+${bbs(xloss)} over yours)` : ' (same EV as yours)'}`;
 }
@@ -788,7 +820,7 @@ function postCard(f) {
       h('span', { class: 'muted' }, `${d.street} · ${d.label}`)),
     h('p', null, h('strong', null, 'GTO '), gto),
     d.ev ? h('p', null, lossLine(d, labels, d.chosen, node.locked)) : null,
-    d.xev && xprof !== 'pro' ? h('p', null, h('strong', null, `vs ${PROFILES[xprof].label} `), xLine(d.xbest, d.xloss, d.chosen, labels)) : null,
+    d.xev && xprof !== 'pro' ? h('p', null, h('strong', null, `vs ${PROFILES[xprof].label} `), xLine(d.xbest, d.xloss, d.chosen, labels, node.locked)) : null,
     h('details', null, h('summary', null, 'Your range here'),
       freqBar(rangeOf(f.snap), colors, labels, { hide }),
       freqLegend(rangeOf(f.snap), colors, labels, { hide }),
