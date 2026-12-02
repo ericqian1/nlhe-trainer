@@ -1,6 +1,6 @@
-import { PROFILES, PROFILE_ORDER, loadRanges, allCharts } from './profiles.js';
+import { PROFILES, PROFILE_ORDER, loadRanges, allCharts, chartFreqs, normalizeFreqs, pickAction, ACTIONS, CHART_VERSION, MIX_RULES } from './profiles.js';
 import { createHand, advance, applyAction } from './engine.js';
-import { gradeDecision } from './grade.js';
+import { gradeDecision, mixText } from './grade.js';
 import { gridKey, comboCount } from './cards.js';
 import { $, h, fill, cardEl } from './dom.js';
 import { initEquity, renderEquity } from './equity-ui.js';
@@ -18,6 +18,7 @@ const app = {
   button: Math.floor(Math.random() * 9),
   hand: null,
   ctx: null, // hero's decision context, null when hero isn't to act
+  roll: 0, // 0-99 random number for playing mixed hands, fresh each decision
   feedback: [],
   stats: { decisions: 0, correct: 0, raises: 0, exact: 0, close: 0 },
   rangeProfile: 'pro',
@@ -100,9 +101,10 @@ function nextHand() {
   app.tableDirty = false;
   app.button = (app.button + 1) % 9;
   const heroSeat = Math.floor(Math.random() * 9);
-  app.hand = createHand({ seatProfiles: app.table, button: app.button, heroSeat });
+  app.hand = createHand({ seatProfiles: app.table, button: app.button, heroSeat, chartVersion: CHART_VERSION });
   app.feedback = [];
   app.ctx = advance(app.hand);
+  app.roll = Math.floor(Math.random() * 100);
   renderTrain();
 }
 
@@ -121,10 +123,11 @@ function heroAct(action, raiseTo) {
     if (g.sizing.grade === 'exact') app.stats.exact++;
     if (g.sizing.grade === 'close') app.stats.close++;
   }
-  app.feedback.push({ ctx, action, raiseTo, g, key: hero.key });
+  app.feedback.push({ ctx, action, raiseTo, g, key: hero.key, roll: app.roll });
 
   applyAction(s, s.heroIdx, action, raiseTo);
   app.ctx = advance(s);
+  app.roll = Math.floor(Math.random() * 100);
   renderTrain();
 }
 
@@ -248,7 +251,9 @@ function renderSpot() {
     ctx ? h('div', { class: 'spot-nums' },
       h('span', null, 'Pot ', h('strong', null, money(ctx.pot))),
       h('span', null, 'To call ', h('strong', null, money(ctx.toCall))),
-      h('span', null, 'Your stack ', h('strong', null, money(ctx.stack)))) : null,
+      h('span', null, 'Your stack ', h('strong', null, money(ctx.stack))),
+      h('span', { title: 'For mixed hands. Low numbers raise, then call, then fold.' },
+        'RNG ', h('strong', null, app.roll))) : null,
   );
 }
 
@@ -290,9 +295,10 @@ function renderFeedback() {
 
 function feedbackCard(f) {
   const { g, ctx, action, raiseTo } = f;
-  const verdict = g.correct ? (g.mixed ? 'Correct — mixed spot' : 'Correct') : 'Mistake';
+  const verdict = g.correct ? (g.mixed ? 'Correct — mixed' : 'Correct') : g.freq > 0 ? 'Mistake — rare mix-in' : 'Mistake';
   const you = action === 'raise' ? `${actionName('raise', ctx)} to $${raiseTo}` : actionName(action, ctx);
-  const pro = g.proActs.map((a) => actionName(a, ctx)).join(' or ');
+  const pro = mixText(g.freqs, (a) => actionName(a, ctx));
+  const rolled = g.mixed ? actionName(pickAction(g.freqs, f.roll / 100), ctx) : null;
 
   let sizing = null;
   if (g.sizing) {
@@ -310,6 +316,7 @@ function feedbackCard(f) {
       h('span', { class: 'verdict' }, verdict),
       h('span', { class: 'muted' }, `${ctx.pos} · ${f.key}`)),
     h('p', null, 'You: ', h('strong', null, you), ' · Pro: ', h('strong', null, pro)),
+    rolled ? h('p', { class: 'muted small' }, g.correct ? `Either is fine; RNG ${f.roll} said ${rolled}.` : `RNG ${f.roll} said ${rolled}.`) : null,
     sizing,
     h('details', { open: !g.correct },
       h('summary', null, `Pro chart: ${g.chart.label}`),
@@ -318,30 +325,49 @@ function feedbackCard(f) {
 
 // ---- 13x13 chart rendering ------------------------------------------------------------
 
-const ACT_CLASS = (acts) => ['raise', 'call', 'fold'].filter((a) => acts.includes(a)).join('-');
+const ACT_VAR = { raise: 'var(--raise)', call: 'var(--call)', fold: 'var(--fold)' };
+const ACT_LABEL = { raise: 'Raise', call: 'Call', fold: 'Fold' };
 
+// Each cell is split left to right by the hand's raise / call / fold frequency.
 function chartGrid(chart, highlightKey, ctx) {
   const cells = [];
   for (let i = 0; i < 13; i++) {
     for (let j = 0; j < 13; j++) {
       const key = gridKey(i, j);
-      let acts = chart.map.get(key) || ['fold'];
-      if (ctx && ctx.checkOption) acts = acts.map((a) => (a === 'fold' ? 'call' : a));
-      if (ctx && !ctx.canRaise) acts = acts.map((a) => (a === 'raise' ? 'call' : a));
-      cells.push(h('div', { class: `cell a-${ACT_CLASS(acts)} ${key === highlightKey ? 'me' : ''}`, title: `${key}: ${acts.join(' / ')}` }, key));
+      const f = ctx ? normalizeFreqs(chartFreqs(chart, key), ctx) : chartFreqs(chart, key);
+      const acts = ACTIONS.filter((a) => f[a] > 0.005);
+      const me = key === highlightKey ? 'me' : '';
+      const title = `${key}: ${mixText(f, (a) => ACT_LABEL[a])}`;
+      if (acts.length === 1) {
+        cells.push(h('div', { class: `cell a-${acts[0]} ${me}`, title }, key));
+        continue;
+      }
+      let x = 0;
+      const stops = acts.map((a) => {
+        const from = x;
+        x += f[a] * 100;
+        return `${ACT_VAR[a]} ${from.toFixed(1)}% ${x.toFixed(1)}%`;
+      });
+      cells.push(h('div', { class: `cell mixed ${f.fold > 0.5 ? 'mostly-fold' : ''} ${me}`, style: `background:linear-gradient(to right, ${stops.join(', ')})`, title }, key));
     }
   }
   return h('div', { class: 'chart' }, h('div', { class: 'grid' }, cells), legend(chart));
 }
 
+// Share of all 1326 combos taking each action, and how many hand classes mix.
 function legend(chart) {
-  const combos = {};
-  for (const [k, acts] of chart.map) combos[ACT_CLASS(acts)] = (combos[ACT_CLASS(acts)] || 0) + comboCount(k);
-  const names = { raise: 'Raise', call: 'Call', 'raise-call': 'Raise / call', 'raise-fold': 'Raise / fold', 'call-fold': 'Call / fold' };
+  const combos = { raise: 0, call: 0, fold: 1326 };
+  let mixed = 0;
+  for (const [k, f] of chart.freq) {
+    const n = comboCount(k);
+    combos.raise += n * f.raise;
+    combos.call += n * f.call;
+    combos.fold -= n * (f.raise + f.call);
+    if (ACTIONS.filter((a) => f[a] > 0.005).length > 1) mixed++;
+  }
   return h('div', { class: 'legend' },
-    Object.keys(names).filter((c) => combos[c]).map((c) =>
-      h('span', null, h('i', { class: `cell a-${c}` }), `${names[c]} ${((100 * combos[c]) / 1326).toFixed(1)}%`)),
-    h('span', null, h('i', { class: 'cell a-fold' }), 'Fold'));
+    ACTIONS.map((a) => h('span', null, h('i', { class: `cell a-${a}` }), `${ACT_LABEL[a]} ${((100 * combos[a]) / 1326).toFixed(1)}%`)),
+    mixed ? h('span', { class: 'muted' }, `${mixed} mixed hand${mixed === 1 ? '' : 's'}`) : null);
 }
 
 // ---- ranges screen ------------------------------------------------------------------
@@ -352,7 +378,8 @@ function renderRanges() {
       app.rangeProfile = p;
       renderRanges();
     } }, PROFILES[p].label)));
-  $('#range-desc').textContent = PROFILES[app.rangeProfile].desc;
+  fill($('#range-desc'), PROFILES[app.rangeProfile].desc,
+    app.rangeProfile === 'pro' ? h('span', { class: 'muted small' }, ' Mixed cells split by frequency (hover for %). ', ...MIX_RULES) : null);
   const charts = Object.values(allCharts()[app.rangeProfile]);
   fill($('#range-charts'), ...charts.map((c) =>
     h('div', { class: 'card range-card' },

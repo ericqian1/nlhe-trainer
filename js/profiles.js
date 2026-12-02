@@ -2,7 +2,7 @@
 // data/ranges.csv so they are easy to read and edit; this module parses that
 // file and picks the right chart for a given spot.
 
-import { parseRange } from './cards.js';
+import { parseRange, parseWeightedRange, RANKS, rankIndex } from './cards.js';
 
 export const PROFILES = {
   casual: {
@@ -25,6 +25,9 @@ export const PROFILES = {
 export const PROFILE_ORDER = ['casual', 'omc', 'pro', 'tilted'];
 
 // CSV column -> the actions allowed for hands listed in it. Hands in no column fold.
+// `raise` and `call` take per-hand weights ("A5s:0.4" raises 40% of A5s); a
+// hand may be weighted in both, and whatever is left folds. The three two-way
+// columns are even 50/50 mixes (the older chart notation).
 export const COLUMNS = {
   raise: ['raise'],
   call: ['call'],
@@ -75,7 +78,42 @@ export function spotLabel(spot) {
 
 // ---- CSV loading -------------------------------------------------------------
 
-let CHARTS = null; // { profile: { spot: { spot, label, map, columns } } }
+let CHARTS = null; // { profile: { spot: { spot, label, freq, map, columns } } }
+
+export const ACTIONS = ['raise', 'call', 'fold'];
+const EPS = 1e-9;
+
+// Hand -> legal actions with a non-zero frequency, in ACTIONS order.
+function actionMap(freq) {
+  const map = new Map();
+  for (const [key, f] of freq) map.set(key, ACTIONS.filter((a) => f[a] > EPS));
+  return map;
+}
+
+function parseRow(row) {
+  const freq = new Map(); // key -> { raise, call, fold }, hands in no column are absent (pure fold)
+  const where = new Map(); // key -> first column it appeared in
+  const weighted = new Set(); // keys given an explicit weight
+  const id = `${row.profile} ${row.spot}`;
+  for (const [col, acts] of Object.entries(COLUMNS)) {
+    for (const [key, w] of parseWeightedRange(row[col])) {
+      const prev = where.get(key);
+      if (prev && (acts.length > 1 || COLUMNS[prev].length > 1)) throw new Error(`${id}: ${key} listed in two columns`);
+      if (acts.length > 1 && w !== 1) throw new Error(`${id}: ${key}: weights go in the raise and call columns`);
+      where.set(key, prev || col);
+      if (w !== 1) weighted.add(key);
+      let f = freq.get(key);
+      if (!f) freq.set(key, (f = { raise: 0, call: 0, fold: 0 }));
+      for (const a of acts) f[a] += w / acts.length;
+    }
+  }
+  for (const [key, f] of freq) {
+    const left = 1 - f.raise - f.call;
+    if (left < -1e-6) throw new Error(`${id}: ${key} raise + call weights exceed 1`);
+    f.fold = left < 1e-6 ? 0 : left;
+  }
+  return { freq, weighted };
+}
 
 export function loadRanges(csvText) {
   const lines = csvText.split(/\r?\n/).filter((l) => l.trim() && !l.trim().startsWith('#'));
@@ -86,21 +124,112 @@ export function loadRanges(csvText) {
     const row = {};
     header.forEach((h, i) => (row[h] = (cells[i] || '').trim()));
     if (!PROFILES[row.profile]) throw new Error(`Unknown profile "${row.profile}" in ranges.csv`);
-    const map = new Map();
-    const columns = {};
-    for (const [col, acts] of Object.entries(COLUMNS)) {
-      columns[col] = row[col] || '';
-      for (const key of parseRange(row[col])) {
-        if (map.has(key)) throw new Error(`${row.profile} ${row.spot}: ${key} listed in two columns`);
-        map.set(key, acts);
+    const columns = Object.fromEntries(Object.keys(COLUMNS).map((col) => [col, row[col] || '']));
+    const { freq, weighted } = parseRow(row);
+    if (!charts[row.profile]) charts[row.profile] = {};
+    charts[row.profile][row.spot] = { profile: row.profile, spot: row.spot, label: spotLabel(row.spot), freq, weighted, map: actionMap(freq), columns };
+  }
+  const deepAll = (set) => ({ pro: Object.fromEntries(Object.entries(set.pro || {}).map(([id, c]) => [id, deepen(c)])) });
+  const mixed = { ...charts, pro: Object.fromEntries(Object.entries(charts.pro || {}).map(([id, c]) => [id, mixIn(c)])) };
+  SETS = {
+    1: { charts, deep: deepAll(charts) },
+    2: { charts: mixed, deep: deepAll(mixed) },
+  };
+  CHARTS = mixed;
+  return mixed;
+}
+
+// ---- chart versions --------------------------------------------------------------
+// Version 1 is the CSV as written (two-way cells split 50/50). Version 2 adds
+// MIX_RULES to the Pro charts. Seeded scenarios store the version they were
+// generated with and replay with it (scenario.chartVersion, missing = 1), so
+// bank files keep reproducing until they are rebuilt. Grading, the trainer
+// and new scenarios use CHART_VERSION.
+export const CHART_VERSION = 2;
+let SETS = null;
+
+// ---- raise mix-ins ----------------------------------------------------------------
+// The source charts are pure: a hand raises or it doesn't. Solvers mix the
+// raises that sit below hands that only call or fold ("mix-ins", typically the
+// suited-ace and offsuit 3-bet and 4-bet bluffs, or A5s opened from UTG while
+// A8s-A6s fold). Approximate rules (not solved), Pro charts only, hands
+// without explicit CSV weights only. No hand enters or leaves a range.
+//   1. A non-pair the chart purely raises, when a stronger hand in one of its
+//      ladders (same high card by kicker; same gap by rank, suited or offsuit)
+//      doesn't purely raise, raises MIX_IN_RAISE of the time. The rest flats
+//      if the chart flats a weaker hand of the same kind, else folds. Facing
+//      a 3-bet or 4-bet the rest always folds. In the SB-vs-BB limp/trap
+//      charts broadway hands are value and stay as written.
+//   2. In position facing a 3-bet, JJ-99 4-bet or flat 50/50.
+export const MIX_IN_RAISE = 0.5;
+const MIX_PAIRS_IP_VS_3BET = ['JJ', 'TT', '99'];
+export const MIX_RULES = [
+  'Approximate mixes, by rule: a hand the chart raises while a stronger hand of its kind only calls or folds (A5s 3-bets while A9s flats) raises 50%. The rest flats if a weaker hand of its kind flats, else folds; facing a 3-bet or 4-bet it folds.',
+  'In position facing a 3-bet, JJ-99 4-bet or flat 50/50.',
+];
+
+// Ladders of the same kind of hand: stronger (up, nearest first) and weaker
+// (down): same high card by kicker, and same gap by rank.
+function ladders(key) {
+  const hi = rankIndex(key[0]);
+  const lo = rankIndex(key[1]);
+  const sfx = key[2];
+  const row = [];
+  const weakRow = [];
+  for (let k = lo - 1; k > hi; k--) row.push(RANKS[hi] + RANKS[k] + sfx);
+  for (let k = lo + 1; k < 13; k++) weakRow.push(RANKS[hi] + RANKS[k] + sfx);
+  // Same gap, both ranks shifted: 65 -> 76, 87 ... (suited and offsuit).
+  const diag = [];
+  const weakDiag = [];
+  for (let d = 1; hi - d >= 0; d++) diag.push(RANKS[hi - d] + RANKS[lo - d] + sfx);
+  for (let d = 1; lo + d < 13; d++) weakDiag.push(RANKS[hi + d] + RANKS[lo + d] + sfx);
+  return [{ up: row, down: weakRow }, { up: diag, down: weakDiag }];
+}
+
+// Charts that limp and trap (SB vs BB: AA/KK limp or flat). A raise below a
+// trap is value there, so pairs and broadway hands are left as written.
+const TRAP_CHARTS = new Set(['rfi.SB', 'vs3bet.SB.BB']);
+const BROADWAY = 'AKQJT';
+const isBroadway = (key) => BROADWAY.includes(key[0]) && BROADWAY.includes(key[1]);
+
+function mixIn(chart) {
+  const base = chart.freq;
+  const [kind, pos, vs] = chart.spot.split('.');
+  const reRaise = kind === 'vs3bet' || kind === 'vs4bet' || kind === 'vsAllin'; // 4-bet / 5-bet bluffs
+  const trap = TRAP_CHARTS.has(chart.spot);
+  // In position against the 3-bettor, medium pairs 4-bet or flat.
+  const ipVs3bet = kind === 'vs3bet' && vs && POSTFLOP.indexOf(pos) > POSTFLOP.indexOf(vs);
+  const pureRaise = (k) => (base.get(k)?.raise ?? 0) > 1 - EPS;
+  const calls = (k) => {
+    const f = base.get(k);
+    return !!f && f.call > EPS && f.call >= f.fold;
+  };
+  const freq = new Map();
+  let mixedHands = 0;
+  const mix = (rest) => {
+    mixedHands++;
+    const next = { raise: MIX_IN_RAISE, call: 0, fold: 0 };
+    next[rest] = 1 - MIX_IN_RAISE;
+    return next;
+  };
+  for (const [key, f] of base) {
+    let next = f;
+    if (!pureRaise(key) || chart.weighted.has(key)) {
+      // as written
+    } else if (key.length === 2) {
+      if (ipVs3bet && MIX_PAIRS_IP_VS_3BET.includes(key)) next = mix('call');
+    } else if (!(trap && isBroadway(key))) {
+      const lads = ladders(key);
+      if (lads.some((l) => l.up.some((k) => !pureRaise(k)))) {
+        // Flat the rest only where the chart flats this kind of hand at or below
+        // this one; a hand below every flat of its kind folds the rest.
+        const rest = !reRaise && lads.some((l) => l.down.some(calls)) ? 'call' : 'fold';
+        next = mix(rest);
       }
     }
-    if (!charts[row.profile]) charts[row.profile] = {};
-    charts[row.profile][row.spot] = { profile: row.profile, spot: row.spot, label: spotLabel(row.spot), map, columns };
+    freq.set(key, next);
   }
-  CHARTS = charts;
-  DEEP = { pro: Object.fromEntries(Object.entries(charts.pro || {}).map(([id, c]) => [id, deepen(c)])) };
-  return charts;
+  return { ...chart, freq, map: actionMap(freq), mixIns: mixedHands };
 }
 
 // ---- 200bb adjustment -----------------------------------------------------------
@@ -120,7 +249,6 @@ export const DEEP_RULES = [
   'Facing a 3-bet in position, also flats pocket pairs and suited connectors; out of position it adds nothing.',
   'Facing a 3-bet or 4-bet, value re-raises other than AA/KK (QQ, JJ, TT, AK, AQs) become raise-or-call; bluffs stay raise-or-fold.',
 ];
-let DEEP = null;
 const DEEP_CALLS = [...parseRange('22+ 54s 65s 76s 87s 98s T9s 64s 75s 86s 97s T8s')];
 const DEEP_CALLS_3BET = [...parseRange('22+ 54s 65s 76s 87s 98s T9s')];
 const DEEP_VALUE = new Set(parseRange('QQ JJ TT AKs AKo AQs'));
@@ -129,22 +257,23 @@ const POSTFLOP = ['SB', 'BB', 'UTG', 'UTG+1', 'UTG+2', 'LJ', 'HJ', 'CO', 'BTN'];
 
 function deepen(chart) {
   const [kind, pos, vs] = chart.spot.split('.');
-  const map = new Map(chart.map);
-  const flats = [...map.values()].some((acts) => acts.includes('call'));
+  const freq = new Map([...chart.freq].map(([k, f]) => [k, { ...f }]));
+  const flats = [...freq.values()].some((f) => f.call > EPS);
   let add = [];
   if (['limped', 'vsOpen', 'vsLimpRaise'].includes(kind)) add = DEEP_CALLS;
   else if (kind === 'vs3bet' && vs && POSTFLOP.indexOf(pos) > POSTFLOP.indexOf(vs)) add = DEEP_CALLS_3BET;
-  if (flats) for (const key of add) if (!map.has(key)) map.set(key, ['call']);
+  if (flats) for (const key of add) if (!freq.has(key)) freq.set(key, { raise: 0, call: 1, fold: 0 });
   if (kind === 'vs3bet' || kind === 'vs4bet') {
-    for (const [key, acts] of map) {
-      if (DEEP_VALUE.has(key) && acts.length === 1 && acts[0] === 'raise') map.set(key, ['raise', 'call']);
+    for (const [key, f] of freq) {
+      if (DEEP_VALUE.has(key) && f.raise > 1 - EPS) freq.set(key, { raise: 0.5, call: 0.5, fold: 0 });
     }
   }
-  return { ...chart, map, label: `${chart.label} (200bb adjusted)`, deep: true };
+  return { ...chart, freq, map: actionMap(freq), label: `${chart.label} (200bb adjusted)`, deep: true };
 }
 
-export function allCharts() {
-  return CHARTS;
+// Every chart at a version (default: the current one), by profile then spot id.
+export function allCharts(version = CHART_VERSION) {
+  return version === CHART_VERSION ? CHARTS : SETS[version].charts;
 }
 
 // Candidate spot ids for a context, most specific first. A profile can define
@@ -174,8 +303,10 @@ function spotCandidates(ctx) {
   }
 }
 
+// ctx.chartVersion picks the chart version (a seeded hand's); default current.
 export function lookup(profile, ctx) {
-  const charts = (ctx.deep && DEEP && DEEP[profile]) || CHARTS[profile] || {};
+  const set = SETS[ctx.chartVersion || CHART_VERSION];
+  const charts = (ctx.deep && set.deep[profile]) || set.charts[profile] || {};
   for (const id of spotCandidates(ctx)) if (charts[id]) return charts[id];
   throw new Error(`No ${profile} chart for ${spotCandidates(ctx).join(' / ')}`);
 }
@@ -195,4 +326,42 @@ export function normalize(acts, ctx) {
 export function actionsFor(profile, ctx, key) {
   const chart = lookup(profile, ctx);
   return normalize(chart.map.get(key) || ['fold'], ctx);
+}
+
+const PURE_FOLD = Object.freeze({ raise: 0, call: 0, fold: 1 });
+
+// A chart's { raise, call, fold } frequencies for a hand, before legality.
+export const chartFreqs = (chart, key) => chart.freq.get(key) || PURE_FOLD;
+
+// Frequencies mapped onto what is legal here, as normalize() does for actions.
+export function normalizeFreqs(f, ctx) {
+  const out = { raise: f.raise, call: f.call, fold: f.fold };
+  if (ctx.toCall === 0) {
+    out.call += out.fold;
+    out.fold = 0;
+  }
+  if (!ctx.canRaise) {
+    out.call += out.raise;
+    out.raise = 0;
+  }
+  return out;
+}
+
+export function freqsFor(profile, ctx, key) {
+  return normalizeFreqs(chartFreqs(lookup(profile, ctx), key), ctx);
+}
+
+// Sample an action from frequencies with one uniform draw u in [0, 1), in
+// ACTIONS order. For an even n-way mix this picks exactly what
+// acts[Math.floor(u * n)] did, so seeded hands replay unchanged.
+export function pickAction(f, u) {
+  let acc = 0;
+  let last = 'fold';
+  for (const a of ACTIONS) {
+    if (!(f[a] > EPS)) continue;
+    acc += f[a];
+    last = a;
+    if (u < acc) return a;
+  }
+  return last;
 }
