@@ -33,7 +33,7 @@ const { out } = solveSpot(spot, { target: 0.005, maxIterations: 300 });
 const sol = loadSolution(JSON.parse(JSON.stringify(out)));
 
 test('per-hand EVs match the scenario hand EVs', () => {
-  assert.strictEqual(out.format, 2);
+  assert.strictEqual(out.format, 3);
   const combo = handCombo(scn.hero);
   let n = 0;
   for (const node of sol.nodes.filter((x) => x.evh)) {

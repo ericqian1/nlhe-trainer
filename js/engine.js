@@ -3,7 +3,7 @@
 
 import { newDeck, shuffle, handKey } from './cards.js';
 import { freqsFor, pickAction } from './profiles.js';
-import { SB, BB, STACK, targetRaise } from './sizing.js';
+import { SB, BB, STACK, targetRaise, snapAllIn } from './sizing.js';
 
 export const POSITIONS = ['UTG', 'UTG+1', 'UTG+2', 'LJ', 'HJ', 'CO', 'BTN', 'SB', 'BB'];
 
@@ -170,7 +170,7 @@ function villainAct(s, i, rng) {
   let to;
   if (action === 'raise') {
     to = targetRaise(ctx).to;
-    if (p.profile === 'tilted' && ctx.level <= 3) to = tiltSize(to, rng);
+    if (p.profile === 'tilted' && ctx.level <= 3) to = snapAllIn(tiltSize(to, rng), ctx.maxTo);
   }
   applyAction(s, i, action, to);
 }

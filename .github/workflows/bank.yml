@@ -1,0 +1,108 @@
+name: Bank build
+
+# Long solves run here instead of in an agent session (see the generate-scenarios skill).
+# Triggers: a push whose head commit message contains [bank-build], or a manual dispatch.
+# Shards re-solve stale bank files (older export format) and the plan job solves the plan;
+# the commit job validates everything and pushes the solved files back to the same branch.
+
+on:
+  push:
+    branches-ignore: [main]
+  workflow_dispatch:
+    inputs:
+      plan:
+        description: Plan file to solve (optional), e.g. plans/gaps-2026-12-02.json
+        required: false
+        default: ''
+
+permissions:
+  contents: write
+
+concurrency:
+  group: bank-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  # Push trigger: the plan is named in the commit message as [bank-build plans/x.json].
+  PLAN: ${{ github.event.inputs.plan || '' }}
+
+jobs:
+  rebuild:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[bank-build')
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node scripts/build-bank.mjs --rebuild --stale --shard ${{ matrix.shard }}/4 --parallel 2
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bank-shard-${{ matrix.shard }}
+          path: data/bank/*.json
+          retention-days: 3
+
+  plan:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[bank-build')
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Solve the plan, if any
+        env:
+          MSG: ${{ github.event.head_commit.message }}
+        run: |
+          plan="$PLAN"
+          if [ -z "$plan" ]; then plan=$(printf '%s' "$MSG" | grep -o '\[bank-build [^]]*\]' | head -1 | sed 's/\[bank-build //; s/\]$//'); fi
+          if [ -n "$plan" ]; then node scripts/build-bank.mjs --plan "$plan" --parallel 2; else echo "no plan"; fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bank-plan
+          path: data/bank/*.json
+          retention-days: 3
+
+  commit:
+    needs: [rebuild, plan]
+    if: always() && (needs.rebuild.result == 'success' || needs.plan.result == 'success')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          path: solved
+      - name: Take every solved file newer than the branch's copy
+        run: |
+          for f in solved/*/*.json; do
+            b=$(basename "$f")
+            [ "$b" = index.json ] && continue
+            new=$(node -e "const d=require('./$f');console.log(d.flop.format||1)")
+            old=$( [ -f "data/bank/$b" ] && node -e "const d=require('./data/bank/$b');console.log(d.flop.format||1)" || echo 0)
+            if [ "$new" -gt "$old" ]; then cp "$f" "data/bank/$b"; fi
+          done
+      - run: node scripts/coverage.mjs
+      - run: npm test
+      - name: Commit and push
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/bank docs/coverage.md
+          git diff --cached --quiet && { echo "nothing new"; exit 0; }
+          git commit -m "Bank build: solved spots from workflow run ${{ github.run_id }}"
+          # The branch may have moved while the solves ran: merge it in (bank files are
+          # per-spot, so conflicts are rare), revalidate, then push.
+          git pull --no-rebase --no-edit origin ${{ github.ref_name }}
+          node scripts/coverage.mjs && npm test
+          git add data/bank docs/coverage.md && (git diff --cached --quiet || git commit -m "Refresh bank index")
+          git push origin HEAD:${{ github.ref_name }}

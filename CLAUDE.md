@@ -7,7 +7,7 @@ Static, no-build, dependency-free web app (vanilla ES modules) for 9-handed $1/$
 - `npm test`: all tests + `scripts/check-context.mjs` (~30 s). `npm run test:fast` skips the solver/engine suites.
 - `npm start`: serve on :8080 (ES modules need http, not file://).
 - `npm run coverage`: regenerate `docs/coverage.md` and `data/bank/index.json`. `-- --suggest N --out plans/x.json` writes a gap-filling plan.
-- `npm run bank -- --plan plans/x.json [--dry-run]`: generate and solve scenarios into `data/bank/`. `-- --rebuild` re-solves every bank file from its stored scenario.
+- `npm run bank -- --plan plans/x.json [--dry-run]`: generate and solve scenarios into `data/bank/`. `-- --rebuild [--stale]` re-solves every bank file (or only those older than `js/bank.js#EXPORT_FORMAT`) from its stored scenario. Long builds: a commit message with `[bank-build plans/x.json]` runs `.github/workflows/bank.yml`.
 - `npm run eval -- build|run|score|add|spots`: trainer evals (does the coach steer correctly?).
 - `npm run check`: validate bank files, generated files and every path/symbol these context docs mention.
 
@@ -29,6 +29,7 @@ Static, no-build, dependency-free web app (vanilla ES modules) for 9-handed $1/$
 - **GTO accuracy is the product.** Bank solves must reach ≤0.5% pot exploitability (`scripts/bank-io.mjs#BANK_MAX_EXPLOITABILITY`). Any change to `js/solver.js`, `js/bank.js` or the tree shape needs the solver-accuracy skill's checks before merge.
 - **Never hand-edit** `data/bank/*.json`, `data/bank/index.json` or `docs/coverage.md`; they are generated. Bank files must replay exactly from their seeds (checked).
 - **Determinism**: every random choice in generation takes a seeded RNG (`mulberry32`). A spec + seed always gives the same scenario; keep it that way (no `Math.random` in `js/scenario.js`).
+- Raises that would leave under 25% of the stack behind are made all-in (`js/sizing.js#SNAP_SHARE`); bank files with less behind fail validation.
 - **Taxonomy is the vocabulary**: new spot kinds become facet values in `js/taxonomy.js`, then coverage targets in `js/coverage.js`. Facets are computed from stored scenarios, so taxonomy changes never need a re-solve.
 - Exports are versioned (`format` in `js/bank.js`); loaders must accept older formats (the app degrades: format 1 has no range reps).
 - Explanations in the UI are terse. Always show the best response vs the villain's profile next to the GTO answer.
@@ -46,10 +47,8 @@ Static, no-build, dependency-free web app (vanilla ES modules) for 9-handed $1/$
 
 ## Known gaps (update when closed)
 
-- No limped pots in the bank and few 200bb SRPs: wide ranges need 1.5-5 GB and 15-45 min per solve, beyond cloud session limits. Build locally with `--parallel 1`.
-- Per-hand EVs overstate the loss of actions a hand almost never takes: after that action the hero follows the barely-trained average strategy downstream (e.g. AKo checking a 4BP flop shows a ~30bb loss, ~5bb with a best response). Fix: export hero per-hand EVs with the hero best-responding downstream, then `npm run bank -- --rebuild`.
-- Deep 4-bets can leave almost nothing behind (SPR <0.2, e.g. $5 into $393): the generator should snap them to all-in, which changes scenario replay, so it needs a bank rebuild too.
-- The bank is about half 4-bet pots and reps pick scenarios uniformly; live $1/$2 is mostly SRPs and limped pots.
+- No limped pots in the bank and few wide 200bb SRPs: they need 1.5-5 GB and 15-45 min per solve. Build them through `.github/workflows/bank.yml` (or locally with `--parallel 1`), not in an agent session.
+- The bank is mostly 3-bet and 4-bet pots (81 spots: 17 SRP, 33 3BP, 31 4BP) and reps pick scenarios uniformly; live $1/$2 is mostly SRPs and limped pots.
 - Range reps cover flop decisions only (per-hand EVs are exported for hero flop nodes, not turn/river).
 - Preflop ranges entering the flop come from charts, not a preflop solve; 200bb charts are rule-adjusted 100bb charts.
 - TODO: preflop mixes are rule-based (`js/profiles.js#MIX_RULES`, chart version 2). Build our own preflop solver so the mixed frequencies come from a solve, written into `data/ranges.csv` as weights. The bank is still chart version 1 (pure charts) until spots are regenerated with new seeds.

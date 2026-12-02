@@ -101,6 +101,13 @@ test('scripted hand: limp, iso, cold call, 3-bet sizing', () => {
   assert.strictEqual(s.pot, 1 + 2 + 2 + 12 + 12 + 60);
 });
 
+test('a raise leaving under 25% of the stack behind goes all-in', () => {
+  const r = targetRaise({ level: 3, callers: 0, lastRaiseTo: 78, maxTo: 200, minRaiseTo: 104, limpers: 0 });
+  assert.strictEqual(r.to, 200);
+  assert.ok(r.allIn && /all-in \$200/.test(r.formula));
+  assert.strictEqual(targetRaise({ level: 3, callers: 0, lastRaiseTo: 40, maxTo: 200, minRaiseTo: 70, limpers: 0 }).to, 100);
+});
+
 test('20k simulated hands keep chip and turn invariants', () => {
   const rng = mulberry32(42);
   let heroDecisions = 0;
