@@ -7,7 +7,7 @@ Static, no-build, dependency-free web app (vanilla ES modules) for 9-handed $1/$
 - `npm test`: all tests + `scripts/check-context.mjs` (~30 s). `npm run test:fast` skips the solver/engine suites.
 - `npm start`: serve on :8080 (ES modules need http, not file://).
 - `npm run coverage`: regenerate `docs/coverage.md` and `data/bank/index.json`. `-- --suggest N --out plans/x.json` writes a gap-filling plan.
-- `npm run bank -- --plan plans/x.json [--dry-run]`: generate and solve scenarios into `data/bank/`. `-- --rebuild [--stale]` re-solves every bank file (or only those older than `js/bank.js#EXPORT_FORMAT`) from its stored scenario.
+- `npm run bank -- --plan plans/x.json [--dry-run]`: generate and solve scenarios into `data/bank/`. `-- --rebuild [--stale]` re-solves every bank file (or only those older than `js/bank.js#EXPORT_FORMAT`) from its stored scenario. Long builds: a commit message with `[bank-build plans/x.json]` runs `.github/workflows/bank.yml`.
 - `npm run eval -- build|run|score|add|spots`: trainer evals (does the coach steer correctly?).
 - `npm run check`: validate bank files, generated files and every path/symbol these context docs mention.
 

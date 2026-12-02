@@ -181,6 +181,9 @@ async function main() {
     plan = fs.readdirSync(bankDir).filter((f) => f.endsWith('.json') && f !== 'index.json')
       .filter((f) => !flag('stale') || !(JSON.parse(fs.readFileSync(path.join(bankDir, f), 'utf8')).flop.format >= EXPORT_FORMAT))
       .map((f) => ({ file: path.join(bankDir, f) }));
+    // --shard k/n: this runner's share (CI splits a rebuild across jobs).
+    const [k, n] = String(opt('shard', '0/1')).split('/').map(Number);
+    plan = plan.filter((_, i) => i % n === k);
   } else if (opt('plan')) {
     const p = expandPlan(JSON.parse(fs.readFileSync(opt('plan'), 'utf8')));
     plan = p.specs;
