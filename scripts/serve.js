@@ -16,7 +16,31 @@ const types = {
   '.svg': 'image/svg+xml',
 };
 
+// Local trainee history: the app POSTs each graded decision here and it is
+// appended to .trainer/history.jsonl (gitignored; see .trainer/README.md).
+// Only this dev server has the endpoint; on GitHub Pages history stays in
+// the browser's localStorage.
+const trainerDir = path.join(root, '.trainer');
+function appendHistory(req, res) {
+  let body = '';
+  req.on('data', (chunk) => {
+    body += chunk;
+    if (body.length > 1e6) req.destroy();
+  });
+  req.on('end', () => {
+    try {
+      const recs = [].concat(JSON.parse(body)).filter((r) => r && typeof r.id === 'string' && Number.isFinite(r.lossPot));
+      fs.mkdirSync(trainerDir, { recursive: true });
+      if (recs.length) fs.appendFileSync(path.join(trainerDir, 'history.jsonl'), recs.map((r) => `${JSON.stringify(r)}\n`).join(''));
+      res.writeHead(204).end();
+    } catch (e) {
+      res.writeHead(400).end('Bad record');
+    }
+  });
+}
+
 http.createServer((req, res) => {
+  if (req.method === 'POST' && req.url === '/api/history') return appendHistory(req, res);
   let p = decodeURIComponent(new URL(req.url, 'http://localhost').pathname);
   if (p.endsWith('/')) p += 'index.html';
   const file = path.join(root, p);

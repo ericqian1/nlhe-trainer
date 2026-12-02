@@ -5,6 +5,8 @@
 //   node scripts/build-bank.mjs                 # the curated plan, 3 in parallel
 //   node scripts/build-bank.mjs --parallel 2 --target 0.005 --max-iterations 400
 //   node scripts/build-bank.mjs --pot 3BP --ip --stack 200 --texture wet --profile casual --count 2
+//   node scripts/build-bank.mjs --plan plans/gaps.json [--dry-run]   # a plan file (js/spec.js)
+//   node scripts/build-bank.mjs --rebuild       # re-solve every bank file from its stored scenario
 //   node scripts/build-bank.mjs --index         # only rebuild data/bank/index.json
 //
 // Each scenario is written to data/bank/<id>.json; existing files are kept, so
@@ -19,6 +21,9 @@ import { fileURLToPath } from 'url';
 import { loadRanges } from '../js/profiles.js';
 import { generateScenario, playPreflop, headsUpVillain, flopRanges, flopSizesFor } from '../js/scenario.js';
 import { solveSpot } from '../js/bank.js';
+import { scenarioFacets } from '../js/taxonomy.js';
+import { writeIndex, verifyReplay } from './bank-io.mjs';
+import { expandPlan, validateSpec } from '../js/spec.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const bankDir = path.join(root, 'data', 'bank');
@@ -57,6 +62,9 @@ export function curatedPlan() {
 // Generate a scenario for a spec; if the profile never produces that pot
 // type (casual players rarely 4-bet), try the other profiles.
 export function scenarioFor(spec) {
+  const errs = validateSpec({ texture: null, ...spec, heroIP: spec.heroIP ?? null });
+  if (errs.length) throw new Error(`Invalid spec ${JSON.stringify(spec)}: ${errs.join('; ')}`);
+  if (spec.require || spec.flop) return generateScenario({ ...spec, maxTries: 200000 }); // a profile switch would break the request
   const order = [spec.profile, ...['pro', 'tilted', 'casual', 'omc'].filter((x) => x !== spec.profile)];
   for (const profile of order) {
     try {
@@ -86,10 +94,14 @@ export function spotFor(scn) {
   };
 }
 
-function solveOne(spec, target, maxIterations) {
-  const scn = scenarioFor(spec);
-  const file = path.join(bankDir, `${scn.id}.json`);
-  if (fs.existsSync(file)) return { id: scn.id, skipped: true };
+function solveOne(spec, target, maxIterations, rebuildFile, planName) {
+  const scn = rebuildFile ? JSON.parse(fs.readFileSync(rebuildFile, 'utf8')).scenario : scenarioFor(spec);
+  const file = rebuildFile || path.join(bankDir, `${scn.id}.json`);
+  if (!rebuildFile && fs.existsSync(file)) return { id: scn.id, skipped: true };
+  if (rebuildFile) {
+    const problems = verifyReplay(scn);
+    if (problems.length) throw new Error(`${scn.id} does not replay: ${problems.join(', ')}`);
+  }
   const spot = spotFor(scn);
   const t0 = Date.now();
   const { out } = solveSpot(spot, {
@@ -98,27 +110,15 @@ function solveOne(spec, target, maxIterations) {
     onProgress: (p) => log(`${scn.id}: ${p.iterations} it, ${(p.exploitability * 100).toFixed(2)}% pot, ${Math.round(p.ms / 1000)}s`),
   });
   scn.heroInRange = spot.heroInRange;
-  fs.writeFileSync(file, JSON.stringify({ scenario: scn, flop: out }));
+  const prev = rebuildFile ? JSON.parse(fs.readFileSync(rebuildFile, 'utf8')).meta : null;
+  const meta = { builtAt: new Date().toISOString(), solver: { algorithm: 'dcfr', target, maxIterations }, spec: spec || prev?.spec || null, plan: planName || prev?.plan || null };
+  fs.writeFileSync(`${file}.tmp`, JSON.stringify({ scenario: scn, flop: out, meta }));
+  fs.renameSync(`${file}.tmp`, file);
   return { id: scn.id, seconds: Math.round((Date.now() - t0) / 1000), exploitability: out.exploitability, rssMB: Math.round(process.memoryUsage().rss / 1e6) };
 }
 
 function log(msg) {
   console.log(`[${new Date().toISOString().slice(11, 19)}] ${msg}`);
-}
-
-export function writeIndex() {
-  const files = fs.readdirSync(bankDir).filter((f) => f.endsWith('.json') && f !== 'index.json').sort();
-  const entries = files.map((f) => {
-    const { scenario: s, flop } = JSON.parse(fs.readFileSync(path.join(bankDir, f), 'utf8'));
-    return {
-      id: s.id, file: f, tags: s.tags, potType: s.potType, heroIP: s.heroIP, stackBB: s.stackBB,
-      profile: s.profile, heroPos: s.heroPos, villainPos: s.villainPos, flop: s.board.slice(0, 3), hero: s.hero,
-      exploitability: Math.round(flop.exploitability * 10000) / 10000, iterations: flop.iterations,
-      sizes: flop.sizes,
-    };
-  });
-  fs.writeFileSync(path.join(bankDir, 'index.json'), `${JSON.stringify({ format: 1, scenarios: entries }, null, 1)}\n`);
-  return entries.length;
 }
 
 // Hand class of a hero hand ("KK", "AKs", "T9o").
@@ -162,19 +162,29 @@ function diversify(plan) {
 
 async function main() {
   fs.mkdirSync(bankDir, { recursive: true });
-  const target = Number(opt('target', 0.005));
-  const maxIterations = Number(opt('max-iterations', 400));
+  let target = Number(opt('target', 0.005));
+  let maxIterations = Number(opt('max-iterations', 400));
+  let planName = null;
   if (flag('index')) {
     console.log(`index: ${writeIndex()} scenarios`);
     return;
   }
-  if (opt('one')) {
-    const res = solveOne(JSON.parse(opt('one')), target, maxIterations);
+  if (opt('one') || opt('one-file')) {
+    const res = solveOne(opt('one') ? JSON.parse(opt('one')) : null, target, maxIterations, opt('one-file'), opt('plan-name'));
     process.send ? process.send(res) : console.log(res);
     return;
   }
   let plan;
-  if (opt('pot')) {
+  if (flag('rebuild')) {
+    // Re-solve every bank file from its stored scenario (e.g. after an export format change).
+    plan = fs.readdirSync(bankDir).filter((f) => f.endsWith('.json') && f !== 'index.json').map((f) => ({ file: path.join(bankDir, f) }));
+  } else if (opt('plan')) {
+    const p = expandPlan(JSON.parse(fs.readFileSync(opt('plan'), 'utf8')));
+    plan = p.specs;
+    planName = p.name;
+    if (!opt('target')) target = p.solve.target;
+    if (!opt('max-iterations')) maxIterations = p.solve.maxIterations;
+  } else if (opt('pot')) {
     const n = Number(opt('count', 1));
     plan = Array.from({ length: n }, (_, i) => ({
       pot: opt('pot'), heroIP: flag('ip') ? true : flag('oop') ? false : null,
@@ -183,10 +193,26 @@ async function main() {
     }));
   } else plan = diversify(curatedPlan());
 
+  if (flag('dry-run')) {
+    // Generate (no solve): ids, facets and range sizes, to check a plan.
+    for (const spec of plan) {
+      try {
+        const scn = spec.file ? JSON.parse(fs.readFileSync(spec.file, 'utf8')).scenario : scenarioFor(spec);
+        const sp = spotFor(scn);
+        const hands = sp.ranges.map((r) => r.filter((x) => x > 0).length);
+        const exists = fs.existsSync(path.join(bankDir, `${scn.id}.json`));
+        console.log(`${exists ? 'have' : 'new '} ${scn.id}  hands ${hands.join('x')}  ${JSON.stringify(scenarioFacets(scn))}`);
+      } catch (e) {
+        console.log(`FAIL ${JSON.stringify(spec)}: ${e.message}`);
+      }
+    }
+    return;
+  }
+
   // Cheapest spots first (cost grows with the number of hands in both ranges).
   const size = (spec) => {
     try {
-      const sp = spotFor(scenarioFor(spec));
+      const sp = spotFor(spec.file ? JSON.parse(fs.readFileSync(spec.file, 'utf8')).scenario : scenarioFor(spec));
       return sp.ranges.reduce((n, r) => n + r.filter((x) => x > 0).length, 0);
     } catch (e) {
       return Infinity;
@@ -200,7 +226,9 @@ async function main() {
   const runOne = () => new Promise((resolve) => {
     if (next >= plan.length) return resolve();
     const spec = plan[next++];
-    const child = fork(fileURLToPath(import.meta.url), ['--one', JSON.stringify(spec), '--target', String(target), '--max-iterations', String(maxIterations)], { execArgv: ['--max-old-space-size=4096'] });
+    const which = spec.file ? ['--one-file', spec.file] : ['--one', JSON.stringify(spec)];
+    if (planName) which.push('--plan-name', planName);
+    const child = fork(fileURLToPath(import.meta.url), [...which, '--target', String(target), '--max-iterations', String(maxIterations)], { execArgv: ['--max-old-space-size=4096'] });
     child.on('message', (res) => log(`done ${JSON.stringify(res)}`));
     child.on('exit', (code) => {
       if (code) log(`failed ${JSON.stringify(spec)} (exit ${code})`);

@@ -1,0 +1,7 @@
+{
+  "name": "example-sweep",
+  "description": "Syntax example: 3-bet and 4-bet pots, both positions, both depths, monotone flops where the hero holds a flush draw. Cheap (3BP/4BP ranges are narrow).",
+  "solve": { "target": 0.005, "maxIterations": 400 },
+  "defaults": { "profile": "pro", "require": { "suits": "monotone", "heroHand": ["flush-draw", "combo-draw"] } },
+  "sweep": { "axes": { "pot": ["3BP", "4BP"], "heroIP": [true, false], "stackBB": [100, 200] }, "count": 1, "seed": 9000 }
+}

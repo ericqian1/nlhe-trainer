@@ -1,0 +1,34 @@
+---
+name: generate-scenarios
+description: Grow or refine the solved scenario bank (data/bank) to cover more spot types, textures, lines, stack depths and hero hands. Use when asked to generate, solve or add scenarios, fill coverage gaps, add a new spot type or facet, or rebuild the bank.
+---
+
+# Generate scenarios
+
+The bank is the drill content. Every file is a seeded scenario plus its flop→river solution. Coverage is measured against the taxonomy in `js/taxonomy.js` with targets in `js/coverage.js`; `docs/coverage.md` is the current gap map.
+
+## Fill gaps (the usual loop)
+
+1. `npm run coverage -- --gaps`: list open targets. `docs/coverage.md` has the same as tables.
+2. `npm run coverage -- --suggest 20 --out plans/<name>.json`: one spec per gap, core grid first. Edit the plan freely (drop expensive specs, add `require` facets, change profiles); `js/spec.js` validates it.
+3. `npm run bank -- --plan plans/<name>.json --dry-run`: generates every scenario without solving and prints id, range sizes (`hands AxB`) and facets. A `FAIL` line means the generator found no matching hand: loosen `require` or change pot/position.
+4. Solve: `npm run bank -- --plan plans/<name>.json --parallel 2`. Cheapest first; resumable (existing files are skipped). Cost guide, by `hands AxB`: under 100x100 seconds; 3BP under 250x250 a few minutes; 100bb SRP 8-14 min, 0.7-1.3 GB; 200bb SRP and limped pots 20-45+ min, up to 5 GB: `--parallel 1` on a 16 GB machine, and not in a cloud session (2 h job limit). Split a plan rather than starting jobs that cannot finish.
+5. `npm run coverage` regenerates `data/bank/index.json` and `docs/coverage.md` (the PostToolUse hook also does this). `npm run check` validates every bank file (replay from seeds, exploitability ≤0.5% pot, EVs present). Commit the plan, the new bank files, the index and the coverage map together.
+
+## Specific spots
+
+- One-off: `npm run bank -- --pot 3BP --oop --stack 200 --texture monotone --profile casual --count 2 --seed 77`.
+- By facet: a plan spec with `require`, e.g. `{ "pot": "SRP", "heroIP": false, "require": { "role": "caller", "suits": "monotone", "heroHand": ["flush-draw", "combo-draw"] } }`. Values are listed in `js/taxonomy.js#DIMENSIONS`.
+- A fixed flop: `"flop": ["Ah", "Kd", "2c"]` in a spec.
+- Sweeps: `"sweep": { "axes": { "pot": ["3BP", "4BP"], "heroIP": [true, false], "stackBB": [100, 200] }, "count": 2, "seed": 9000 }` expands to 16 specs with consecutive seeds. See `plans/example-sweep.json`.
+
+## Adding a new kind of spot
+
+- New facet value or dimension: edit `js/taxonomy.js` (DIMENSIONS + the function computing it; add it to `PREFLOP_DIMS` if it only depends on the preflop), add cases to `tests/taxonomy.test.js`, add targets in `js/coverage.js`, then `npm run coverage`. No re-solve: facets are computed from stored scenarios.
+- New pot structure or line the preflop simulator can't produce (squeeze pots, cold 4-bets, multiway preflop that ends heads-up): extend `js/engine.js` / `js/scenario.js`; keep every random choice on the seeded RNG; existing bank files must still replay (`npm run check`).
+- New stack depth: needs charts (the `DEEP_RULES` pattern in `js/profiles.js`), `STACK_DEPTHS` in `js/scenario.js`, the `stack` dimension, and spec validation in `js/spec.js`.
+- Changing the export (new per-node data): bump `format` in `js/bank.js`, keep loaders tolerant of older formats, then `npm run bank -- --rebuild` (re-solves every file from its stored scenario; same cost as building them).
+
+## Quality bar
+
+Bank solves target 0.5% pot (`DEFAULT_SOLVE` in `js/spec.js`); `npm run check` rejects anything worse. Never loosen the target to make a spot fit in time; split the work instead. See the solver-accuracy skill.

@@ -1,0 +1,73 @@
+# Architecture and formats
+
+Reference for agents and contributors. Procedures are in `.claude/skills/`; rules in `CLAUDE.md`.
+
+## Data flow
+
+```
+data/ranges.csv ──> js/profiles.js (charts, 200bb DEEP_RULES)
+                         │
+spec (js/spec.js) ──> js/scenario.js generateScenario: seeded 9-handed preflop (js/engine.js)
+                         │   keep hands that reach a heads-up flop with the hero,
+                         │   filter by pot/position/stack/texture and taxonomy `require`
+                         ▼
+                    scenario (describe) ──> flopRanges: each player's range from their
+                         │                  preflop line (chart action probabilities)
+                         ▼
+                    js/bank.js solveSpot ──> js/solver.js Solver (DCFR, flop→river)
+                         │
+                         ▼
+                    export (format 2) ──> data/bank/<id>.json  { scenario, flop, meta }
+                         │                       │
+                         │               scripts/bank-io.mjs: index entry + facets (js/taxonomy.js)
+                         │                       ▼
+                         │               data/bank/index.json ──> docs/coverage.md (js/coverage.js)
+                         ▼
+     Drills tab: js/drill.js (full hand, live re-solves in a Worker for later streets)
+                 js/reps.js  (range reps: any hero hand at any hero flop node)
+```
+
+## Scenario (`js/scenario.js#describe`)
+
+`{ version, id, seed, boardSeed, button, heroSeat, seatProfiles[9], stackBB, heroLine[], profile, heroPos, villainPos, heroIdx, villainIdx, heroIP, potType, hero[2], villain[2], board[5], pot, stacks: {hero, villain}, tags[], preflopLog[], heroInRange }`
+
+- `id` = `<potType>-<heroPos>v<villainPos>-<stackBB>bb-<flop>-<seed base36>`.
+- Replay: `playPreflop(scn)` re-deals from `seed` and re-applies `heroLine`; `scripts/bank-io.mjs#verifyReplay` checks cards, pot and stacks match.
+- `tags` are the legacy flat filters; `facets` (computed, never stored in the bank file) are the taxonomy.
+
+## Taxonomy (`js/taxonomy.js#DIMENSIONS`)
+
+14 dimensions. Preflop: potType, position, role (aggressor/caller/limper), matchup (seat groups EP/MP/LP/SB/BB, aggressor first), stack, spr, profile. Flop: suits, pairing, highCard, connectivity. Hero hand: heroHand (made class else draw else overcards/air), heroDraw. Turn: turn card kind. `PREFLOP_DIMS` are checked after the preflop, the rest during the board search.
+
+## Specs and plans (`js/spec.js`)
+
+Spec: `{ pot, heroIP, stackBB, profile, seed, texture?, flop?, require?, note? }`. Plan: `{ name, description, solve: { target, maxIterations }, defaults, specs[], sweep: { axes, count, seed } }`. `js/spec.js#expandPlan` validates and expands to a flat list; the same plan always yields the same scenarios. Plans live in `plans/`.
+
+## Export (`js/bank.js#exportSolution`, format 2)
+
+```
+{ format: 2, evStep: 0.05, board, turn, pot, stack, start, sizes: [oop, ip], flopSizes, heroP, profile,
+  hands: [b64 Uint16 global combo ids, per player], weights: [b64 Float32 range weights, per player],
+  eqh: [b64 Uint8 equity*255 per hand, per player], vs: [villain strength flop, turn],
+  nodes: [{ s street, p player, c [contrib0, contrib1], base, ag aggression, t action types[], to amounts[],
+            k children (node index | {t:'fold'|'show'|'allin'|'next', ...}), q b64 Uint8 strategy (action-major),
+            lk locked actions?, ev hero EV per action?, xev vs-profile EV?, eh / xeh b64 Int16 per-hand EVs? }],
+  iterations, exploitability (fraction of pot), ms, stats }
+```
+
+- Nodes cover the flop and the scenario's actual turn card. Amounts are dollars from the start of the solve.
+- `eh`/`xeh` (format 2): every hero hand's EV per action at hero flop nodes, Int16 × `evStep` dollars, `-32768` = hand impossible there. Read with `js/bank.js#comboEVs`. They make range reps possible.
+- Locked actions (`lk`): the hero's other sizes, kept in the tree at ~0.1% so the villain's responses are solved and their EVs are exact.
+
+## Bank file metadata
+
+`meta: { builtAt, solver: { algorithm, target, maxIterations }, spec, plan }`. `spec` is null for files built before plans existed.
+
+## Drills
+
+- Full hands (`js/drill.js#Drill`): preflop graded vs the Pro chart, then flop/turn/river vs the solution; villain plays the solution skewed by profile (`js/tendencies.js`). Grades by EV loss share of pot: Best ≤1%, Good ≤3%, Inaccuracy ≤8%, else Mistake (`js/drill.js#GRADES`); a locked size is graded `js/drill.js#OFF_SOLUTION`.
+- Range reps (`js/reps.js`): `repNodes` lists hero flop nodes reached by ≥2% of the range, `dealHand` draws a hand from the hero's range narrowed by the line, `gradeRep` grades with that hand's EVs. `RepScheduler` is a Leitner scheduler counted in reps (`BOX_GAPS`), with missed hands re-dealt 4 reps later; state in localStorage `nlhe-trainer:reps:v1`.
+
+## Cost model
+
+Solve cost scales with the product of range sizes and tree size. Measured (laptop-class): 4BP seconds, 3BP 10 s-2 min and 30-250 MB, 100bb SRP 8-14 min and 0.7-1.3 GB, 200bb SRP 20-45 min and 1.3-3.7 GB, limped pots larger still. `--dry-run` prints range sizes so plans can be ordered and split.

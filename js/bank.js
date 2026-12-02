@@ -66,6 +66,20 @@ export function solveSpot(spot, opts = {}) {
   return { solver, out };
 }
 
+// Per-hand EVs are stored as Int16 multiples of EV_STEP dollars (±$1638);
+// EV_NONE marks a hand that can't be at the node (blocked by the opponent's range).
+export const EV_STEP = 0.05;
+export const EV_NONE = -32768;
+function quantizeEVs(childVals, A, nP, valid) {
+  const q = new Int16Array(A * nP);
+  for (let a = 0; a < A; a++) {
+    for (let i = 0; i < nP; i++) {
+      q[a * nP + i] = valid[i] > 0 ? Math.max(-32767, Math.min(32767, Math.round(childVals[a][i] / valid[i] / EV_STEP))) : EV_NONE;
+    }
+  }
+  return q;
+}
+
 function quantize(strategy) {
   const q = new Uint8Array(strategy.length);
   for (let i = 0; i < q.length; i++) q[i] = Math.round(strategy[i] * 255);
@@ -106,15 +120,21 @@ export function exportSolution(solver, spot, sizes) {
 
   const ev = new Map();
   const xev = new Map();
-  const recorder = (store) => (node, childVals, nP, rOpp) => {
+  // Every hero hand's EV per action at the hero's first-street nodes (for
+  // range drills: any hand from the hero's range can be graded there).
+  const evAll = new Map();
+  const xevAll = new Map();
+  const recorder = (store, storeAll) => (node, childVals, nP, rOpp) => {
     if (!index.has(node)) return;
+    const sums = solver.blockedSums(heroP, rOpp);
     const i = inFrame(node, heroP, heroLocal);
-    const valid = solver.blockedSums(heroP, rOpp)[i];
+    const valid = sums[i];
     store.set(node, childVals.slice(0, node.types.length).map((v) => (valid > 0 ? v[i] / valid : 0)));
+    if (node.s === 0 && !frame.get(node)) storeAll.set(node, quantizeEVs(childVals, node.types.length, nP, sums));
   };
-  solver.evaluate(solver.root, heroP, solver.weights[villainP], 'avg', null, 0, recorder(ev));
+  solver.evaluate(solver.root, heroP, solver.weights[villainP], 'avg', null, 0, recorder(ev, evAll));
   if (spot.profile && spot.profile !== 'pro') {
-    solver.evaluate(solver.root, heroP, solver.weights[villainP], 'exploit', spot.profile, 0, recorder(xev));
+    solver.evaluate(solver.root, heroP, solver.weights[villainP], 'exploit', spot.profile, 0, recorder(xev, xevAll));
   }
 
   const exported = nodes.map((node) => {
@@ -146,6 +166,8 @@ export function exportSolution(solver, spot, sizes) {
     if (node.locked.some(Boolean)) e.lk = node.locked.map((x) => (x ? 1 : 0));
     if (ev.has(node)) e.ev = ev.get(node).map((x) => Math.round(x * 1000) / 1000);
     if (xev.has(node)) e.xev = xev.get(node).map((x) => Math.round(x * 1000) / 1000);
+    if (evAll.has(node)) e.eh = toB64(evAll.get(node));
+    if (xevAll.has(node)) e.xeh = toB64(xevAll.get(node));
     return e;
   });
 
@@ -161,7 +183,8 @@ export function exportSolution(solver, spot, sizes) {
   });
 
   return {
-    format: 1,
+    format: 2,
+    evStep: EV_STEP,
     eqh,
     board: spot.board,
     turn: spot.nextCards ? spot.nextCards[0] : null,
@@ -200,10 +223,31 @@ export function loadSolution(out) {
       for (let a = 0; a < A; a++) sum += q[a * nP + i];
       for (let a = 0; a < A; a++) strat[a * nP + i] = sum ? q[a * nP + i] / sum : 1 / A;
     }
-    return { ...e, strat, locked: e.lk ? e.lk.map(Boolean) : e.t.map(() => false) };
+    const node = { ...e, strat, locked: e.lk ? e.lk.map(Boolean) : e.t.map(() => false) };
+    if (e.eh) node.evh = decodeEVs(e.eh, out.evStep);
+    if (e.xeh) node.xevh = decodeEVs(e.xeh, out.evStep);
+    return node;
   });
   const eqh = out.eqh ? out.eqh.map((s) => Float32Array.from(fromB64(s, Uint8Array), (x) => x / 255)) : null;
   return { ...out, hands, weights, local, nodes, eqh };
+}
+
+function decodeEVs(str, step = EV_STEP) {
+  const q = fromB64(str, Int16Array);
+  return Float32Array.from(q, (x) => (x === EV_NONE ? NaN : x * step));
+}
+
+// EV of each action for one global combo of the hero at a loaded node, from
+// the per-hand table (format 2, first-street hero nodes). `exploit` reads the
+// vs-profile table. Null when the node has no table or the hand isn't there.
+export function comboEVs(sol, node, combo, exploit = false) {
+  const tab = exploit ? node.xevh : node.evh;
+  if (!tab) return null;
+  const i = sol.local[node.p][combo];
+  if (i < 0) return null;
+  const nP = sol.hands[node.p].length;
+  const evs = node.t.map((_, a) => tab[a * nP + i]);
+  return evs.some(Number.isNaN) ? null : evs;
 }
 
 // Probabilities of each action for one global combo at a loaded node.

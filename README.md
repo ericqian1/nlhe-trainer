@@ -57,12 +57,14 @@ A hand may appear in only one column per row; `npm test` checks this.
 
 The **Drills** tab deals a full 9-handed hand: preflop is played from the charts (your preflop decisions are graded as on the Pre-Flop tab), the pot narrows to you and one villain, then you play flop, turn and river against that villain.
 
-- Every postflop decision is graded against a range-vs-range solve of the spot: **Best** (loses ≤1% of the pot vs the solution), **Good** (≤3%), **Inaccuracy** (≤8%) or **Mistake**.
+- Every postflop decision is graded against a range-vs-range solve of the spot: **Best** (loses ≤1% of the pot vs the solution), **Good** (≤3%), **Inaccuracy** (≤8%) or **Mistake**. A size outside the solved strategy is graded **Off-solution** (its EV assumes the villain doesn't adjust to it).
 - Next to the GTO answer the card shows the best action **vs the villain's profile**: a best response to the solved strategy skewed by that profile's tendencies (casual calls too much, omc folds without a strong hand, tilted over-bluffs and over-calls).
 - You may pick any size: check/fold, 30%, 70%, 100%, 150% pot or all-in. The solution uses fold/check plus **one** size per player (the size its quick pre-solve uses most). Other sizes stay in the tree with the opponent's responses solved, so off-size choices are graded with a real EV.
 - Filter the bank by pot type (limped, SRP, 3-bet, 4-bet), position (IP/OOP), stack depth, villain profile and flop texture.
 
 The flop and the scenario's turn come from the precomputed bank in [`data/bank/`](data/bank/). The river, and turns you reach with a different size, are solved live in a Web Worker.
+
+**Range reps** (toggle at the top of the Drills tab) are quick flop decisions: a random hand from your range, as your line narrows it, at a solved flop node, graded with that hand's own EVs (GTO and vs profile). Keys `1`-`6` act, `Enter` deals the next. Spaced repetition: a spot you miss comes back within a few reps and the exact hand is re-dealt; spots you get right come back less often. Progress is kept in your browser. One solved flop gives hundreds of distinct reps.
 
 ## Solver
 
@@ -99,12 +101,18 @@ The river agrees exactly. On turns the values agree to 0.04% of the pot but Texa
 ## Building the scenario bank
 
 ```sh
-npm run bank -- --parallel 2          # the curated 26-spot plan, skips spots already solved
+npm run coverage                      # rewrite docs/coverage.md (the gap map) and data/bank/index.json
+npm run coverage -- --suggest 20 --out plans/gaps.json   # a plan that fills the biggest gaps
+npm run bank -- --plan plans/gaps.json --dry-run         # generate only: ids, range sizes, facets
+npm run bank -- --plan plans/gaps.json --parallel 2      # solve; resumable
 npm run bank -- --pot 3BP --oop --stack 200 --texture monotone --count 3
-npm run bank -- --index               # just rewrite data/bank/index.json
+npm run bank -- --rebuild             # re-solve every bank file from its stored scenario
+npm run check                         # validate bank files, generated files and the agent context
 ```
 
-The curated plan covers SRP, 3-bet and 4-bet pots, IP and OOP, 100bb and 200bb, two textures each, plus limped pots. Each child process gets 4 GB of heap; use `--parallel 1` for the widest spots on a 16 GB machine.
+Every scenario is described by 14 facets ([`js/taxonomy.js`](js/taxonomy.js)): pot type, position, preflop role, seat matchup, stack depth, SPR, villain profile, flop suits/pairing/high card/connectivity, the hero's made hand and draw, and the turn card's kind. Plans ([`plans/`](plans/)) are reproducible lists of specs; a spec can `require` any facet values. [`docs/coverage.md`](docs/coverage.md) lists what the bank covers and what it is missing. Each child process gets 4 GB of heap; use `--parallel 1` for the widest spots on a 16 GB machine.
+
+Working on this repo with Claude Code: [`CLAUDE.md`](CLAUDE.md) and [`.claude/`](.claude/) hold the agent context (skills for generating scenarios and solver accuracy, a poker-instructor audit subagent, and hooks that keep the coverage map and docs current).
 
 ## Approximations
 

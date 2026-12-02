@@ -16,9 +16,9 @@ export function actionLabels(node, pot) {
   return node.t.map((t, a) => {
     const amt = node.to[a] - node.base;
     if (t === 'check' || t === 'fold') return t[0].toUpperCase() + t.slice(1);
-    if (t === 'call') return `Call ${money(amt)}`;
+    if (t === 'call') return `Call ${money(node.to[a] - node.c[node.p])}`;
     if (t === 'allin') return `All-in ${money(amt)}`;
-    if (t === 'raise') return `Raise ${money(amt)}`;
+    if (t === 'raise') return `Raise to ${money(amt)}`;
     return `Bet ${money(amt)} (${Math.round((100 * amt) / potNow)}%)`;
   });
 }

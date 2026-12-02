@@ -24,6 +24,11 @@ export const GRADES = [
   { name: 'Inaccuracy', max: 0.08 },
   { name: 'Mistake', max: Infinity },
 ];
+// A size outside the solved strategy (locked) isn't graded against the solution: its EV
+// assumes the villain answers as if the hero's whole range took it, so it can look better
+// than the solution's size. It gets its own grade and its loss is never negative.
+export const OFF_SOLUTION = 'Off-solution';
+
 export function gradeFor(loss, pot) {
   const share = loss / Math.max(pot, 1);
   return GRADES.find((g) => share <= g.max || (g.name === 'Best' && loss <= 0.2)).name;
@@ -98,7 +103,7 @@ export class Drill {
     if (n.c[opp] > n.c[me]) {
       add({ kind: 'fold', label: 'Fold', to: n.c[me], idx: n.t.indexOf('fold') });
       const callTo = Math.min(n.c[opp], stack);
-      add({ kind: 'call', label: `Call $${callTo - base}`, to: callTo, idx: n.t.indexOf('call') });
+      add({ kind: 'call', label: `Call $${callTo - n.c[me]}`, to: callTo, idx: n.t.indexOf('call') });
       if (n.c[opp] < stack && n.t.some((t) => t === 'raise' || t === 'allin')) {
         const to = raiseTo(base, n.c[opp], stack, n.ag);
         if (to < stack) add({ kind: 'raise', label: `Raise to $${to - base}`, to, idx: find('raise', to) });
@@ -144,17 +149,17 @@ export class Drill {
     const pot = this.potNow;
     const d = { view: { sol: this.sol, node: n, reach: this.reach[this.heroP].slice(), pot: this.sol.pot }, street: STREETS[this.street], board: this.board.slice(), pot, label: opt.label, chosen: idx, types: n.t, tos: n.to, base: n.base, locked: n.locked, probs: view.probs };
     if (view.ev) {
-      const best = argmax(view.ev);
+      const best = bestAction(view.ev, n.locked);
       d.ev = view.ev;
       d.best = best;
-      d.loss = view.ev[best] - view.ev[idx];
-      d.grade = gradeFor(d.loss, pot);
+      d.loss = Math.max(0, view.ev[best] - view.ev[idx]);
+      d.grade = n.locked[idx] ? OFF_SOLUTION : gradeFor(d.loss, pot);
     }
     if (view.xev) {
-      const best = argmax(view.xev);
+      const best = bestAction(view.xev, n.locked);
       d.xev = view.xev;
       d.xbest = best;
-      d.xloss = view.xev[best] - view.xev[idx];
+      d.xloss = Math.max(0, view.xev[best] - view.xev[idx]);
     }
     this.decisions.push(d);
     await this.apply(idx);
@@ -316,7 +321,7 @@ export class Drill {
     let text;
     if (t === 'check') text = v('check', 'checks');
     else if (t === 'fold') text = v('fold', 'folds');
-    else if (t === 'call') text = `${v('call', 'calls')} $${amt}`;
+    else if (t === 'call') text = `${v('call', 'calls')} $${n.to[a] - n.c[p]}`;
     else if (t === 'bet') text = `${v('bet', 'bets')} $${amt}`;
     else if (t === 'raise') text = `${v('raise', 'raises')} to $${amt}`;
     else text = `${v('go', 'goes')} all-in for $${amt}`;
@@ -348,6 +353,17 @@ export class Drill {
       net: heroWins * pot - this.invested.hero,
     };
   }
+}
+
+// The best action for grading: the highest EV among the solution's own
+// actions. Locked sizes (the hero's off-solution sizes, kept in the tree at
+// ~0.1%) get EVs but the opponent's response to them is barely trained, so
+// they never set the bar; choosing one is graded against the best unlocked
+// action (and never scores a negative loss).
+export function bestAction(ev, locked) {
+  let b = -1;
+  for (let i = 0; i < ev.length; i++) if (!(locked && locked[i]) && (b < 0 || ev[i] > ev[b] + 1e-9)) b = i;
+  return b < 0 ? argmax(ev) : b;
 }
 
 function argmax(xs) {

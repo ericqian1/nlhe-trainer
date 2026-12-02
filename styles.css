@@ -518,3 +518,21 @@ details summary { cursor: pointer; color: var(--muted); font-size: .88rem; margi
 .lock-panel input.lock-in { width: 4.2em; }
 .lock-list { margin: 0.4rem 0; padding-left: 1.2rem; }
 button.link { background: none; border: none; padding: 0 0.3em; cursor: pointer; color: inherit; }
+
+/* Range reps */
+.mode-toggle { margin: 4px 0 8px; }
+.ev-table { border-collapse: collapse; margin: 6px 0; width: 100%; }
+.ev-table th, .ev-table td { padding: 2px 6px; text-align: right; border-bottom: 1px solid var(--border); white-space: nowrap; }
+.ev-table th:first-child, .ev-table td:first-child { text-align: left; }
+.ev-table td.best { font-weight: 700; color: var(--accent); }
+.ev-table td.chosen { text-decoration: underline; }
+.fb .ev-table { display: block; overflow-x: auto; }
+.leaks { margin-top: 8px; }
+.leaks ul { margin: 4px 0; padding-left: 18px; }
+.linkish { background: none; border: 0; padding: 0; color: var(--accent); text-decoration: underline; cursor: pointer; font-size: inherit; }
+.preflop-line { margin: 6px 0 0; }
+
+.table-scroll { overflow-x: auto; max-width: 100%; }
+.ev-table td.locked { color: var(--muted); }
+.card { min-width: 0; }
+#drill-feedback, #drill-table, #drill-actions { min-width: 0; }
