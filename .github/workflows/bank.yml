@@ -100,4 +100,9 @@ jobs:
           git add data/bank docs/coverage.md
           git diff --cached --quiet && { echo "nothing new"; exit 0; }
           git commit -m "Bank build: solved spots from workflow run ${{ github.run_id }}"
+          # The branch may have moved while the solves ran: merge it in (bank files are
+          # per-spot, so conflicts are rare), revalidate, then push.
+          git pull --no-rebase --no-edit origin ${{ github.ref_name }}
+          node scripts/coverage.mjs && npm test
+          git add data/bank docs/coverage.md && (git diff --cached --quiet || git commit -m "Refresh bank index")
           git push origin HEAD:${{ github.ref_name }}
