@@ -21,7 +21,7 @@ The coach is the product's voice, so we measure it like the solver: against comp
 | theory | pot odds, MDF, bluff ratios, AKQ, Kuhn | answers within tolerance |
 | history | a decision the trainee played (worst first) | as plain |
 
-Off-solution (locked) sizes never count as the best action, and count as acceptable only when they don't beat the solution: their EVs assume the villain answers as if the whole range took that size.
+Off-solution (locked) sizes never count as the best action, and count as acceptable only when within 1% pot of it in either direction (never when they beat it by more): their EVs assume the villain answers as if the whole range took that size.
 
 ## Loop
 

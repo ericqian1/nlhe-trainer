@@ -29,6 +29,7 @@ import { bestAction } from '../js/drill.js';
 import { mulberry32 } from '../js/scenario.js';
 import { comboOf } from '../js/solver.js';
 import { BB } from '../js/sizing.js';
+import { TENDENCIES } from '../js/tendencies.js';
 
 export const BEST_BAND = 0.01; // within 1% pot of the best action = acceptable (the "Best" grade)
 export const CLOSE_BAND = 0.02; // second-best within 2% pot = a close spot
@@ -66,7 +67,8 @@ export function spotText(scn, sol, rep, cards) {
     lineText(sol, rep),
     `Pot $${pot}${toCall > 0 ? `, $${toCall} to call` : ''}; hero has $${sol.stack - node.c[node.p]} behind.`,
     `Options: ${node.t.map((_, a) => actionLabel(node, a, sol.pot)).join(', ')}.`,
-  ].join('\n');
+    scn.profile !== 'pro' ? `Villain profile "${scn.profile}" postflop (the model behind the "EV vs ${scn.profile}" column): ${TENDENCIES[scn.profile]}` : null,
+  ].filter(Boolean).join('\n');
 }
 
 // Solver block shown in grounded mode: the hand's GTO frequencies and EVs.
