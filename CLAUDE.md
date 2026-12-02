@@ -8,6 +8,7 @@ Static, no-build, dependency-free web app (vanilla ES modules) for 9-handed $1/$
 - `npm start`: serve on :8080 (ES modules need http, not file://).
 - `npm run coverage`: regenerate `docs/coverage.md` and `data/bank/index.json`. `-- --suggest N --out plans/x.json` writes a gap-filling plan.
 - `npm run bank -- --plan plans/x.json [--dry-run]`: generate and solve scenarios into `data/bank/`. `-- --rebuild` re-solves every bank file from its stored scenario.
+- `npm run eval -- build|run|score|add|spots`: trainer evals (does the coach steer correctly?).
 - `npm run check`: validate bank files, generated files and every path/symbol these context docs mention.
 
 ## Module map (js/)
@@ -17,6 +18,7 @@ Static, no-build, dependency-free web app (vanilla ES modules) for 9-handed $1/$
 - Scenarios: `js/scenario.js` (seeded generator, ranges entering the flop), `js/taxonomy.js` (14 facet dimensions), `js/spec.js` (spec/plan schema), `js/coverage.js` (targets, gaps, suggestions).
 - Drills: `js/drill.js` (full-hand drill vs profile-skewed villain), `js/reps.js` (range reps + spaced repetition), `js/tendencies.js` (profile skews), UI in `js/drill-ui.js`, `js/solver-ui.js`, `js/grid.js`.
 - Trainee: `js/leaks.js` (decision records, leak profile, focus weights), `scripts/trainee-profile.mjs` (`npm run profile`).
+- Coach evals: `scripts/eval-lib.mjs` (grounded cases, truth, scoring), `scripts/eval-trainer.mjs`, `evals/trainer-system.md`, `evals/cases/adversarial.jsonl`.
 
 ## Local trainee context
 
@@ -31,6 +33,7 @@ Static, no-build, dependency-free web app (vanilla ES modules) for 9-handed $1/$
 - Exports are versioned (`format` in `js/bank.js`); loaders must accept older formats (the app degrades: format 1 has no range reps).
 - Explanations in the UI are terse. Always show the best response vs the villain's profile next to the GTO answer.
 - Before merging UI or drill changes, run the `poker-instructor` subagent audit (`.claude/agents/poker-instructor.md`); we review and merge our own PRs after it passes.
+- Coach changes (coach skill, `evals/trainer-system.md`, explanations) need a trainer-evals run with no regression in sycophancy or fabrication; the `trainer-auditor` subagent (`.claude/agents/trainer-auditor.md`) red-teams it.
 - Keep this file short. Procedures live in skills; reference in `docs/architecture.md`. `npm run check` fails when a path or `file.js#symbol` mentioned here stops existing: fix the doc in the same change.
 
 ## Skills (.claude/skills)
@@ -39,10 +42,11 @@ Static, no-build, dependency-free web app (vanilla ES modules) for 9-handed $1/$
 - `solver-accuracy`: accuracy bar, validation suite, TexasSolver cross-check, known approximations.
 - `context-maintenance`: how the self-healing checks work and what to update when code moves.
 - `coach`: live training session: read the trainee's leaks, steer their reps, explain spots, build spots for their gaps.
+- `trainer-evals`: grounded adversarial eval loop for the coach: build cases, answer, score, audit.
 
 ## Known gaps (update when closed)
 
 - No limped pots in the bank and few 200bb SRPs: wide ranges need 1.5-5 GB and 15-45 min per solve, beyond cloud session limits. Build locally with `--parallel 1`.
 - Range reps cover flop decisions only (per-hand EVs are exported for hero flop nodes, not turn/river).
 - Preflop ranges entering the flop come from charts, not a preflop solve; 200bb charts are rule-adjusted 100bb charts.
-- One bet size per player per street in the solved strategy (other sizes are locked, graded with exact EVs).
+- One bet size per player per street in the solved strategy. Other sizes are locked: the villain's reply to them is solved as if the hero's whole range took that size, so a locked size can show a higher EV than the solution (about 16% of hands at nodes with locked sizes, by more than 1% pot) and the drills grade choosing it as Best. The coach and evals treat them as not better than the solution.

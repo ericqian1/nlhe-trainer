@@ -6,7 +6,7 @@
 //
 // Record: { id, t, mode: 'rep'|'hand', scenario, node, street, situation,
 //   chosen, best, gto (solver probability of the chosen action), loss (bb),
-//   lossPot (share of the pot), grade, hand: 'AKs', facets: { ...scenario
+//   lossPot (share of the pot), grade, hand: 'AKs', handCards: ['As','Kd'], facets: { ...scenario
 //   facets, heroHand, heroDraw for the dealt hand on that street's board } }
 
 import { heroHandFacets } from './taxonomy.js';

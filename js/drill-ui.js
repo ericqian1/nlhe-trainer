@@ -363,7 +363,7 @@ async function heroPostflop(opt) {
           chosen: actionKind(n.t, fb.d.chosen, facing), best: actionKind(n.t, fb.d.best, facing),
           gto: fb.d.probs ? Math.round(fb.d.probs[fb.d.chosen] * 1000) / 1000 : null,
           loss: Math.round((fb.d.loss / BB) * 100) / 100, lossPot: Math.round((fb.d.loss / fb.d.pot) * 10000) / 10000,
-          grade: fb.d.grade, hand: keyOf(st.cur.scn.hero),
+          grade: fb.d.grade, hand: keyOf(st.cur.scn.hero), handCards: st.cur.scn.hero.slice(0, 2),
           facets: { ...(st.cur.entry.facets || scenarioFacets(st.cur.scn)), ...handFacetsOn(st.cur.scn.hero, fb.d.board) },
         });
       }
@@ -495,7 +495,7 @@ function repAct(a) {
     situation: situationOf(node, last && R.sol.nodes[last.node].t[last.a] === 'check'),
     chosen: actionKind(node.t, a, facing), best: actionKind(node.t, R.result.best, facing),
     gto: Math.round(R.result.probs[a] * 1000) / 1000, loss: Math.round((R.result.loss / BB) * 100) / 100,
-    lossPot: Math.round((R.result.loss / R.result.pot) * 10000) / 10000, grade: R.result.grade, hand: keyOf(R.hand.cards),
+    lossPot: Math.round((R.result.loss / R.result.pot) * 10000) / 10000, grade: R.result.grade, hand: keyOf(R.hand.cards), handCards: R.hand.cards,
     facets: { ...(R.entry.facets || scenarioFacets(R.scn)), ...handFacetsOn(R.hand.cards, flop), turn: undefined },
   });
   const s = st.repStats;

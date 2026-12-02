@@ -3,3 +3,5 @@ node_modules/
 # Local trainee context (history, leak profile, plans): see .trainer/README.md
 .trainer/*
 !.trainer/README.md
+# Trainer eval runs (see .claude/skills/trainer-evals/SKILL.md)
+evals/runs/
