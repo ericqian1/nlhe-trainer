@@ -1,6 +1,8 @@
-# Preflop Trainer — $1/$2 NLHE
+# NLHE Trainer — $1/$2
 
-A static, no-build web app for drilling preflop decisions and raise sizing in a 9-handed $1/$2 live cash game ($200 stacks), plus a postflop equity and EV-0 calculator.
+**Live app:** https://ericqian1.github.io/nlhe-trainer/
+
+A static, no-build web app for drilling preflop decisions and raise sizing in a 9-handed $1/$2 live cash game ($200 stacks), plus postflop drills against a GTO solver, the solver itself, and a postflop equity and EV-0 calculator.
 
 - You sit in a random seat each hand; the other 8 seats are villains with fixed profiles you choose on **Table setup**: `casual` (limps/overlimps, calls wide), `omc` (only plays monsters), `pro` (GTO-ish) and `tilted` (too wide and aggressive).
 - Villains act from the range charts in [`data/ranges.csv`](data/ranges.csv). The **Ranges** tab shows every chart as a 13×13 grid.
@@ -51,13 +53,74 @@ Spots, from most to least specific (the app uses the first one a profile defines
 
 A hand may appear in only one column per row; `npm test` checks this.
 
+## Postflop drills
+
+The **Drills** tab deals a full 9-handed hand: preflop is played from the charts (your preflop decisions are graded as on the Pre-Flop tab), the pot narrows to you and one villain, then you play flop, turn and river against that villain.
+
+- Every postflop decision is graded against a range-vs-range solve of the spot: **Best** (loses ≤1% of the pot vs the solution), **Good** (≤3%), **Inaccuracy** (≤8%) or **Mistake**.
+- Next to the GTO answer the card shows the best action **vs the villain's profile**: a best response to the solved strategy skewed by that profile's tendencies (casual calls too much, omc folds without a strong hand, tilted over-bluffs and over-calls).
+- You may pick any size: check/fold, 30%, 70%, 100%, 150% pot or all-in. The solution uses fold/check plus **one** size per player (the size its quick pre-solve uses most). Other sizes stay in the tree with the opponent's responses solved, so off-size choices are graded with a real EV.
+- Filter the bank by pot type (limped, SRP, 3-bet, 4-bet), position (IP/OOP), stack depth, villain profile and flop texture.
+
+The flop and the scenario's turn come from the precomputed bank in [`data/bank/`](data/bank/). The river, and turns you reach with a different size, are solved live in a Web Worker.
+
+## Solver
+
+The **Solver** tab exposes the same engine. Generate a spot (pot type, position, stack depth, villain, texture or a custom flop), see the memory and time estimate, solve it, then browse the solution: an action-line navigator, a 13×13 strategy grid, per-combo frequencies and EVs, and range summaries. A solved spot can be played as a drill, saved to your browser's bank, or downloaded as JSON.
+
+How it works:
+
+- **Discounted CFR** (α=1.5, β=0, γ=2) on the full game tree from the flop to the river, with every turn and river card (no abstraction of runouts, no "betting stops after this street").
+- **Lossless suit isomorphism**: suit permutations that fix the board and both ranges are solved once. A two-tone flop needs ~39% fewer nodes, a monotone flop ~71%.
+- **Exact card removal** at showdowns and chance nodes, Float32 storage, and pruning of subtrees the opponent never reaches.
+- Accuracy is reported as **exploitability in % of the pot**. Bank spots target 0.5%; the Solver tab offers 2% (fast), 0.5% and 0.2%.
+- Measured on a laptop-class machine: a narrow 3-bet pot flop takes ~0.4 GB and ~1 minute to 0.3%; wide single-raised and limped pots need 1.3 to 4 GB and several minutes to tens of minutes.
+
+**Node locking.** In the strategy browser, open *Node lock* on any flop node: lock the acting player's whole range to frequencies you set (each hand keeps its preferences from the solution, scaled to match), or lock a single hand class picked in the grid, then re-solve. The other player's strategy becomes the best response to the lock. Locks are flop-only.
+
+Validation (`tests/solver.test.js`), all against published equilibria:
+
+- **Kuhn poker** (played as a river with three disjoint hands): the first player's value is −1/18 ante, the second player calls the middle hand 1/3 and bluffs 1/3, and the first player bets its best hand 3× as often as it bluffs.
+- **AKQ half-street game** (Chen & Ankenman): bluffs 1/(P+1), calls (P−1)/(P+1).
+- **Polarised river** (nuts + air vs a bluff-catcher), pot and half-pot bets: bluff ratio, minimum defence and both EVs.
+- **Node locks**: a station that always calls gets no bluffs; an over-bluffer gets called every time.
+- Turn and flop solves converge below 0.2% with constant-sum values; isomorphism on and off agree.
+
+`scripts/compare-texassolver.mjs` cross-checks against [TexasSolver](https://github.com/bupticybee/TexasSolver) (open source, results aligned with PioSolver by its author) on turn and river spots whose trees match exactly: `write <dir>` makes its input files, you run its console solver, and `compare <dir>` prints both solvers' frequencies node by node. TexasSolver is not bundled or called by the app. Results on 2026-12-01:
+
+| Spot | Range frequencies (reached nodes) | TexasSolver's solution in this solver's game |
+|---|---|---|
+| River, pot-size bet | within 1.1 points | 0.07% pot exploitable (its own figure: 0.07%); OOP value 75.79 vs 75.77 |
+| Turn, 3-bet pot, pot-size bet | within 0.5 points, except the call/jam split facing a bet (5 vs 0–14 points) | 0.78% pot; OOP value 23.35 vs 23.39 |
+| Turn, single-raised pot, half-pot bet | within 2 points | 0.41% pot; OOP value 31.25 vs 31.25 |
+
+The river agrees exactly. On turns the values agree to 0.04% of the pot but TexasSolver's mix is slightly exploitable here; part of that is a modelling difference (TexasSolver weights each river card by 1/46 instead of the exact 1/44 for a given pair of hands, see `TEXAS_DENOM=1` in the script), and this solver's river subgames inside a turn solve match independent river solves (a regression test).
+
+## Building the scenario bank
+
+```sh
+npm run bank -- --parallel 2          # the curated 26-spot plan, skips spots already solved
+npm run bank -- --pot 3BP --oop --stack 200 --texture monotone --count 3
+npm run bank -- --index               # just rewrite data/bank/index.json
+```
+
+The curated plan covers SRP, 3-bet and 4-bet pots, IP and OOP, 100bb and 200bb, two textures each, plus limped pots. Each child process gets 4 GB of heap; use `--parallel 1` for the widest spots on a 16 GB machine.
+
+## Approximations
+
+- **One bet size** per player per spot (the solution shape asked for). Raises are 3× and the third raise is all-in.
+- **Preflop ranges** entering the flop come from the profile charts, not from a preflop solve.
+- **200bb** ranges are the Pro charts adjusted by rule, not solved: facing limpers or an open, wherever the 100bb chart flats it also flats every pocket pair, 54s–T9s and 64s–T8s; facing a 3-bet it adds pairs and suited connectors only when the caller is in position; facing a 3-bet or 4-bet, value re-raises other than AA/KK (QQ, JJ, TT, AK, AQs) become raise-or-call while bluffs stay raise-or-fold.
+- **Profile tendencies** are heuristics applied to the solved strategy by hand strength; the "vs profile" answer is a best response to that skewed strategy, from the villain's range as the GTO line narrows it.
+
 ## Running locally
 
 ES modules and `fetch` need a web server, not `file://`:
 
 ```sh
 npm start        # http://localhost:8080
-npm test         # engine + range checks, plain Node (no dependencies)
+npm test         # engine, range, solver and drill checks, plain Node (no dependencies)
+npm run bank     # (re)build the precomputed drill bank, see below
 ```
 
 ## Deploying

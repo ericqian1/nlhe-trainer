@@ -99,7 +99,48 @@ export function loadRanges(csvText) {
     charts[row.profile][row.spot] = { profile: row.profile, spot: row.spot, label: spotLabel(row.spot), map, columns };
   }
   CHARTS = charts;
+  DEEP = { pro: Object.fromEntries(Object.entries(charts.pro || {}).map(([id, c]) => [id, deepen(c)])) };
   return charts;
+}
+
+// ---- 200bb adjustment -----------------------------------------------------------
+// The source charts are for ~100bb. With 200bb behind, implied odds favour
+// hands that flop disguised nut hands, and stacking off preflop needs a
+// stronger hand. The Pro charts are adjusted by rule (not solved) at 200bb:
+//   1. Facing limpers, an open or a limp-raise, wherever the chart already
+//      flats some hands, it also flats every pocket pair, suited connector
+//      54s-T9s and suited one-gapper 64s-T8s it would otherwise fold. Facing
+//      a 3-bet it adds only pairs and connectors, and only when the caller
+//      will be in position against the 3-bettor (exact position-pair charts).
+//   2. Facing a 3-bet or 4-bet, value re-raises other than AA and KK (QQ, JJ,
+//      TT, AK, AQs) mix re-raising and calling. Bluff re-raises stay
+//      raise-or-fold.
+export const DEEP_RULES = [
+  'Flats every pocket pair, suited connector (54s–T9s) and suited one-gapper (64s–T8s) wherever the 100bb chart already flats vs limpers or an open.',
+  'Facing a 3-bet in position, also flats pocket pairs and suited connectors; out of position it adds nothing.',
+  'Facing a 3-bet or 4-bet, value re-raises other than AA/KK (QQ, JJ, TT, AK, AQs) become raise-or-call; bluffs stay raise-or-fold.',
+];
+let DEEP = null;
+const DEEP_CALLS = [...parseRange('22+ 54s 65s 76s 87s 98s T9s 64s 75s 86s 97s T8s')];
+const DEEP_CALLS_3BET = [...parseRange('22+ 54s 65s 76s 87s 98s T9s')];
+const DEEP_VALUE = new Set(parseRange('QQ JJ TT AKs AKo AQs'));
+// Postflop order: SB and BB act first, then UTG ... BTN.
+const POSTFLOP = ['SB', 'BB', 'UTG', 'UTG+1', 'UTG+2', 'LJ', 'HJ', 'CO', 'BTN'];
+
+function deepen(chart) {
+  const [kind, pos, vs] = chart.spot.split('.');
+  const map = new Map(chart.map);
+  const flats = [...map.values()].some((acts) => acts.includes('call'));
+  let add = [];
+  if (['limped', 'vsOpen', 'vsLimpRaise'].includes(kind)) add = DEEP_CALLS;
+  else if (kind === 'vs3bet' && vs && POSTFLOP.indexOf(pos) > POSTFLOP.indexOf(vs)) add = DEEP_CALLS_3BET;
+  if (flats) for (const key of add) if (!map.has(key)) map.set(key, ['call']);
+  if (kind === 'vs3bet' || kind === 'vs4bet') {
+    for (const [key, acts] of map) {
+      if (DEEP_VALUE.has(key) && acts.length === 1 && acts[0] === 'raise') map.set(key, ['raise', 'call']);
+    }
+  }
+  return { ...chart, map, label: `${chart.label} (200bb adjusted)`, deep: true };
 }
 
 export function allCharts() {
@@ -134,7 +175,7 @@ function spotCandidates(ctx) {
 }
 
 export function lookup(profile, ctx) {
-  const charts = CHARTS[profile] || {};
+  const charts = (ctx.deep && DEEP && DEEP[profile]) || CHARTS[profile] || {};
   for (const id of spotCandidates(ctx)) if (charts[id]) return charts[id];
   throw new Error(`No ${profile} chart for ${spotCandidates(ctx).join(' / ')}`);
 }

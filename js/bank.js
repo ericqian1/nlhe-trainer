@@ -1,0 +1,218 @@
+// Solve a heads-up spot and export the parts a drill or the strategy browser
+// needs, in a compact JSON format shared by the offline bank
+// (scripts/build-bank.mjs), the in-app generator and live solves.
+//
+// An export holds, for the street being solved (and, for a flop solve, the
+// actual turn card's turn street): every action node's strategy for every
+// hand in the acting player's range (uint8-quantised), the hero's EV for each
+// action (GTO, and vs the villain's profile), and the villain's hand
+// strength used by the profile tendencies.
+
+import { Solver, chooseSizes, BET_SIZES, KIND, COMBOS, cardToId, comboOf } from './solver.js';
+
+// ---- base64 helpers (browser and Node) ------------------------------------
+
+export function toB64(typed) {
+  const bytes = new Uint8Array(typed.buffer, typed.byteOffset, typed.byteLength);
+  let s = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  return btoa(s);
+}
+
+export function fromB64(str, Type) {
+  const bin = atob(str);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return new Type(bytes.buffer);
+}
+
+// ---- solving ----------------------------------------------------------------
+
+export const DEFAULT_TARGET = 0.005; // exploitability, as a fraction of the pot
+
+// spot: { board: [...cards], pot, stack, ranges: [oop, ip] (Float64Array(1326)),
+//   heroP: 0|1, profile, heroCards, villainCards, nextCards: [turn] for a
+//   flop solve, sizes?: [oop, ip], flopSizes?: [oop, ip] (first street only),
+//   start?, nodeLocks? (see Solver) }
+// opts: { target, maxIterations, checkEvery, onProgress({ iterations, exploitability, ms, stats }) }
+export function solveSpot(spot, opts = {}) {
+  const target = opts.target ?? DEFAULT_TARGET;
+  const maxIterations = opts.maxIterations ?? 400;
+  const checkEvery = opts.checkEvery ?? 25;
+  const board = spot.board.map(cardToId);
+  const sizes = spot.sizes || chooseSizes({ board, pot: spot.pot, stack: spot.stack, ranges: spot.ranges, start: spot.start }).sizes;
+  const solver = new Solver({
+    board, pot: spot.pot, stack: spot.stack, ranges: spot.ranges,
+    sizes: [[sizes[0]], [sizes[1]]],
+    firstStreetSizes: spot.flopSizes ? [[spot.flopSizes[0]], [spot.flopSizes[1]]] : undefined,
+    locked: { player: spot.heroP, bets: BET_SIZES, raiseAllin: true },
+    algorithm: 'dcfr', sumStreets: 3, start: spot.start,
+    nodeLocks: spot.nodeLocks,
+  });
+  const stats = solver.stats();
+  if (opts.onBuilt) opts.onBuilt(stats);
+  let exploitability = Infinity;
+  while (solver.iterations < maxIterations) {
+    solver.run(Math.min(checkEvery, maxIterations - solver.iterations));
+    exploitability = solver.exploitability();
+    if (opts.onProgress) opts.onProgress({ iterations: solver.iterations, exploitability, ms: solver.ms, stats });
+    if (exploitability <= target) break;
+  }
+  const out = exportSolution(solver, spot, sizes);
+  out.iterations = solver.iterations;
+  out.exploitability = exploitability;
+  out.ms = solver.ms;
+  out.stats = stats;
+  return { solver, out };
+}
+
+function quantize(strategy) {
+  const q = new Uint8Array(strategy.length);
+  for (let i = 0; i < q.length; i++) q[i] = Math.round(strategy[i] * 255);
+  return q;
+}
+
+export function exportSolution(solver, spot, sizes) {
+  const heroP = spot.heroP;
+  const villainP = 1 - heroP;
+  const nodes = [];
+  const index = new Map(); // solver node -> export index
+  const frame = new Map(); // solver node -> local-hand maps into the actual card's frame
+  const turnCard = spot.nextCards && spot.nextCards[0] ? cardToId(spot.nextCards[0]) : -1;
+
+  // Export the first street, then the actual turn's street under each line.
+  const visit = (node, maps) => {
+    if (node.kind !== KIND.ACT) return;
+    index.set(node, nodes.length);
+    frame.set(node, maps);
+    nodes.push(node);
+    for (const child of node.children) {
+      if (child.kind === KIND.ACT) visit(child, maps);
+      else if (child.kind === KIND.CHANCE && turnCard >= 0 && node.s === 0) {
+        const k = child.orbits.findIndex((orbit) => orbit.some((o) => o.card === turnCard));
+        const o = child.orbits[k].find((x) => x.card === turnCard);
+        const turnMaps = [solver.permLocal[0][o.gInv], solver.permLocal[1][o.gInv]];
+        if (child.children[k].kind === KIND.ACT) visit(child.children[k], turnMaps);
+      }
+    }
+  };
+  visit(solver.root, null);
+
+  const local = (p, cards) => solver.local[p][comboOf(cards[0], cards[1])];
+  const heroLocal = local(heroP, spot.heroCards);
+  const villainLocal = local(villainP, spot.villainCards);
+  // Index of a hand (actual frame) inside a node's solved (representative) frame.
+  const inFrame = (node, p, i) => (frame.get(node) ? frame.get(node)[p][i] : i);
+
+  const ev = new Map();
+  const xev = new Map();
+  const recorder = (store) => (node, childVals, nP, rOpp) => {
+    if (!index.has(node)) return;
+    const i = inFrame(node, heroP, heroLocal);
+    const valid = solver.blockedSums(heroP, rOpp)[i];
+    store.set(node, childVals.slice(0, node.types.length).map((v) => (valid > 0 ? v[i] / valid : 0)));
+  };
+  solver.evaluate(solver.root, heroP, solver.weights[villainP], 'avg', null, 0, recorder(ev));
+  if (spot.profile && spot.profile !== 'pro') {
+    solver.evaluate(solver.root, heroP, solver.weights[villainP], 'exploit', spot.profile, 0, recorder(xev));
+  }
+
+  const exported = nodes.map((node) => {
+    const A = node.types.length;
+    const nP = solver.n[node.player];
+    const raw = solver.strategy(node);
+    const maps = frame.get(node);
+    // Strategy in the actual card's frame: hand i plays like hand map[i] did.
+    const strat = new Float64Array(A * nP);
+    for (let a = 0; a < A; a++) {
+      for (let i = 0; i < nP; i++) strat[a * nP + i] = raw[a * nP + (maps ? maps[node.player][i] : i)];
+    }
+    const kids = node.children.map((child) => {
+      if (child.kind === KIND.ACT) return index.get(child);
+      if (child.kind === KIND.FOLD) return { t: 'fold', f: child.folder, c: child.c };
+      if (child.kind === KIND.SHOW) return { t: 'show', c: child.c };
+      // Chance: next street (or an all-in runout).
+      const allIn = child.c[0] >= solver.stack;
+      if (allIn) return { t: 'allin', c: child.c };
+      const k = turnCard >= 0 && node.s === 0 ? child.orbits.findIndex((orbit) => orbit.some((o) => o.card === turnCard)) : -1;
+      const next = k >= 0 ? index.get(child.children[k]) : undefined;
+      return next === undefined ? { t: 'next', c: child.c } : { t: 'next', c: child.c, n: next };
+    });
+    const e = {
+      s: node.s, p: node.player, c: node.c, base: node.base, ag: node.aggr,
+      t: node.types, to: node.tos, k: kids,
+      q: toB64(quantize(strat)),
+    };
+    if (node.locked.some(Boolean)) e.lk = node.locked.map((x) => (x ? 1 : 0));
+    if (ev.has(node)) e.ev = ev.get(node).map((x) => Math.round(x * 1000) / 1000);
+    if (xev.has(node)) e.xev = xev.get(node).map((x) => Math.round(x * 1000) / 1000);
+    return e;
+  });
+
+  // Villain hand strength per street (for the profile tendencies).
+  const boardIds = spot.board.map(cardToId);
+  const vs = [solver.strength(villainP, boardIds)[villainLocal]];
+  if (turnCard >= 0) vs.push(solver.strength(villainP, [...boardIds, turnCard])[villainLocal]);
+
+  // Each hand's equity against the other range at the start of the street.
+  const eqh = [0, 1].map((p) => {
+    const st = solver.strength(p, boardIds);
+    return toB64(Uint8Array.from(st, (x) => Math.round(x * 255)));
+  });
+
+  return {
+    format: 1,
+    eqh,
+    board: spot.board,
+    turn: spot.nextCards ? spot.nextCards[0] : null,
+    pot: spot.pot,
+    stack: spot.stack,
+    start: spot.start || null,
+    sizes,
+    flopSizes: spot.flopSizes || null,
+    heroP,
+    profile: spot.profile || 'pro',
+    hands: solver.hands.map((h) => toB64(Uint16Array.from(h))),
+    weights: solver.weights.map((w) => toB64(Float32Array.from(w))),
+    vs: vs.map((x) => Math.round(x * 1000) / 1000),
+    nodes: exported,
+  };
+}
+
+// ---- loading ------------------------------------------------------------------
+
+// Decode an export into typed arrays (strategies normalised per hand).
+export function loadSolution(out) {
+  const hands = out.hands.map((s) => Int32Array.from(fromB64(s, Uint16Array)));
+  const weights = out.weights.map((s) => Float64Array.from(fromB64(s, Float32Array)));
+  const local = hands.map((hs) => {
+    const m = new Int32Array(1326).fill(-1);
+    hs.forEach((k, i) => (m[k] = i));
+    return m;
+  });
+  const nodes = out.nodes.map((e) => {
+    const q = fromB64(e.q, Uint8Array);
+    const A = e.t.length;
+    const nP = hands[e.p].length;
+    const strat = new Float32Array(A * nP);
+    for (let i = 0; i < nP; i++) {
+      let sum = 0;
+      for (let a = 0; a < A; a++) sum += q[a * nP + i];
+      for (let a = 0; a < A; a++) strat[a * nP + i] = sum ? q[a * nP + i] / sum : 1 / A;
+    }
+    return { ...e, strat, locked: e.lk ? e.lk.map(Boolean) : e.t.map(() => false) };
+  });
+  const eqh = out.eqh ? out.eqh.map((s) => Float32Array.from(fromB64(s, Uint8Array), (x) => x / 255)) : null;
+  return { ...out, hands, weights, local, nodes, eqh };
+}
+
+// Probabilities of each action for one global combo at a loaded node.
+export function comboStrategy(sol, node, combo) {
+  const i = sol.local[node.p][combo];
+  if (i < 0) return null;
+  const nP = sol.hands[node.p].length;
+  return node.t.map((_, a) => node.strat[a * nP + i]);
+}
+
+export const handCombo = (cards) => comboOf(cards[0], cards[1]);
+export { COMBOS };

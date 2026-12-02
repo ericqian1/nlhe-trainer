@@ -1,0 +1,757 @@
+{
+ "format": 1,
+ "scenarios": [
+  {
+   "id": "3BP-HJvBB-100bb-Qd3c8s-zkc6cr",
+   "file": "3BP-HJvBB-100bb-Qd3c8s-zkc6cr.json",
+   "tags": [
+    "3BP",
+    "IP",
+    "100bb",
+    "pro",
+    "rainbow",
+    "high",
+    "dry"
+   ],
+   "potType": "3BP",
+   "heroIP": true,
+   "stackBB": 100,
+   "profile": "pro",
+   "heroPos": "HJ",
+   "villainPos": "BB",
+   "flop": [
+    "Qd",
+    "3c",
+    "8s"
+   ],
+   "hero": [
+    "Kc",
+    "Qc"
+   ],
+   "exploitability": 0.0034,
+   "iterations": 75,
+   "sizes": [
+    1.5,
+    0.3
+   ]
+  },
+  {
+   "id": "3BP-HJvBB-200bb-5h8hTh-15072e7",
+   "file": "3BP-HJvBB-200bb-5h8hTh-15072e7.json",
+   "tags": [
+    "3BP",
+    "IP",
+    "200bb",
+    "omc",
+    "monotone",
+    "wet"
+   ],
+   "potType": "3BP",
+   "heroIP": true,
+   "stackBB": 200,
+   "profile": "omc",
+   "heroPos": "HJ",
+   "villainPos": "BB",
+   "flop": [
+    "5h",
+    "8h",
+    "Th"
+   ],
+   "hero": [
+    "3c",
+    "3s"
+   ],
+   "exploitability": 0.0033,
+   "iterations": 100,
+   "sizes": [
+    0.7,
+    0.3
+   ]
+  },
+  {
+   "id": "3BP-LJvBB-100bb-7cJc8s-1gy07q5",
+   "file": "3BP-LJvBB-100bb-7cJc8s-1gy07q5.json",
+   "tags": [
+    "3BP",
+    "IP",
+    "100bb",
+    "casual",
+    "two-tone",
+    "connected",
+    "wet"
+   ],
+   "potType": "3BP",
+   "heroIP": true,
+   "stackBB": 100,
+   "profile": "casual",
+   "heroPos": "LJ",
+   "villainPos": "BB",
+   "flop": [
+    "7c",
+    "Jc",
+    "8s"
+   ],
+   "hero": [
+    "Js",
+    "Ks"
+   ],
+   "exploitability": 0.0046,
+   "iterations": 25,
+   "sizes": [
+    1,
+    1
+   ]
+  },
+  {
+   "id": "3BP-SBvBB-200bb-8cKcAd-vt2m8s",
+   "file": "3BP-SBvBB-200bb-8cKcAd-vt2m8s.json",
+   "tags": [
+    "3BP",
+    "OOP",
+    "200bb",
+    "omc",
+    "two-tone",
+    "high",
+    "wet"
+   ],
+   "potType": "3BP",
+   "heroIP": false,
+   "stackBB": 200,
+   "profile": "omc",
+   "heroPos": "SB",
+   "villainPos": "BB",
+   "flop": [
+    "8c",
+    "Kc",
+    "Ad"
+   ],
+   "hero": [
+    "Kh",
+    "6d"
+   ],
+   "exploitability": 0.0041,
+   "iterations": 150,
+   "sizes": [
+    0.3,
+    0.7
+   ]
+  },
+  {
+   "id": "3BP-SBvUTG+1-100bb-5h4h7s-sxbzl0",
+   "file": "3BP-SBvUTG+1-100bb-5h4h7s-sxbzl0.json",
+   "tags": [
+    "3BP",
+    "OOP",
+    "100bb",
+    "pro",
+    "two-tone",
+    "low",
+    "connected",
+    "wet"
+   ],
+   "potType": "3BP",
+   "heroIP": false,
+   "stackBB": 100,
+   "profile": "pro",
+   "heroPos": "SB",
+   "villainPos": "UTG+1",
+   "flop": [
+    "5h",
+    "4h",
+    "7s"
+   ],
+   "hero": [
+    "Ac",
+    "Ad"
+   ],
+   "exploitability": 0.0013,
+   "iterations": 50,
+   "sizes": [
+    1.5,
+    1.5
+   ]
+  },
+  {
+   "id": "3BP-SBvUTG-100bb-4d5c2s-17fk6b1",
+   "file": "3BP-SBvUTG-100bb-4d5c2s-17fk6b1.json",
+   "tags": [
+    "3BP",
+    "OOP",
+    "100bb",
+    "casual",
+    "rainbow",
+    "low",
+    "connected",
+    "wet"
+   ],
+   "potType": "3BP",
+   "heroIP": false,
+   "stackBB": 100,
+   "profile": "casual",
+   "heroPos": "SB",
+   "villainPos": "UTG",
+   "flop": [
+    "4d",
+    "5c",
+    "2s"
+   ],
+   "hero": [
+    "Kd",
+    "Kh"
+   ],
+   "exploitability": 0.0026,
+   "iterations": 50,
+   "sizes": [
+    1,
+    1
+   ]
+  },
+  {
+   "id": "3BP-UTG+2vHJ-200bb-5d5hAc-wujfxa",
+   "file": "3BP-UTG+2vHJ-200bb-5d5hAc-wujfxa.json",
+   "tags": [
+    "3BP",
+    "OOP",
+    "200bb",
+    "tilted",
+    "rainbow",
+    "paired",
+    "high",
+    "dry"
+   ],
+   "potType": "3BP",
+   "heroIP": false,
+   "stackBB": 200,
+   "profile": "tilted",
+   "heroPos": "UTG+2",
+   "villainPos": "HJ",
+   "flop": [
+    "5d",
+    "5h",
+    "Ac"
+   ],
+   "hero": [
+    "As",
+    "Ts"
+   ],
+   "exploitability": 0.0047,
+   "iterations": 75,
+   "sizes": [
+    0.3,
+    0.7
+   ]
+  },
+  {
+   "id": "3BP-UTG+2vSB-200bb-4c9h4h-c9oerc",
+   "file": "3BP-UTG+2vSB-200bb-4c9h4h-c9oerc.json",
+   "tags": [
+    "3BP",
+    "IP",
+    "200bb",
+    "tilted",
+    "two-tone",
+    "paired",
+    "low"
+   ],
+   "potType": "3BP",
+   "heroIP": true,
+   "stackBB": 200,
+   "profile": "tilted",
+   "heroPos": "UTG+2",
+   "villainPos": "SB",
+   "flop": [
+    "4c",
+    "9h",
+    "4h"
+   ],
+   "hero": [
+    "5c",
+    "5h"
+   ],
+   "exploitability": 0.0031,
+   "iterations": 75,
+   "sizes": [
+    1.5,
+    1.5
+   ]
+  },
+  {
+   "id": "4BP-BBvLJ-200bb-Ac9s6c-3yo44",
+   "file": "4BP-BBvLJ-200bb-Ac9s6c-3yo44.json",
+   "tags": [
+    "4BP",
+    "OOP",
+    "200bb",
+    "tilted",
+    "two-tone",
+    "high"
+   ],
+   "potType": "4BP",
+   "heroIP": false,
+   "stackBB": 200,
+   "profile": "tilted",
+   "heroPos": "BB",
+   "villainPos": "LJ",
+   "flop": [
+    "Ac",
+    "9s",
+    "6c"
+   ],
+   "hero": [
+    "Ks",
+    "Kc"
+   ],
+   "exploitability": 0.0001,
+   "iterations": 25,
+   "sizes": [
+    0.3,
+    0.3
+   ]
+  },
+  {
+   "id": "4BP-BTNvSB-200bb-6h8s8c-1a3wf29",
+   "file": "4BP-BTNvSB-200bb-6h8s8c-1a3wf29.json",
+   "tags": [
+    "4BP",
+    "IP",
+    "200bb",
+    "tilted",
+    "rainbow",
+    "paired",
+    "low",
+    "dry"
+   ],
+   "potType": "4BP",
+   "heroIP": true,
+   "stackBB": 200,
+   "profile": "tilted",
+   "heroPos": "BTN",
+   "villainPos": "SB",
+   "flop": [
+    "6h",
+    "8s",
+    "8c"
+   ],
+   "hero": [
+    "Qs",
+    "Qc"
+   ],
+   "exploitability": 0.0027,
+   "iterations": 25,
+   "sizes": [
+    0.3,
+    0.3
+   ]
+  },
+  {
+   "id": "4BP-LJvBB-100bb-Jh3s7c-erq51",
+   "file": "4BP-LJvBB-100bb-Jh3s7c-erq51.json",
+   "tags": [
+    "4BP",
+    "IP",
+    "100bb",
+    "pro",
+    "rainbow",
+    "dry"
+   ],
+   "potType": "4BP",
+   "heroIP": true,
+   "stackBB": 100,
+   "profile": "pro",
+   "heroPos": "LJ",
+   "villainPos": "BB",
+   "flop": [
+    "Jh",
+    "3s",
+    "7c"
+   ],
+   "hero": [
+    "Kd",
+    "Ad"
+   ],
+   "exploitability": 0.0012,
+   "iterations": 50,
+   "sizes": [
+    0.3,
+    0.3
+   ]
+  },
+  {
+   "id": "4BP-LJvSB-200bb-7cTc8c-g8bj3m",
+   "file": "4BP-LJvSB-200bb-7cTc8c-g8bj3m.json",
+   "tags": [
+    "4BP",
+    "IP",
+    "200bb",
+    "omc",
+    "monotone",
+    "connected",
+    "wet"
+   ],
+   "potType": "4BP",
+   "heroIP": true,
+   "stackBB": 200,
+   "profile": "omc",
+   "heroPos": "LJ",
+   "villainPos": "SB",
+   "flop": [
+    "7c",
+    "Tc",
+    "8c"
+   ],
+   "hero": [
+    "Ad",
+    "3d"
+   ],
+   "exploitability": 0.0021,
+   "iterations": 100,
+   "sizes": [
+    0.3,
+    1
+   ]
+  },
+  {
+   "id": "4BP-LJvUTG+1-100bb-8cKs6c-m445if",
+   "file": "4BP-LJvUTG+1-100bb-8cKs6c-m445if.json",
+   "tags": [
+    "4BP",
+    "IP",
+    "100bb",
+    "casual",
+    "two-tone",
+    "high",
+    "wet"
+   ],
+   "potType": "4BP",
+   "heroIP": true,
+   "stackBB": 100,
+   "profile": "casual",
+   "heroPos": "LJ",
+   "villainPos": "UTG+1",
+   "flop": [
+    "8c",
+    "Ks",
+    "6c"
+   ],
+   "hero": [
+    "Jd",
+    "Jc"
+   ],
+   "exploitability": 0.0004,
+   "iterations": 25,
+   "sizes": [
+    0.3,
+    0.3
+   ]
+  },
+  {
+   "id": "4BP-UTG+1vCO-100bb-2c6s7s-50p7e1",
+   "file": "4BP-UTG+1vCO-100bb-2c6s7s-50p7e1.json",
+   "tags": [
+    "4BP",
+    "OOP",
+    "100bb",
+    "pro",
+    "two-tone",
+    "low",
+    "wet"
+   ],
+   "potType": "4BP",
+   "heroIP": false,
+   "stackBB": 100,
+   "profile": "pro",
+   "heroPos": "UTG+1",
+   "villainPos": "CO",
+   "flop": [
+    "2c",
+    "6s",
+    "7s"
+   ],
+   "hero": [
+    "5d",
+    "Ad"
+   ],
+   "exploitability": 0.0005,
+   "iterations": 25,
+   "sizes": [
+    0.3,
+    0.3
+   ]
+  },
+  {
+   "id": "4BP-UTG+1vLJ-200bb-7sAd2s-po9cef",
+   "file": "4BP-UTG+1vLJ-200bb-7sAd2s-po9cef.json",
+   "tags": [
+    "4BP",
+    "OOP",
+    "200bb",
+    "omc",
+    "two-tone",
+    "high",
+    "wet"
+   ],
+   "potType": "4BP",
+   "heroIP": false,
+   "stackBB": 200,
+   "profile": "omc",
+   "heroPos": "UTG+1",
+   "villainPos": "LJ",
+   "flop": [
+    "7s",
+    "Ad",
+    "2s"
+   ],
+   "hero": [
+    "As",
+    "4s"
+   ],
+   "exploitability": 0.004,
+   "iterations": 75,
+   "sizes": [
+    0.3,
+    1
+   ]
+  },
+  {
+   "id": "4BP-UTGvUTG+1-100bb-8d5c7h-15y0lf8",
+   "file": "4BP-UTGvUTG+1-100bb-8d5c7h-15y0lf8.json",
+   "tags": [
+    "4BP",
+    "OOP",
+    "100bb",
+    "casual",
+    "rainbow",
+    "low",
+    "connected",
+    "wet"
+   ],
+   "potType": "4BP",
+   "heroIP": false,
+   "stackBB": 100,
+   "profile": "casual",
+   "heroPos": "UTG",
+   "villainPos": "UTG+1",
+   "flop": [
+    "8d",
+    "5c",
+    "7h"
+   ],
+   "hero": [
+    "As",
+    "Qh"
+   ],
+   "exploitability": 0.0004,
+   "iterations": 25,
+   "sizes": [
+    0.3,
+    0.3
+   ]
+  },
+  {
+   "id": "SRP-BBvHJ-100bb-8hJs9h-17zovj1",
+   "file": "SRP-BBvHJ-100bb-8hJs9h-17zovj1.json",
+   "tags": [
+    "SRP",
+    "OOP",
+    "100bb",
+    "casual",
+    "two-tone",
+    "connected",
+    "wet"
+   ],
+   "potType": "SRP",
+   "heroIP": false,
+   "stackBB": 100,
+   "profile": "casual",
+   "heroPos": "BB",
+   "villainPos": "HJ",
+   "flop": [
+    "8h",
+    "Js",
+    "9h"
+   ],
+   "hero": [
+    "Kd",
+    "Qc"
+   ],
+   "exploitability": 0.0032,
+   "iterations": 100,
+   "sizes": [
+    0.3,
+    0.7
+   ]
+  },
+  {
+   "id": "SRP-BTNvBB-200bb-5d8d4d-9sv3i5",
+   "file": "SRP-BTNvBB-200bb-5d8d4d-9sv3i5.json",
+   "tags": [
+    "SRP",
+    "IP",
+    "200bb",
+    "omc",
+    "monotone",
+    "low",
+    "connected",
+    "wet"
+   ],
+   "potType": "SRP",
+   "heroIP": true,
+   "stackBB": 200,
+   "profile": "omc",
+   "heroPos": "BTN",
+   "villainPos": "BB",
+   "flop": [
+    "5d",
+    "8d",
+    "4d"
+   ],
+   "hero": [
+    "Tc",
+    "Ts"
+   ],
+   "exploitability": 0.0045,
+   "iterations": 175,
+   "sizes": [
+    0.3,
+    0.7
+   ]
+  },
+  {
+   "id": "SRP-LJvHJ-200bb-KcJh9c-1upsd3a",
+   "file": "SRP-LJvHJ-200bb-KcJh9c-1upsd3a.json",
+   "tags": [
+    "SRP",
+    "OOP",
+    "200bb",
+    "omc",
+    "two-tone",
+    "high",
+    "connected",
+    "wet"
+   ],
+   "potType": "SRP",
+   "heroIP": false,
+   "stackBB": 200,
+   "profile": "omc",
+   "heroPos": "LJ",
+   "villainPos": "HJ",
+   "flop": [
+    "Kc",
+    "Jh",
+    "9c"
+   ],
+   "hero": [
+    "Qh",
+    "Ah"
+   ],
+   "exploitability": 0.0045,
+   "iterations": 150,
+   "sizes": [
+    0.3,
+    0.3
+   ]
+  },
+  {
+   "id": "SRP-LJvUTG-200bb-Qc6dQd-g81ox5",
+   "file": "SRP-LJvUTG-200bb-Qc6dQd-g81ox5.json",
+   "tags": [
+    "SRP",
+    "IP",
+    "200bb",
+    "tilted",
+    "two-tone",
+    "paired",
+    "high"
+   ],
+   "potType": "SRP",
+   "heroIP": true,
+   "stackBB": 200,
+   "profile": "tilted",
+   "heroPos": "LJ",
+   "villainPos": "UTG",
+   "flop": [
+    "Qc",
+    "6d",
+    "Qd"
+   ],
+   "hero": [
+    "9c",
+    "9s"
+   ],
+   "exploitability": 0.0048,
+   "iterations": 125,
+   "sizes": [
+    0.3,
+    0.3
+   ]
+  },
+  {
+   "id": "SRP-UTG+2vBB-100bb-6hJh7s-1kwzyks",
+   "file": "SRP-UTG+2vBB-100bb-6hJh7s-1kwzyks.json",
+   "tags": [
+    "SRP",
+    "IP",
+    "100bb",
+    "casual",
+    "two-tone",
+    "wet"
+   ],
+   "potType": "SRP",
+   "heroIP": true,
+   "stackBB": 100,
+   "profile": "casual",
+   "heroPos": "UTG+2",
+   "villainPos": "BB",
+   "flop": [
+    "6h",
+    "Jh",
+    "7s"
+   ],
+   "hero": [
+    "Kd",
+    "As"
+   ],
+   "exploitability": 0.0039,
+   "iterations": 100,
+   "sizes": [
+    0.3,
+    1
+   ]
+  },
+  {
+   "id": "SRP-UTGvCO-100bb-5c2d4s-1ligwwy",
+   "file": "SRP-UTGvCO-100bb-5c2d4s-1ligwwy.json",
+   "tags": [
+    "SRP",
+    "OOP",
+    "100bb",
+    "pro",
+    "rainbow",
+    "low",
+    "connected",
+    "wet"
+   ],
+   "potType": "SRP",
+   "heroIP": false,
+   "stackBB": 100,
+   "profile": "pro",
+   "heroPos": "UTG",
+   "villainPos": "CO",
+   "flop": [
+    "5c",
+    "2d",
+    "4s"
+   ],
+   "hero": [
+    "Tc",
+    "Qc"
+   ],
+   "exploitability": 0.0042,
+   "iterations": 125,
+   "sizes": [
+    0.3,
+    0.7
+   ]
+  }
+ ]
+}
