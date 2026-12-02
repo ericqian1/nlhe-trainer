@@ -47,9 +47,8 @@ Static, no-build, dependency-free web app (vanilla ES modules) for 9-handed $1/$
 
 ## Known gaps (update when closed)
 
-- No limped pots in the bank and few 200bb SRPs: wide ranges need 1.5-5 GB and 15-45 min per solve, beyond cloud session limits. Build locally with `--parallel 1`.
-- Format-2 bank files overstate the loss of actions a hand almost never takes (average continuation downstream); format 3 uses the hero's best response. `npm run check` warns on format-2 files until `npm run bank -- --rebuild`.
-- The bank is about half 4-bet pots and reps pick scenarios uniformly; live $1/$2 is mostly SRPs and limped pots.
+- No limped pots in the bank and few wide 200bb SRPs: they need 1.5-5 GB and 15-45 min per solve. Build them through `.github/workflows/bank.yml` (or locally with `--parallel 1`), not in an agent session.
+- The bank is mostly 3-bet and 4-bet pots (81 spots: 17 SRP, 33 3BP, 31 4BP) and reps pick scenarios uniformly; live $1/$2 is mostly SRPs and limped pots.
 - Range reps cover flop decisions only (per-hand EVs are exported for hero flop nodes, not turn/river).
 - Preflop ranges entering the flop come from charts, not a preflop solve; 200bb charts are rule-adjusted 100bb charts.
 - TODO: preflop mixes are rule-based (`js/profiles.js#MIX_RULES`, chart version 2). Build our own preflop solver so the mixed frequencies come from a solve, written into `data/ranges.csv` as weights. The bank is still chart version 1 (pure charts) until spots are regenerated with new seeds.
