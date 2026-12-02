@@ -8,6 +8,7 @@ import { lookup, normalize, PROFILE_ORDER } from './profiles.js';
 import { targetRaise, BB } from './sizing.js';
 import { handKey, newDeck, shuffle } from './cards.js';
 import { COMBOS, idToCard, comboOf } from './solver.js';
+import { preflopFacets, flopFacets, heroHandFacets, turnFacet, satisfies, PREFLOP_DIMS } from './taxonomy.js';
 
 export function mulberry32(seed) {
   let a = seed >>> 0;
@@ -117,9 +118,16 @@ export function textureTags(flop) {
 //   pot: wanted pot type ('SRP', '3BP', '4BP', 'LIMP') or null for any
 //   heroIP: true / false / null
 //   texture: a tag from TEXTURES the flop must have, or null
+//   flop: a fixed flop (3 cards), or null
+//   require: taxonomy facets the scenario must have, { dim: value | [values] }
+//            (see taxonomy.js DIMENSIONS), e.g. { role: 'caller', suits: 'monotone', heroHand: 'flush-draw' }
 //   seed: base seed
 export function generateScenario(opts = {}) {
   const { profile = 'pro', stackBB = 100, pot = null, heroIP = null, texture = null, maxTries = 200000 } = opts;
+  const req = opts.require || null;
+  const preReq = req && Object.fromEntries(Object.entries(req).filter(([k]) => PREFLOP_DIMS.includes(k)));
+  const boardReq = req && Object.fromEntries(Object.entries(req).filter(([k]) => !PREFLOP_DIMS.includes(k)));
+  const hero = (s) => s.players[s.heroIdx];
   const base = mulberry32(opts.seed ?? (Math.random() * 2 ** 32) >>> 0);
   const seatProfiles = Array(9).fill(profile);
   for (let tries = 0; tries < maxTries; tries++) {
@@ -135,7 +143,16 @@ export function generateScenario(opts = {}) {
     if (pot && potType !== pot) continue;
     const ip = postflopOrder(s.heroIdx) > postflopOrder(v);
     if (heroIP !== null && heroIP !== ip) continue;
+    scn.heroLine = line;
+    if (preReq && Object.keys(preReq).length && !satisfies(preflopFacets(describe(scn, s, v, dealBoard(s, 0), 0)), preReq)) continue;
     // The board doesn't depend on the action, so search board seeds for the texture.
+    const boardOk = (b) => {
+      const flop = b.slice(0, 3);
+      if (texture && !textureTags(flop).includes(texture)) return false;
+      if (!boardReq || !Object.keys(boardReq).length) return true;
+      const f = { ...flopFacets(flop), ...heroHandFacets(hero(s).cards, flop), turn: turnFacet(flop, b[3]) };
+      return satisfies(f, boardReq);
+    };
     let boardSeed = (r() * 2 ** 32) >>> 0;
     let board = dealBoard(s, boardSeed);
     if (opts.flop) {
@@ -143,18 +160,16 @@ export function generateScenario(opts = {}) {
       const held = new Set(s.players.flatMap((p) => p.cards));
       if (opts.flop.some((c) => held.has(c))) continue;
       board = dealBoard(s, boardSeed, opts.flop);
-    } else if (texture) {
-      let ok = false;
+      if (!boardOk(board)) continue;
+    } else {
+      let ok = boardOk(board);
       for (let k = 0; k < 400 && !ok; k++) {
-        if (textureTags(board.slice(0, 3)).includes(texture)) ok = true;
-        else {
-          boardSeed = (r() * 2 ** 32) >>> 0;
-          board = dealBoard(s, boardSeed);
-        }
+        boardSeed = (r() * 2 ** 32) >>> 0;
+        board = dealBoard(s, boardSeed);
+        ok = boardOk(board);
       }
       if (!ok) continue;
     }
-    scn.heroLine = line;
     return describe(scn, s, v, board, boardSeed);
   }
   throw new Error('No matching scenario found');

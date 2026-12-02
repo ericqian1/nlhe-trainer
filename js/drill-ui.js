@@ -8,12 +8,32 @@ import { createHand, advance, applyAction } from './engine.js';
 import { gradeDecision } from './grade.js';
 import { targetRaise, BB } from './sizing.js';
 import { mulberry32, POT_LABELS, TEXTURES } from './scenario.js';
+import { COMBOS, idToCard } from './solver.js';
 import { Drill, STREETS } from './drill.js';
 import { solveInWorker } from './solver-client.js';
 import { strategyGrid, actionLabels, actionColors, freqBar, freqLegend } from './grid.js';
 import { TENDENCIES } from './tendencies.js';
+import { loadSolution } from './bank.js';
+import { repNodes, dealHand, gradeRep, RepScheduler } from './reps.js';
 
 const USER_KEY = 'nlhe-trainer:userbank:v1';
+const MODE_KEY = 'nlhe-trainer:drillmode';
+const REPS_KEY = 'nlhe-trainer:reps:v1';
+
+const store = (key) => ({
+  get() {
+    try {
+      return JSON.parse(localStorage.getItem(key));
+    } catch (e) {
+      return null;
+    }
+  },
+  set(v) {
+    try {
+      localStorage.setItem(key, JSON.stringify(v));
+    } catch (e) { /* storage full or unavailable */ }
+  },
+});
 const bbs = (d) => `${(d / BB).toFixed(1)}bb`;
 
 const st = {
@@ -29,7 +49,13 @@ const st = {
   progress: null,
   error: null,
   stats: { decisions: 0, loss: 0, grades: {} },
+  mode: store(MODE_KEY).get() === 'reps' ? 'reps' : 'hand', // 'hand' (full hands) | 'reps' (range reps)
+  rep: null, // { entry, scn, sol, rep, hand, result }
+  repStats: { n: 0, loss: 0, grades: {} },
 };
+let scheduler = null;
+const sched = () => (scheduler ||= new RepScheduler(store(REPS_KEY)));
+const solCache = new Map(); // entry id -> { data, sol, reps }
 
 // ---- bank loading --------------------------------------------------------------
 
@@ -54,6 +80,7 @@ export function saveToUserBank(item) {
 
 function entryOf(scn, flop, source, file) {
   return {
+    rangeDrill: flop.format >= 2,
     id: scn.id, source, file, tags: scn.tags, potType: scn.potType, heroIP: scn.heroIP, stackBB: scn.stackBB,
     profile: scn.profile, heroPos: scn.heroPos, villainPos: scn.villainPos, flop: scn.board.slice(0, 3), hero: scn.hero,
     exploitability: flop.exploitability, data: file ? null : { scenario: scn, flop },
@@ -97,10 +124,15 @@ function matches() {
 }
 
 function renderFilters() {
-  const list = matches();
+  const reps = st.mode === 'reps';
+  const list = reps ? matches().filter((e) => e.rangeDrill) : matches();
   fill($('#drill-filters'),
     h('h2', null, 'Postflop drills'),
-    h('p', { class: 'muted small' }, 'Heads-up spots from 9-handed hands. Pick tags (none = any), then deal.'),
+    h('div', { class: 'chips mode-toggle' },
+      [['hand', 'Full hands'], ['reps', 'Range reps']].map(([m, label]) => h('button', { class: `chip ${st.mode === m ? 'on' : ''}`, onclick: () => setMode(m) }, label))),
+    h('p', { class: 'muted small' }, reps
+      ? 'Quick flop decisions: a random hand from your range at a solved spot, graded by its own EV. Missed spots come back sooner.'
+      : 'Heads-up spots from 9-handed hands. Pick tags (none = any), then deal.'),
     FILTER_GROUPS.map((g) => h('div', { class: 'chip-group' },
       h('div', { class: 'chip-label' }, g.label),
       h('div', { class: 'chips' }, g.values.map((v) => {
@@ -111,13 +143,30 @@ function renderFilters() {
           render();
         } }, g.name(v));
       })))),
-    h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: st.skipPreflop, onchange: (e) => (st.skipPreflop = e.target.checked) }), 'Skip preflop'),
+    reps ? null : h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: st.skipPreflop, onchange: (e) => (st.skipPreflop = e.target.checked) }), 'Skip preflop'),
     h('div', { class: 'row' },
-      h('button', { class: 'primary', disabled: !list.length, onclick: () => deal(list) }, `Deal (${list.length})`),
+      h('button', { class: 'primary', disabled: !list.length, onclick: () => (reps ? dealRep(list) : deal(list)) }, reps ? `Deal rep (${list.length} spots)` : `Deal (${list.length})`),
       h('a', { href: '#solver', class: 'small' }, 'Generate new →')),
     st.loaded && !st.entries.length ? h('p', { class: 'muted small' }, 'The bank is empty. Generate a scenario on the Solver tab, or build the bank with ', h('code', null, 'npm run bank'), '.') : null,
-    statsLine());
+    reps ? repStatsLine() : statsLine());
 }
+
+function setMode(m) {
+  st.mode = m;
+  store(MODE_KEY).set(m);
+  render();
+}
+
+function repStatsLine() {
+  const s = st.repStats;
+  const all = sched().stats();
+  return h('div', { class: 'small muted' },
+    s.n ? h('p', null, `This session: ${plural(s.n, 'rep')} · avg EV loss ${(s.loss / s.n / BB).toFixed(2)}bb · `,
+      Object.entries(s.grades).map(([g, n]) => `${n} ${g.toLowerCase()}`).join(', ')) : null,
+    all.reps ? h('p', null, `All time: ${plural(all.reps, 'rep')} over ${plural(all.spots, 'spot')} · ${all.mastered} mastered · ${all.due} due`) : null);
+}
+
+const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 
 function statsLine() {
   const s = st.stats;
@@ -250,10 +299,210 @@ export function renderDrills() {
 
 function render() {
   renderFilters();
+  if (st.mode === 'reps') {
+    renderRepTable();
+    renderRepActions();
+    renderRepFeedback();
+    return;
+  }
   renderTable();
   renderActions();
   renderFeedback();
 }
+
+// ---- range reps ---------------------------------------------------------------------------
+
+async function loadEntry(entry) {
+  if (solCache.has(entry.id)) return solCache.get(entry.id);
+  let data = entry.data;
+  if (!data) {
+    const res = await fetch(`data/bank/${entry.file}`);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    data = await res.json();
+  }
+  const sol = loadSolution(data.flop);
+  const item = { data, sol, reps: repNodes(sol) };
+  solCache.set(entry.id, item);
+  return item;
+}
+
+// Pick the next rep: a missed hand that is due, else the most overdue (or
+// unseen) spot among the filtered scenarios.
+async function dealRep(list) {
+  st.error = null;
+  try {
+    const S = sched();
+    const ids = new Set(list.map((e) => e.id));
+    const retry = S.dueRetry((key) => ids.has(key.split('#')[0]));
+    let entry;
+    let rep;
+    let hand = null;
+    if (retry) {
+      const [id, idx] = retry.key.split('#');
+      entry = list.find((e) => e.id === id);
+      const item = await loadEntry(entry);
+      rep = item.reps.find((r) => r.idx === Number(idx));
+      if (rep) hand = { combo: retry.combo, cards: comboCards(retry.combo) };
+    }
+    if (!hand) {
+      // Alternate reviews (scenarios with a due spot) and new scenarios, so
+      // misses come back without crowding out fresh spots; random among equals.
+      const shuffled = list.slice().sort(() => Math.random() - 0.5);
+      const seen = Object.keys(S.state.spots);
+      const known = (e) => seen.some((k) => k.startsWith(`${e.id}#`));
+      const dueIn = (e) => seen.some((k) => k.startsWith(`${e.id}#`) && S.isDue(k));
+      const fresh = shuffled.filter((e) => !known(e));
+      const due = shuffled.filter(dueIn);
+      const preferNew = st.lastWasReview || !due.length;
+      entry = (preferNew && fresh[0]) || due[0] || fresh[0] || shuffled[0];
+      st.lastWasReview = known(entry);
+      const item = await loadEntry(entry);
+      if (!item.reps.length) throw new Error(`${entry.id} has no flop decisions to drill`);
+      const keys = S.rank(item.reps.map((r) => RepScheduler.key(entry.id, r.idx)));
+      // Among equally ranked spots, weight by how often the line happens.
+      const top = keys.filter((k) => S.isDue(k));
+      const pool = (top.length ? top : keys.slice(0, 1)).map((k) => item.reps.find((r) => RepScheduler.key(entry.id, r.idx) === k));
+      rep = pickWeighted(pool);
+      hand = dealHand(item.sol, rep, Math.random, [item.data.scenario.board[3]]);
+      if (!hand) throw new Error('No hand to deal at this spot');
+    }
+    const item = solCache.get(entry.id);
+    const first = !st.rep;
+    st.rep = { entry, scn: item.data.scenario, sol: item.sol, rep, hand, result: null, chosen: -1 };
+    if (retry && hand) st.lastWasReview = true;
+    if (first) {
+      render();
+      const box = $('#drill-table');
+      if (box.getBoundingClientRect().top > window.innerHeight * 0.6) box.scrollIntoView({ block: 'start', behavior: 'smooth' });
+      return;
+    }
+  } catch (e) {
+    st.error = `Could not deal a rep: ${e.message}`;
+  }
+  render();
+}
+
+function pickWeighted(reps) {
+  const tot = reps.reduce((a, r) => a + r.weight, 0);
+  let x = Math.random() * tot;
+  for (const r of reps) if ((x -= r.weight) <= 0) return r;
+  return reps[reps.length - 1];
+}
+
+const comboCards = (k) => COMBOS[k].map(idToCard);
+
+function repAct(a) {
+  const R = st.rep;
+  if (!R || R.result) return;
+  R.chosen = a;
+  R.result = gradeRep(R.sol, R.rep, R.hand.combo, a);
+  const key = RepScheduler.key(R.entry.id, R.rep.idx);
+  sched().record(key, R.hand.combo, R.result.grade, R.result.loss);
+  const s = st.repStats;
+  s.n++;
+  s.loss += R.result.loss;
+  s.grades[R.result.grade] = (s.grades[R.result.grade] || 0) + 1;
+  render();
+}
+
+function lineText(R) {
+  const { sol } = R;
+  return R.rep.path.map((p) => {
+    const node = sol.nodes[p.node];
+    const label = actionLabels(node, sol.pot)[p.a];
+    return `${p.who === 'hero' ? 'You' : 'Villain'} ${label.toLowerCase()}`;
+  });
+}
+
+function renderRepTable() {
+  const box = $('#drill-table');
+  const R = st.rep;
+  if (!R) {
+    fill(box, h('p', { class: 'muted' }, 'Deal a rep to start. Each rep is one flop decision; press 1-6 to act and Enter for the next.'),
+      st.error ? h('p', { class: 'error' }, st.error) : null);
+    return;
+  }
+  const { scn, sol } = R;
+  const node = sol.nodes[R.rep.idx];
+  const pot = sol.pot + node.c[0] + node.c[1];
+  const line = lineText(R);
+  fill(box,
+    h('div', { class: 'drill-head' },
+      h('strong', null, `${POT_LABELS[scn.potType]} · ${scn.stackBB}bb`),
+      h('span', null, `You ${scn.heroPos} (${scn.heroIP ? 'IP' : 'OOP'}) vs ${scn.villainPos} `, profileBadge(scn.profile)),
+      h('span', { class: 'muted small' }, scn.tags.filter((t) => TEXTURES.includes(t)).join(' · '))),
+    h('div', { class: 'drill-felt' },
+      h('div', { class: 'board' }, [0, 1, 2, 3, 4].map((i) => (i < 3 ? cardEl(scn.board[i], 'lg') : h('span', { class: 'pcard lg slot' })))),
+      h('div', { class: 'pot-line' }, `Pot $${Math.round(pot)} (${bbs(pot)}) · you have $${sol.stack - node.c[node.p]} behind`),
+      h('div', { class: 'players' },
+        h('div', { class: 'pl hero' }, h('div', { class: 'muted small' }, `You · ${scn.heroPos}`), h('div', { class: 'hand' }, R.hand.cards.map((c) => cardEl(c, 'lg')))),
+        h('div', { class: 'pl' }, h('div', { class: 'muted small' }, `Villain · ${scn.villainPos}`),
+          h('div', { class: 'hand' }, [h('span', { class: 'pcard lg back' }), h('span', { class: 'pcard lg back' })])))),
+    h('ol', { class: 'log street-log' }, line.length ? line.map((t) => h('li', null, h('span', { class: 'log-pos' }, 'flop'), t)) : h('li', null, h('span', { class: 'log-pos' }, 'flop'), 'First to act')),
+    st.error ? h('p', { class: 'error' }, st.error) : null);
+}
+
+function renderRepActions() {
+  const box = $('#drill-actions');
+  const R = st.rep;
+  if (!R) return fill(box);
+  const node = R.sol.nodes[R.rep.idx];
+  const labels = actionLabels(node, R.sol.pot);
+  if (R.result) {
+    return fill(box, h('div', { class: 'row' },
+      h('button', { class: 'primary big', onclick: () => dealRep(st.mode === 'reps' ? matches().filter((e) => e.rangeDrill) : matches()) }, 'Next rep ', h('kbd', null, 'Enter'))));
+  }
+  const facing = node.c[1 - node.p] > node.c[node.p];
+  return fill(box,
+    h('div', { class: 'spot-desc' }, `Flop · you to act${facing ? ` · facing $${node.c[1 - node.p] - node.base}` : ''}`),
+    h('div', { class: 'act-row wrap' }, node.t.map((t, a) => h('button', {
+      class: `act ${t === 'fold' ? 'fold' : t === 'call' || t === 'check' ? 'call' : 'raise'}`, onclick: () => repAct(a),
+    }, labels[a], ' ', h('kbd', null, String(a + 1))))));
+}
+
+function renderRepFeedback() {
+  const R = st.rep;
+  if (!R || !R.result) return fill($('#drill-feedback'));
+  const { sol, result: g } = R;
+  const node = sol.nodes[R.rep.idx];
+  const labels = actionLabels(node, sol.pot);
+  const colors = actionColors(node);
+  const hide = node.locked;
+  const gto = node.t.map((_, a) => a).filter((a) => !node.locked[a] && g.probs[a] >= 0.01)
+    .map((a) => `${labels[a]} ${Math.round(g.probs[a] * 100)}%`).join(' · ');
+  const reach = R.rep.heroReach.map((x, i) => x * sol.weights[sol.heroP][i]);
+  const prof = R.scn.profile;
+  const evRow = (vals, best) => node.t.map((_, a) => h('td', { class: a === best ? 'best' : a === R.chosen ? 'chosen' : '' }, `${(vals[a] / BB).toFixed(1)}`));
+  fill($('#drill-feedback'), h('div', { class: `card fb ${GRADE_CLASS[g.grade] || ''}` },
+    h('div', { class: 'fb-head' }, h('span', { class: 'verdict' }, g.grade), h('span', { class: 'muted' }, `flop · ${labels[R.chosen]} · ${keyOf(R.hand.cards)}`)),
+    h('p', null, h('strong', null, 'GTO '), gto || '—'),
+    h('p', null, g.loss > 0.005 ? `EV loss ${bbs(g.loss)} · best ${labels[g.best]}` : 'Highest-EV option.'),
+    g.xev && prof !== 'pro' ? h('p', null, h('strong', null, `vs ${PROFILES[prof].label} `), labels[g.xbest], g.xloss > 0.005 ? ` (+${bbs(g.xloss)} over yours)` : ' (yours)') : null,
+    h('table', { class: 'ev-table small' },
+      h('tr', null, h('th', null, 'EV (bb)'), node.t.map((_, a) => h('th', null, labels[a]))),
+      h('tr', null, h('td', null, 'GTO'), evRow(g.ev, g.best)),
+      g.xev && prof !== 'pro' ? h('tr', null, h('td', null, `vs ${PROFILES[prof].label}`), evRow(g.xev, g.xbest)) : null),
+    h('details', null, h('summary', null, 'Your range here'),
+      freqBar(rangeOf({ sol, node, reach }), colors, labels, { hide }),
+      freqLegend(rangeOf({ sol, node, reach }), colors, labels, { hide }),
+      strategyGrid(sol, node, reach, { highlight: keyOf(R.hand.cards), pot: sol.pot, hide }))));
+}
+
+document.addEventListener('keydown', (e) => {
+  if (st.mode !== 'reps' || !st.rep || !isVisible()) return;
+  if (e.metaKey || e.ctrlKey || e.altKey || e.target.matches('input, select, textarea')) return;
+  const node = st.rep.sol.nodes[st.rep.rep.idx];
+  if (!st.rep.result) {
+    const a = Number(e.key) - 1;
+    if (a >= 0 && a < node.t.length) {
+      e.preventDefault();
+      repAct(a);
+    }
+  } else if (e.key === 'Enter' || e.key === ' ' || e.key === 'n') {
+    e.preventDefault();
+    dealRep(matches().filter((x) => x.rangeDrill));
+  }
+});
 
 function profileBadge(profile) {
   return h('span', { class: `badge prof-${profile}`, title: TENDENCIES[profile] }, PROFILES[profile].label);

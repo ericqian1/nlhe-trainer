@@ -1,5 +1,5 @@
 {
- "format": 1,
+ "format": 2,
  "scenarios": [
   {
    "id": "3BP-HJvBB-100bb-Qd3c8s-zkc6cr",
@@ -13,6 +13,22 @@
     "high",
     "dry"
    ],
+   "facets": {
+    "potType": "3BP",
+    "position": "IP",
+    "role": "caller",
+    "matchup": "BBvMP",
+    "stack": "100bb",
+    "spr": "<2",
+    "profile": "pro",
+    "suits": "rainbow",
+    "pairing": "unpaired",
+    "highCard": "Q",
+    "connectivity": "gapped",
+    "heroHand": "top-pair",
+    "heroDraw": "none",
+    "turn": "brick"
+   },
    "potType": "3BP",
    "heroIP": true,
    "stackBB": 100,
@@ -33,7 +49,8 @@
    "sizes": [
     1.5,
     0.3
-   ]
+   ],
+   "rangeDrill": true
   },
   {
    "id": "3BP-HJvBB-200bb-5h8hTh-15072e7",
@@ -46,6 +63,22 @@
     "monotone",
     "wet"
    ],
+   "facets": {
+    "potType": "3BP",
+    "position": "IP",
+    "role": "caller",
+    "matchup": "BBvMP",
+    "stack": "200bb",
+    "spr": "4-8",
+    "profile": "omc",
+    "suits": "monotone",
+    "pairing": "unpaired",
+    "highCard": "J-T",
+    "connectivity": "gapped",
+    "heroHand": "weak-pair",
+    "heroDraw": "none",
+    "turn": "pairs-board"
+   },
    "potType": "3BP",
    "heroIP": true,
    "stackBB": 200,
@@ -66,7 +99,8 @@
    "sizes": [
     0.7,
     0.3
-   ]
+   ],
+   "rangeDrill": true
   },
   {
    "id": "3BP-LJvBB-100bb-7cJc8s-1gy07q5",
@@ -80,6 +114,22 @@
     "connected",
     "wet"
    ],
+   "facets": {
+    "potType": "3BP",
+    "position": "IP",
+    "role": "caller",
+    "matchup": "BBvMP",
+    "stack": "100bb",
+    "spr": "<2",
+    "profile": "casual",
+    "suits": "two-tone",
+    "pairing": "unpaired",
+    "highCard": "J-T",
+    "connectivity": "connected",
+    "heroHand": "top-pair",
+    "heroDraw": "none",
+    "turn": "pairs-board"
+   },
    "potType": "3BP",
    "heroIP": true,
    "stackBB": 100,
@@ -100,7 +150,8 @@
    "sizes": [
     1,
     1
-   ]
+   ],
+   "rangeDrill": true
   },
   {
    "id": "3BP-SBvBB-200bb-8cKcAd-vt2m8s",
@@ -114,6 +165,22 @@
     "high",
     "wet"
    ],
+   "facets": {
+    "potType": "3BP",
+    "position": "OOP",
+    "role": "aggressor",
+    "matchup": "SBvBB",
+    "stack": "200bb",
+    "spr": "2-4",
+    "profile": "omc",
+    "suits": "two-tone",
+    "pairing": "unpaired",
+    "highCard": "A",
+    "connectivity": "gapped",
+    "heroHand": "middle-pair",
+    "heroDraw": "none",
+    "turn": "pairs-board"
+   },
    "potType": "3BP",
    "heroIP": false,
    "stackBB": 200,
@@ -134,7 +201,8 @@
    "sizes": [
     0.3,
     0.7
-   ]
+   ],
+   "rangeDrill": true
   },
   {
    "id": "3BP-SBvUTG+1-100bb-5h4h7s-sxbzl0",
@@ -149,6 +217,22 @@
     "connected",
     "wet"
    ],
+   "facets": {
+    "potType": "3BP",
+    "position": "OOP",
+    "role": "aggressor",
+    "matchup": "SBvEP",
+    "stack": "100bb",
+    "spr": "<2",
+    "profile": "pro",
+    "suits": "two-tone",
+    "pairing": "unpaired",
+    "highCard": "9-",
+    "connectivity": "connected",
+    "heroHand": "overpair",
+    "heroDraw": "none",
+    "turn": "straight-card"
+   },
    "potType": "3BP",
    "heroIP": false,
    "stackBB": 100,
@@ -169,7 +253,8 @@
    "sizes": [
     1.5,
     1.5
-   ]
+   ],
+   "rangeDrill": true
   },
   {
    "id": "3BP-SBvUTG-100bb-4d5c2s-17fk6b1",
@@ -184,6 +269,22 @@
     "connected",
     "wet"
    ],
+   "facets": {
+    "potType": "3BP",
+    "position": "OOP",
+    "role": "aggressor",
+    "matchup": "SBvEP",
+    "stack": "100bb",
+    "spr": "<2",
+    "profile": "casual",
+    "suits": "rainbow",
+    "pairing": "unpaired",
+    "highCard": "9-",
+    "connectivity": "connected",
+    "heroHand": "overpair",
+    "heroDraw": "none",
+    "turn": "straight-card"
+   },
    "potType": "3BP",
    "heroIP": false,
    "stackBB": 100,
@@ -204,7 +305,8 @@
    "sizes": [
     1,
     1
-   ]
+   ],
+   "rangeDrill": true
   },
   {
    "id": "3BP-UTG+2vHJ-200bb-5d5hAc-wujfxa",
@@ -219,6 +321,22 @@
     "high",
     "dry"
    ],
+   "facets": {
+    "potType": "3BP",
+    "position": "OOP",
+    "role": "caller",
+    "matchup": "MPvEP",
+    "stack": "200bb",
+    "spr": "<2",
+    "profile": "tilted",
+    "suits": "rainbow",
+    "pairing": "paired",
+    "highCard": "A",
+    "connectivity": "gapped",
+    "heroHand": "top-pair",
+    "heroDraw": "none",
+    "turn": "brick"
+   },
    "potType": "3BP",
    "heroIP": false,
    "stackBB": 200,
@@ -239,7 +357,8 @@
    "sizes": [
     0.3,
     0.7
-   ]
+   ],
+   "rangeDrill": true
   },
   {
    "id": "3BP-UTG+2vSB-200bb-4c9h4h-c9oerc",
@@ -253,6 +372,22 @@
     "paired",
     "low"
    ],
+   "facets": {
+    "potType": "3BP",
+    "position": "IP",
+    "role": "caller",
+    "matchup": "SBvEP",
+    "stack": "200bb",
+    "spr": "<2",
+    "profile": "tilted",
+    "suits": "two-tone",
+    "pairing": "paired",
+    "highCard": "9-",
+    "connectivity": "disconnected",
+    "heroHand": "middle-pair",
+    "heroDraw": "none",
+    "turn": "overcard"
+   },
    "potType": "3BP",
    "heroIP": true,
    "stackBB": 200,
@@ -273,7 +408,8 @@
    "sizes": [
     1.5,
     1.5
-   ]
+   ],
+   "rangeDrill": true
   },
   {
    "id": "4BP-BBvLJ-200bb-Ac9s6c-3yo44",
@@ -286,6 +422,22 @@
     "two-tone",
     "high"
    ],
+   "facets": {
+    "potType": "4BP",
+    "position": "OOP",
+    "role": "aggressor",
+    "matchup": "BBvMP",
+    "stack": "200bb",
+    "spr": "<2",
+    "profile": "tilted",
+    "suits": "two-tone",
+    "pairing": "unpaired",
+    "highCard": "A",
+    "connectivity": "gapped",
+    "heroHand": "middle-pair",
+    "heroDraw": "none",
+    "turn": "brick"
+   },
    "potType": "4BP",
    "heroIP": false,
    "stackBB": 200,
@@ -306,7 +458,8 @@
    "sizes": [
     0.3,
     0.3
-   ]
+   ],
+   "rangeDrill": true
   },
   {
    "id": "4BP-BTNvSB-200bb-6h8s8c-1a3wf29",
@@ -321,6 +474,22 @@
     "low",
     "dry"
    ],
+   "facets": {
+    "potType": "4BP",
+    "position": "IP",
+    "role": "aggressor",
+    "matchup": "LPvSB",
+    "stack": "200bb",
+    "spr": "<2",
+    "profile": "tilted",
+    "suits": "rainbow",
+    "pairing": "paired",
+    "highCard": "9-",
+    "connectivity": "gapped",
+    "heroHand": "overpair",
+    "heroDraw": "none",
+    "turn": "brick"
+   },
    "potType": "4BP",
    "heroIP": true,
    "stackBB": 200,
@@ -341,7 +510,8 @@
    "sizes": [
     0.3,
     0.3
-   ]
+   ],
+   "rangeDrill": true
   },
   {
    "id": "4BP-LJvBB-100bb-Jh3s7c-erq51",
@@ -354,6 +524,22 @@
     "rainbow",
     "dry"
    ],
+   "facets": {
+    "potType": "4BP",
+    "position": "IP",
+    "role": "aggressor",
+    "matchup": "MPvBB",
+    "stack": "100bb",
+    "spr": "<2",
+    "profile": "pro",
+    "suits": "rainbow",
+    "pairing": "unpaired",
+    "highCard": "J-T",
+    "connectivity": "gapped",
+    "heroHand": "overcards",
+    "heroDraw": "none",
+    "turn": "overcard"
+   },
    "potType": "4BP",
    "heroIP": true,
    "stackBB": 100,
@@ -374,7 +560,8 @@
    "sizes": [
     0.3,
     0.3
-   ]
+   ],
+   "rangeDrill": true
   },
   {
    "id": "4BP-LJvSB-200bb-7cTc8c-g8bj3m",
@@ -388,6 +575,22 @@
     "connected",
     "wet"
    ],
+   "facets": {
+    "potType": "4BP",
+    "position": "IP",
+    "role": "aggressor",
+    "matchup": "MPvSB",
+    "stack": "200bb",
+    "spr": "<2",
+    "profile": "omc",
+    "suits": "monotone",
+    "pairing": "unpaired",
+    "highCard": "J-T",
+    "connectivity": "connected",
+    "heroHand": "air",
+    "heroDraw": "none",
+    "turn": "overcard"
+   },
    "potType": "4BP",
    "heroIP": true,
    "stackBB": 200,
@@ -408,7 +611,8 @@
    "sizes": [
     0.3,
     1
-   ]
+   ],
+   "rangeDrill": true
   },
   {
    "id": "4BP-LJvUTG+1-100bb-8cKs6c-m445if",
@@ -422,6 +626,22 @@
     "high",
     "wet"
    ],
+   "facets": {
+    "potType": "4BP",
+    "position": "IP",
+    "role": "caller",
+    "matchup": "EPvMP",
+    "stack": "100bb",
+    "spr": "<2",
+    "profile": "casual",
+    "suits": "two-tone",
+    "pairing": "unpaired",
+    "highCard": "K",
+    "connectivity": "gapped",
+    "heroHand": "middle-pair",
+    "heroDraw": "none",
+    "turn": "straight-card"
+   },
    "potType": "4BP",
    "heroIP": true,
    "stackBB": 100,
@@ -442,7 +662,8 @@
    "sizes": [
     0.3,
     0.3
-   ]
+   ],
+   "rangeDrill": true
   },
   {
    "id": "4BP-UTG+1vCO-100bb-2c6s7s-50p7e1",
@@ -456,6 +677,22 @@
     "low",
     "wet"
    ],
+   "facets": {
+    "potType": "4BP",
+    "position": "OOP",
+    "role": "aggressor",
+    "matchup": "EPvLP",
+    "stack": "100bb",
+    "spr": "<2",
+    "profile": "pro",
+    "suits": "two-tone",
+    "pairing": "unpaired",
+    "highCard": "9-",
+    "connectivity": "gapped",
+    "heroHand": "air",
+    "heroDraw": "none",
+    "turn": "pairs-board"
+   },
    "potType": "4BP",
    "heroIP": false,
    "stackBB": 100,
@@ -476,7 +713,8 @@
    "sizes": [
     0.3,
     0.3
-   ]
+   ],
+   "rangeDrill": true
   },
   {
    "id": "4BP-UTG+1vLJ-200bb-7sAd2s-po9cef",
@@ -490,6 +728,22 @@
     "high",
     "wet"
    ],
+   "facets": {
+    "potType": "4BP",
+    "position": "OOP",
+    "role": "aggressor",
+    "matchup": "EPvMP",
+    "stack": "200bb",
+    "spr": "<2",
+    "profile": "omc",
+    "suits": "two-tone",
+    "pairing": "unpaired",
+    "highCard": "A",
+    "connectivity": "gapped",
+    "heroHand": "top-pair",
+    "heroDraw": "flush",
+    "turn": "brick"
+   },
    "potType": "4BP",
    "heroIP": false,
    "stackBB": 200,
@@ -510,7 +764,8 @@
    "sizes": [
     0.3,
     1
-   ]
+   ],
+   "rangeDrill": true
   },
   {
    "id": "4BP-UTGvUTG+1-100bb-8d5c7h-15y0lf8",
@@ -525,6 +780,22 @@
     "connected",
     "wet"
    ],
+   "facets": {
+    "potType": "4BP",
+    "position": "OOP",
+    "role": "aggressor",
+    "matchup": "EPvEP",
+    "stack": "100bb",
+    "spr": "<2",
+    "profile": "casual",
+    "suits": "rainbow",
+    "pairing": "unpaired",
+    "highCard": "9-",
+    "connectivity": "connected",
+    "heroHand": "overcards",
+    "heroDraw": "none",
+    "turn": "brick"
+   },
    "potType": "4BP",
    "heroIP": false,
    "stackBB": 100,
@@ -545,7 +816,8 @@
    "sizes": [
     0.3,
     0.3
-   ]
+   ],
+   "rangeDrill": true
   },
   {
    "id": "SRP-BBvHJ-100bb-8hJs9h-17zovj1",
@@ -559,6 +831,22 @@
     "connected",
     "wet"
    ],
+   "facets": {
+    "potType": "SRP",
+    "position": "OOP",
+    "role": "aggressor",
+    "matchup": "BBvMP",
+    "stack": "100bb",
+    "spr": "2-4",
+    "profile": "casual",
+    "suits": "two-tone",
+    "pairing": "unpaired",
+    "highCard": "J-T",
+    "connectivity": "connected",
+    "heroHand": "gutshot",
+    "heroDraw": "gutshot",
+    "turn": "straight-card"
+   },
    "potType": "SRP",
    "heroIP": false,
    "stackBB": 100,
@@ -579,7 +867,8 @@
    "sizes": [
     0.3,
     0.7
-   ]
+   ],
+   "rangeDrill": false
   },
   {
    "id": "SRP-BTNvBB-200bb-5d8d4d-9sv3i5",
@@ -594,6 +883,22 @@
     "connected",
     "wet"
    ],
+   "facets": {
+    "potType": "SRP",
+    "position": "IP",
+    "role": "aggressor",
+    "matchup": "LPvBB",
+    "stack": "200bb",
+    "spr": "8+",
+    "profile": "omc",
+    "suits": "monotone",
+    "pairing": "unpaired",
+    "highCard": "9-",
+    "connectivity": "connected",
+    "heroHand": "overpair",
+    "heroDraw": "none",
+    "turn": "overcard"
+   },
    "potType": "SRP",
    "heroIP": true,
    "stackBB": 200,
@@ -614,7 +919,8 @@
    "sizes": [
     0.3,
     0.7
-   ]
+   ],
+   "rangeDrill": false
   },
   {
    "id": "SRP-LJvHJ-200bb-KcJh9c-1upsd3a",
@@ -629,6 +935,22 @@
     "connected",
     "wet"
    ],
+   "facets": {
+    "potType": "SRP",
+    "position": "OOP",
+    "role": "aggressor",
+    "matchup": "MPvMP",
+    "stack": "200bb",
+    "spr": "8+",
+    "profile": "omc",
+    "suits": "two-tone",
+    "pairing": "unpaired",
+    "highCard": "K",
+    "connectivity": "connected",
+    "heroHand": "gutshot",
+    "heroDraw": "gutshot",
+    "turn": "pairs-board"
+   },
    "potType": "SRP",
    "heroIP": false,
    "stackBB": 200,
@@ -649,7 +971,8 @@
    "sizes": [
     0.3,
     0.3
-   ]
+   ],
+   "rangeDrill": false
   },
   {
    "id": "SRP-LJvUTG-200bb-Qc6dQd-g81ox5",
@@ -663,6 +986,22 @@
     "paired",
     "high"
    ],
+   "facets": {
+    "potType": "SRP",
+    "position": "IP",
+    "role": "caller",
+    "matchup": "EPvMP",
+    "stack": "200bb",
+    "spr": "8+",
+    "profile": "tilted",
+    "suits": "two-tone",
+    "pairing": "paired",
+    "highCard": "Q",
+    "connectivity": "disconnected",
+    "heroHand": "middle-pair",
+    "heroDraw": "none",
+    "turn": "overcard"
+   },
    "potType": "SRP",
    "heroIP": true,
    "stackBB": 200,
@@ -683,7 +1022,8 @@
    "sizes": [
     0.3,
     0.3
-   ]
+   ],
+   "rangeDrill": false
   },
   {
    "id": "SRP-UTG+2vBB-100bb-6hJh7s-1kwzyks",
@@ -696,6 +1036,22 @@
     "two-tone",
     "wet"
    ],
+   "facets": {
+    "potType": "SRP",
+    "position": "IP",
+    "role": "aggressor",
+    "matchup": "EPvBB",
+    "stack": "100bb",
+    "spr": "4-8",
+    "profile": "casual",
+    "suits": "two-tone",
+    "pairing": "unpaired",
+    "highCard": "J-T",
+    "connectivity": "gapped",
+    "heroHand": "overcards",
+    "heroDraw": "none",
+    "turn": "overcard"
+   },
    "potType": "SRP",
    "heroIP": true,
    "stackBB": 100,
@@ -716,7 +1072,8 @@
    "sizes": [
     0.3,
     1
-   ]
+   ],
+   "rangeDrill": false
   },
   {
    "id": "SRP-UTGvCO-100bb-5c2d4s-1ligwwy",
@@ -731,6 +1088,22 @@
     "connected",
     "wet"
    ],
+   "facets": {
+    "potType": "SRP",
+    "position": "OOP",
+    "role": "aggressor",
+    "matchup": "EPvLP",
+    "stack": "100bb",
+    "spr": "8+",
+    "profile": "pro",
+    "suits": "rainbow",
+    "pairing": "unpaired",
+    "highCard": "9-",
+    "connectivity": "connected",
+    "heroHand": "overcards",
+    "heroDraw": "none",
+    "turn": "overcard"
+   },
    "potType": "SRP",
    "heroIP": false,
    "stackBB": 100,
@@ -751,7 +1124,8 @@
    "sizes": [
     0.3,
     0.7
-   ]
+   ],
+   "rangeDrill": false
   }
  ]
 }

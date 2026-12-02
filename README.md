@@ -64,6 +64,8 @@ The **Drills** tab deals a full 9-handed hand: preflop is played from the charts
 
 The flop and the scenario's turn come from the precomputed bank in [`data/bank/`](data/bank/). The river, and turns you reach with a different size, are solved live in a Web Worker.
 
+**Range reps** (toggle at the top of the Drills tab) are quick flop decisions: a random hand from your range, as your line narrows it, at a solved flop node, graded with that hand's own EVs (GTO and vs profile). Keys `1`-`6` act, `Enter` deals the next. Spaced repetition: a spot you miss comes back within a few reps and the exact hand is re-dealt; spots you get right come back less often. Progress is kept in your browser. One solved flop gives hundreds of distinct reps.
+
 ## Solver
 
 The **Solver** tab exposes the same engine. Generate a spot (pot type, position, stack depth, villain, texture or a custom flop), see the memory and time estimate, solve it, then browse the solution: an action-line navigator, a 13×13 strategy grid, per-combo frequencies and EVs, and range summaries. A solved spot can be played as a drill, saved to your browser's bank, or downloaded as JSON.
@@ -99,12 +101,18 @@ The river agrees exactly. On turns the values agree to 0.04% of the pot but Texa
 ## Building the scenario bank
 
 ```sh
-npm run bank -- --parallel 2          # the curated 26-spot plan, skips spots already solved
+npm run coverage                      # rewrite docs/coverage.md (the gap map) and data/bank/index.json
+npm run coverage -- --suggest 20 --out plans/gaps.json   # a plan that fills the biggest gaps
+npm run bank -- --plan plans/gaps.json --dry-run         # generate only: ids, range sizes, facets
+npm run bank -- --plan plans/gaps.json --parallel 2      # solve; resumable
 npm run bank -- --pot 3BP --oop --stack 200 --texture monotone --count 3
-npm run bank -- --index               # just rewrite data/bank/index.json
+npm run bank -- --rebuild             # re-solve every bank file from its stored scenario
+npm run check                         # validate bank files, generated files and the agent context
 ```
 
-The curated plan covers SRP, 3-bet and 4-bet pots, IP and OOP, 100bb and 200bb, two textures each, plus limped pots. Each child process gets 4 GB of heap; use `--parallel 1` for the widest spots on a 16 GB machine.
+Every scenario is described by 14 facets ([`js/taxonomy.js`](js/taxonomy.js)): pot type, position, preflop role, seat matchup, stack depth, SPR, villain profile, flop suits/pairing/high card/connectivity, the hero's made hand and draw, and the turn card's kind. Plans ([`plans/`](plans/)) are reproducible lists of specs; a spec can `require` any facet values. [`docs/coverage.md`](docs/coverage.md) lists what the bank covers and what it is missing. Each child process gets 4 GB of heap; use `--parallel 1` for the widest spots on a 16 GB machine.
+
+Working on this repo with Claude Code: [`CLAUDE.md`](CLAUDE.md) and [`.claude/`](.claude/) hold the agent context (skills for generating scenarios and solver accuracy, a poker-instructor audit subagent, and hooks that keep the coverage map and docs current).
 
 ## Approximations
 

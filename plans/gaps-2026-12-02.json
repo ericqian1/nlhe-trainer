@@ -1,0 +1,716 @@
+{
+  "name": "gaps-2026-12-02",
+  "description": "Coverage gaps from npm run coverage -- --suggest 120 on 2026-12-02, keeping specs whose ranges are small enough to solve in a cloud session (range product <= 45k combos). Wide SRP and limped spots are left for a local build.",
+  "solve": {
+    "target": 0.005,
+    "maxIterations": 400
+  },
+  "specs": [
+    {
+      "pot": "3BP",
+      "heroIP": true,
+      "stackBB": 100,
+      "profile": "casual",
+      "seed": 395205323,
+      "note": "fills core:3BP:aggressor:IP:100bb",
+      "require": {
+        "role": "aggressor"
+      }
+    },
+    {
+      "pot": "3BP",
+      "heroIP": true,
+      "stackBB": 100,
+      "profile": "pro",
+      "seed": 378427704,
+      "note": "fills core:3BP:aggressor:IP:100bb",
+      "require": {
+        "role": "aggressor"
+      }
+    },
+    {
+      "pot": "3BP",
+      "heroIP": true,
+      "stackBB": 200,
+      "profile": "tilted",
+      "seed": 194880726,
+      "note": "fills core:3BP:aggressor:IP:200bb",
+      "require": {
+        "role": "aggressor"
+      }
+    },
+    {
+      "pot": "3BP",
+      "heroIP": true,
+      "stackBB": 200,
+      "profile": "pro",
+      "seed": 211658345,
+      "note": "fills core:3BP:aggressor:IP:200bb",
+      "require": {
+        "role": "aggressor"
+      }
+    },
+    {
+      "pot": "3BP",
+      "heroIP": false,
+      "stackBB": 100,
+      "profile": "tilted",
+      "seed": 421595230,
+      "note": "fills core:3BP:caller:OOP:100bb",
+      "require": {
+        "role": "caller"
+      }
+    },
+    {
+      "pot": "3BP",
+      "heroIP": false,
+      "stackBB": 100,
+      "profile": "pro",
+      "seed": 438372849,
+      "note": "fills core:3BP:caller:OOP:100bb",
+      "require": {
+        "role": "caller"
+      }
+    },
+    {
+      "pot": "4BP",
+      "heroIP": true,
+      "stackBB": 200,
+      "profile": "omc",
+      "seed": 85618741,
+      "note": "fills core:4BP:caller:IP:200bb",
+      "require": {
+        "role": "caller"
+      }
+    },
+    {
+      "pot": "4BP",
+      "heroIP": true,
+      "stackBB": 200,
+      "profile": "casual",
+      "seed": 68841122,
+      "note": "fills core:4BP:caller:IP:200bb",
+      "require": {
+        "role": "caller"
+      }
+    },
+    {
+      "pot": "4BP",
+      "heroIP": false,
+      "stackBB": 100,
+      "profile": "omc",
+      "seed": 645913493,
+      "note": "fills core:4BP:caller:OOP:100bb",
+      "require": {
+        "role": "caller"
+      }
+    },
+    {
+      "pot": "4BP",
+      "heroIP": false,
+      "stackBB": 100,
+      "profile": "casual",
+      "seed": 629135874,
+      "note": "fills core:4BP:caller:OOP:100bb",
+      "require": {
+        "role": "caller"
+      }
+    },
+    {
+      "pot": "4BP",
+      "heroIP": false,
+      "stackBB": 200,
+      "profile": "omc",
+      "seed": 847961852,
+      "note": "fills core:4BP:caller:OOP:200bb",
+      "require": {
+        "role": "caller"
+      }
+    },
+    {
+      "pot": "4BP",
+      "heroIP": false,
+      "stackBB": 200,
+      "profile": "tilted",
+      "seed": 864739471,
+      "note": "fills core:4BP:caller:OOP:200bb",
+      "require": {
+        "role": "caller"
+      }
+    },
+    {
+      "pot": "SRP",
+      "heroIP": true,
+      "stackBB": 100,
+      "profile": "pro",
+      "seed": 101444729,
+      "note": "fills core:SRP:caller:IP:100bb",
+      "require": {
+        "role": "caller"
+      }
+    },
+    {
+      "pot": "SRP",
+      "heroIP": false,
+      "stackBB": 200,
+      "profile": "casual",
+      "seed": 986013315,
+      "note": "fills core:SRP:caller:OOP:200bb",
+      "require": {
+        "role": "caller"
+      }
+    },
+    {
+      "pot": "SRP",
+      "heroIP": false,
+      "stackBB": 200,
+      "profile": "pro",
+      "seed": 969235696,
+      "note": "fills core:SRP:caller:OOP:200bb",
+      "require": {
+        "role": "caller"
+      }
+    },
+    {
+      "pot": "3BP",
+      "heroIP": false,
+      "stackBB": 200,
+      "profile": "casual",
+      "seed": 760801138,
+      "note": "fills core:3BP:aggressor:OOP:200bb",
+      "require": {
+        "role": "aggressor"
+      }
+    },
+    {
+      "pot": "3BP",
+      "heroIP": false,
+      "stackBB": 200,
+      "profile": "pro",
+      "seed": 639245344,
+      "note": "fills core:3BP:caller:OOP:200bb",
+      "require": {
+        "role": "caller"
+      }
+    },
+    {
+      "pot": "4BP",
+      "heroIP": true,
+      "stackBB": 100,
+      "profile": "tilted",
+      "seed": 447657223,
+      "note": "fills core:4BP:aggressor:IP:100bb",
+      "require": {
+        "role": "aggressor"
+      }
+    },
+    {
+      "pot": "4BP",
+      "heroIP": true,
+      "stackBB": 100,
+      "profile": "tilted",
+      "seed": 304247727,
+      "note": "fills core:4BP:caller:IP:100bb",
+      "require": {
+        "role": "caller"
+      }
+    },
+    {
+      "pot": "SRP",
+      "heroIP": true,
+      "stackBB": 200,
+      "profile": "casual",
+      "seed": 510572659,
+      "note": "fills core:SRP:caller:IP:200bb",
+      "require": {
+        "role": "caller"
+      }
+    },
+    {
+      "pot": "SRP",
+      "heroIP": null,
+      "stackBB": 100,
+      "profile": "omc",
+      "seed": 64374804,
+      "note": "fills turn:flush-completes",
+      "require": {
+        "turn": "flush-completes"
+      }
+    },
+    {
+      "pot": "3BP",
+      "heroIP": null,
+      "stackBB": 200,
+      "profile": "tilted",
+      "seed": 71160719,
+      "note": "fills flop:3BP:highCard:K",
+      "require": {
+        "highCard": "K"
+      }
+    },
+    {
+      "pot": "3BP",
+      "heroIP": null,
+      "stackBB": 100,
+      "profile": "omc",
+      "seed": 54383100,
+      "note": "fills flop:3BP:highCard:K",
+      "require": {
+        "highCard": "K"
+      }
+    },
+    {
+      "pot": "4BP",
+      "heroIP": null,
+      "stackBB": 200,
+      "profile": "omc",
+      "seed": 332997029,
+      "note": "fills flop:4BP:connectivity:disconnected",
+      "require": {
+        "connectivity": "disconnected"
+      }
+    },
+    {
+      "pot": "4BP",
+      "heroIP": null,
+      "stackBB": 100,
+      "profile": "casual",
+      "seed": 316219410,
+      "note": "fills flop:4BP:connectivity:disconnected",
+      "require": {
+        "connectivity": "disconnected"
+      }
+    },
+    {
+      "pot": "4BP",
+      "heroIP": null,
+      "stackBB": 100,
+      "profile": "tilted",
+      "seed": 701857886,
+      "note": "fills flop:4BP:highCard:Q",
+      "require": {
+        "highCard": "Q"
+      }
+    },
+    {
+      "pot": "4BP",
+      "heroIP": null,
+      "stackBB": 200,
+      "profile": "pro",
+      "seed": 718635505,
+      "note": "fills flop:4BP:highCard:Q",
+      "require": {
+        "highCard": "Q"
+      }
+    },
+    {
+      "pot": "SRP",
+      "heroIP": null,
+      "stackBB": 200,
+      "profile": "pro",
+      "seed": 817468793,
+      "note": "fills flop:SRP:highCard:A",
+      "require": {
+        "highCard": "A"
+      }
+    },
+    {
+      "pot": "3BP",
+      "heroIP": null,
+      "stackBB": 100,
+      "profile": "pro",
+      "seed": 80214560,
+      "note": "fills hand:3BP:draw",
+      "require": {
+        "heroHand": [
+          "combo-draw",
+          "flush-draw",
+          "oesd",
+          "gutshot"
+        ]
+      }
+    },
+    {
+      "pot": "3BP",
+      "heroIP": null,
+      "stackBB": 200,
+      "profile": "casual",
+      "seed": 96992179,
+      "note": "fills hand:3BP:draw",
+      "require": {
+        "heroHand": [
+          "combo-draw",
+          "flush-draw",
+          "oesd",
+          "gutshot"
+        ]
+      }
+    },
+    {
+      "pot": "3BP",
+      "heroIP": null,
+      "stackBB": 100,
+      "profile": "omc",
+      "seed": 733910444,
+      "note": "fills hand:3BP:overcards / air",
+      "require": {
+        "heroHand": [
+          "overcards",
+          "air"
+        ]
+      }
+    },
+    {
+      "pot": "3BP",
+      "heroIP": null,
+      "stackBB": 200,
+      "profile": "tilted",
+      "seed": 750688063,
+      "note": "fills hand:3BP:overcards / air",
+      "require": {
+        "heroHand": [
+          "overcards",
+          "air"
+        ]
+      }
+    },
+    {
+      "pot": "3BP",
+      "heroIP": null,
+      "stackBB": 200,
+      "profile": "tilted",
+      "seed": 928738071,
+      "note": "fills hand:3BP:strong (two pair+)",
+      "require": {
+        "heroHand": [
+          "straight+",
+          "set",
+          "trips",
+          "two-pair"
+        ]
+      }
+    },
+    {
+      "pot": "3BP",
+      "heroIP": null,
+      "stackBB": 100,
+      "profile": "omc",
+      "seed": 911960452,
+      "note": "fills hand:3BP:strong (two pair+)",
+      "require": {
+        "heroHand": [
+          "straight+",
+          "set",
+          "trips",
+          "two-pair"
+        ]
+      }
+    },
+    {
+      "pot": "4BP",
+      "heroIP": null,
+      "stackBB": 200,
+      "profile": "tilted",
+      "seed": 804953575,
+      "note": "fills hand:4BP:draw",
+      "require": {
+        "heroHand": [
+          "combo-draw",
+          "flush-draw",
+          "oesd",
+          "gutshot"
+        ]
+      }
+    },
+    {
+      "pot": "4BP",
+      "heroIP": null,
+      "stackBB": 100,
+      "profile": "omc",
+      "seed": 788175956,
+      "note": "fills hand:4BP:draw",
+      "require": {
+        "heroHand": [
+          "combo-draw",
+          "flush-draw",
+          "oesd",
+          "gutshot"
+        ]
+      }
+    },
+    {
+      "pot": "4BP",
+      "heroIP": null,
+      "stackBB": 100,
+      "profile": "pro",
+      "seed": 536936088,
+      "note": "fills hand:4BP:strong (two pair+)",
+      "require": {
+        "heroHand": [
+          "straight+",
+          "set",
+          "trips",
+          "two-pair"
+        ]
+      }
+    },
+    {
+      "pot": "4BP",
+      "heroIP": null,
+      "stackBB": 200,
+      "profile": "casual",
+      "seed": 553713707,
+      "note": "fills hand:4BP:strong (two pair+)",
+      "require": {
+        "heroHand": [
+          "straight+",
+          "set",
+          "trips",
+          "two-pair"
+        ]
+      }
+    },
+    {
+      "pot": "3BP",
+      "heroIP": null,
+      "stackBB": 200,
+      "profile": "casual",
+      "seed": 710768739,
+      "note": "fills flop:3BP:connectivity:disconnected",
+      "require": {
+        "connectivity": "disconnected"
+      }
+    },
+    {
+      "pot": "3BP",
+      "heroIP": null,
+      "stackBB": 100,
+      "profile": "tilted",
+      "seed": 224811238,
+      "note": "fills flop:3BP:highCard:Q",
+      "require": {
+        "highCard": "Q"
+      }
+    },
+    {
+      "pot": "3BP",
+      "heroIP": null,
+      "stackBB": 100,
+      "profile": "casual",
+      "seed": 490896778,
+      "note": "fills flop:3BP:pairing:trips",
+      "require": {
+        "pairing": "trips"
+      }
+    },
+    {
+      "pot": "3BP",
+      "heroIP": null,
+      "stackBB": 100,
+      "profile": "casual",
+      "seed": 310086650,
+      "note": "fills flop:3BP:suits:monotone",
+      "require": {
+        "suits": "monotone"
+      }
+    },
+    {
+      "pot": "4BP",
+      "heroIP": null,
+      "stackBB": 200,
+      "profile": "tilted",
+      "seed": 741604975,
+      "note": "fills flop:4BP:highCard:K",
+      "require": {
+        "highCard": "K"
+      }
+    },
+    {
+      "pot": "4BP",
+      "heroIP": null,
+      "stackBB": 200,
+      "profile": "omc",
+      "seed": 322573797,
+      "note": "fills flop:4BP:pairing:paired",
+      "require": {
+        "pairing": "paired"
+      }
+    },
+    {
+      "pot": "4BP",
+      "heroIP": null,
+      "stackBB": 200,
+      "profile": "tilted",
+      "seed": 996690639,
+      "note": "fills flop:4BP:pairing:trips",
+      "require": {
+        "pairing": "trips"
+      }
+    },
+    {
+      "pot": "4BP",
+      "heroIP": null,
+      "stackBB": 200,
+      "profile": "omc",
+      "seed": 980793389,
+      "note": "fills flop:4BP:suits:monotone",
+      "require": {
+        "suits": "monotone"
+      }
+    },
+    {
+      "pot": "SRP",
+      "heroIP": null,
+      "stackBB": 200,
+      "profile": "pro",
+      "seed": 71833945,
+      "note": "fills flop:SRP:connectivity:gapped",
+      "require": {
+        "connectivity": "gapped"
+      }
+    },
+    {
+      "pot": "SRP",
+      "heroIP": null,
+      "stackBB": 100,
+      "profile": "omc",
+      "seed": 230471948,
+      "note": "fills flop:SRP:highCard:K",
+      "require": {
+        "highCard": "K"
+      }
+    },
+    {
+      "pot": "SRP",
+      "heroIP": null,
+      "stackBB": 200,
+      "profile": "pro",
+      "seed": 479034577,
+      "note": "fills flop:SRP:suits:rainbow",
+      "require": {
+        "suits": "rainbow"
+      }
+    },
+    {
+      "pot": "3BP",
+      "heroIP": null,
+      "stackBB": 100,
+      "profile": "pro",
+      "seed": 707214888,
+      "note": "fills matchup:3BP:BBvEP",
+      "require": {
+        "matchup": "BBvEP"
+      }
+    },
+    {
+      "pot": "3BP",
+      "heroIP": null,
+      "stackBB": 100,
+      "profile": "omc",
+      "seed": 535324148,
+      "note": "fills matchup:3BP:BBvSB",
+      "require": {
+        "matchup": "BBvSB"
+      }
+    },
+    {
+      "pot": "3BP",
+      "heroIP": null,
+      "stackBB": 100,
+      "profile": "pro",
+      "seed": 594772136,
+      "note": "fills matchup:3BP:LPvEP",
+      "require": {
+        "matchup": "LPvEP"
+      }
+    },
+    {
+      "pot": "3BP",
+      "heroIP": null,
+      "stackBB": 100,
+      "profile": "pro",
+      "seed": 914308912,
+      "note": "fills matchup:3BP:LPvMP",
+      "require": {
+        "matchup": "LPvMP"
+      }
+    },
+    {
+      "pot": "3BP",
+      "heroIP": null,
+      "stackBB": 100,
+      "profile": "casual",
+      "seed": 281651482,
+      "note": "fills matchup:3BP:SBvLP",
+      "require": {
+        "matchup": "SBvLP"
+      }
+    },
+    {
+      "pot": "4BP",
+      "heroIP": null,
+      "stackBB": 100,
+      "profile": "omc",
+      "seed": 72158812,
+      "note": "fills matchup:4BP:BBvLP",
+      "require": {
+        "matchup": "BBvLP"
+      }
+    },
+    {
+      "pot": "4BP",
+      "heroIP": null,
+      "stackBB": 100,
+      "profile": "omc",
+      "seed": 944996772,
+      "note": "fills matchup:4BP:LPvBB",
+      "require": {
+        "matchup": "LPvBB"
+      }
+    },
+    {
+      "pot": "4BP",
+      "heroIP": null,
+      "stackBB": 200,
+      "profile": "casual",
+      "seed": 182920827,
+      "note": "fills matchup:4BP:MPvLP",
+      "require": {
+        "matchup": "MPvLP"
+      }
+    },
+    {
+      "pot": "4BP",
+      "heroIP": null,
+      "stackBB": 200,
+      "profile": "casual",
+      "seed": 423313371,
+      "note": "fills matchup:4BP:SBvLP",
+      "require": {
+        "matchup": "SBvLP"
+      }
+    },
+    {
+      "pot": "SRP",
+      "heroIP": null,
+      "stackBB": 100,
+      "profile": "omc",
+      "seed": 669176004,
+      "note": "fills matchup:SRP:LPvSB",
+      "require": {
+        "matchup": "LPvSB"
+      }
+    },
+    {
+      "pot": "SRP",
+      "heroIP": null,
+      "stackBB": 100,
+      "profile": "casual",
+      "seed": 538868562,
+      "note": "fills matchup:SRP:MPvBB",
+      "require": {
+        "matchup": "MPvBB"
+      }
+    }
+  ]
+}

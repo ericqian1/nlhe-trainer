@@ -5,7 +5,10 @@
   "description": "Preflop trainer, heads-up postflop drills and a range-vs-range solver for 9-handed $1/$2 NLHE",
   "scripts": {
     "start": "node scripts/serve.js",
-    "test": "node tests/engine.test.js && node tests/equity.test.js && node tests/granular-ranges.test.js && node tests/solver.test.js && node tests/drill.test.js",
-    "bank": "node scripts/build-bank.mjs"
+    "test": "node tests/engine.test.js && node tests/equity.test.js && node tests/granular-ranges.test.js && node tests/solver.test.js && node tests/drill.test.js && node tests/taxonomy.test.js && node tests/reps.test.js && node scripts/check-context.mjs --quiet",
+    "test:fast": "node tests/taxonomy.test.js && node tests/reps.test.js && node scripts/check-context.mjs",
+    "bank": "node scripts/build-bank.mjs",
+    "coverage": "node scripts/coverage.mjs",
+    "check": "node scripts/check-context.mjs"
   }
 }
