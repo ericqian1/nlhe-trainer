@@ -84,3 +84,12 @@ test('grading accepts any action the mix takes at least MIX_MIN', () => {
 });
 
 console.log(`${n} mixed-range tests passed`);
+
+// Mixing never adds or drops a hand: every chart plays the same hands as written.
+for (const [p, charts] of Object.entries(allCharts())) {
+  for (const [id, c] of Object.entries(charts)) {
+    const v1 = allCharts(1)[p][id];
+    assert.deepEqual([...c.freq.keys()].sort(), [...v1.freq.keys()].sort(), `${p} ${id}`);
+    for (const [k, f] of c.freq) assert.ok(f.raise + f.call > 0, `${p} ${id} ${k} still played`);
+  }
+}
