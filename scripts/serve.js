@@ -49,6 +49,10 @@ http.createServer((req, res) => {
     return;
   }
   fs.readFile(file, (err, data) => {
+    if (err && p === '/.trainer/history.jsonl') {
+      res.writeHead(200, { 'Content-Type': 'text/plain', 'Cache-Control': 'no-store' }).end(''); // no history yet
+      return;
+    }
     if (err) {
       res.writeHead(404).end('Not found');
       return;

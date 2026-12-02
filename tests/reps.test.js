@@ -4,7 +4,7 @@ import fs from 'fs';
 import { loadRanges } from '../js/profiles.js';
 import { generateScenario, playPreflop, headsUpVillain, flopRanges, flopSizesFor, mulberry32 } from '../js/scenario.js';
 import { solveSpot, loadSolution, comboEVs, handCombo } from '../js/bank.js';
-import { repNodes, dealHand, gradeRep, RepScheduler, BOX_GAPS } from '../js/reps.js';
+import { repNodes, dealHand, gradeRep, RepScheduler, BOX_GAPS, pickRepEntry, DealCycle, AGAIN_AFTER } from '../js/reps.js';
 
 loadRanges(fs.readFileSync(new URL('../data/ranges.csv', import.meta.url), 'utf8'));
 
@@ -91,6 +91,74 @@ test('spaced repetition', () => {
   assert.ok(!S.state.retry.some((r) => r.key === 'd#0'), 'a missed retry is not queued again');
   const T = new RepScheduler({ get: () => saved, set: () => {} });
   assert.strictEqual(T.state.n, S.state.n, 'persists');
+});
+
+test('stale spots are pruned after a re-solve', () => {
+  const S = new RepScheduler(null);
+  S.record('x#3', 1, 'Mistake', 2);
+  S.record('x#9', 1, 'Good', 0);
+  S.record('y#3', 1, 'Mistake', 2);
+  S.prune('x', [9, 12]);
+  assert.deepStrictEqual(Object.keys(S.state.spots).sort(), ['x#9', 'y#3']);
+  assert.ok(!S.state.retry.some((r) => r.key === 'x#3'));
+  assert.ok(S.state.retry.some((r) => r.key === 'y#3'), 'other scenarios untouched');
+});
+
+test('rep scenario choice: fresh and reviews alternate, no immediate repeat', () => {
+  const S = new RepScheduler(null);
+  const list = ['a', 'b', 'c', 'd'].map((id) => ({ id }));
+  const rng = mulberry32(4);
+  // Nothing seen: always a fresh scenario.
+  assert.strictEqual(pickRepEntry(list, S, { rng }).review, false);
+  S.record('a#0', 1, 'Mistake', 1);
+  S.record('b#0', 1, 'Best', 0);
+  S.record('x#0', 1, 'Best', 0); // a#0 due again (box 0, gap 2)
+  assert.ok(S.isDue('a#0'));
+  let p = pickRepEntry(list, S, { lastWasReview: false, rng });
+  assert.deepStrictEqual([p.entry.id, p.review], ['a', true], 'a due review comes first');
+  p = pickRepEntry(list, S, { lastWasReview: true, rng });
+  assert.ok(['c', 'd'].includes(p.entry.id), 'after a review, a fresh scenario');
+  p = pickRepEntry(list, S, { lastWasReview: false, lastId: 'a', rng });
+  assert.notStrictEqual(p.entry.id, 'a', 'never the same scenario twice in a row when there is another');
+  // Everything seen, nothing due: the scenario due soonest.
+  const T = new RepScheduler(null);
+  for (const id of ['a', 'b', 'c', 'd']) T.record(`${id}#0`, 1, 'Best', 0);
+  T.state.spots['c#0'].due = T.state.n + 1;
+  assert.strictEqual(pickRepEntry(list, T, { rng }).entry.id, 'c');
+  assert.strictEqual(pickRepEntry([], T, { rng }), null);
+  // Focus weight picks inside the pool.
+  const U = new RepScheduler(null);
+  const counts = { a: 0, b: 0, c: 0, d: 0 };
+  for (let k = 0; k < 400; k++) counts[pickRepEntry(list, U, { rng, weight: (e) => (e.id === 'd' ? 10 : 1) }).entry.id]++;
+  assert.ok(counts.d > 250, `focus weight respected ${JSON.stringify(counts)}`);
+});
+
+test('full-hand deal cycle: each scenario once per cycle, misses come back', () => {
+  const ids = ['a', 'b', 'c', 'd', 'e', 'f'];
+  const C = new DealCycle(mulberry32(7));
+  const first = ids.map(() => C.next(ids));
+  assert.deepStrictEqual(first.slice().sort(), ids, 'every scenario once before any repeats');
+  let prev = first[first.length - 1];
+  for (let k = 0; k < 60; k++) {
+    const id = C.next(ids);
+    assert.notStrictEqual(id, prev, 'no back-to-back repeat');
+    prev = id;
+  }
+  const D = new DealCycle(mulberry32(8));
+  const x = D.next(ids);
+  D.again(x);
+  const nextFew = [D.next(ids), D.next(ids), D.next(ids), D.next(ids)];
+  assert.strictEqual(nextFew[AGAIN_AFTER], x, `missed scenario dealt again after ${AGAIN_AFTER} others`);
+  // Narrowing the filters keeps to the new set.
+  const sub = ['b', 'c'];
+  for (let k = 0; k < 6; k++) assert.ok(sub.includes(D.next(sub)));
+  assert.strictEqual(new DealCycle().next([]), null);
+  assert.strictEqual(new DealCycle().next(['solo']), 'solo');
+  // Focus mode avoids the last few scenarios.
+  const F = new DealCycle(mulberry32(9));
+  const seq = Array.from({ length: 30 }, () => F.next(ids, (id) => (id === 'a' ? 20 : 1)));
+  for (let i = 1; i < seq.length; i++) assert.notStrictEqual(seq[i], seq[i - 1]);
+  assert.ok(seq.filter((id) => id === 'a').length >= 8, 'focus still oversamples the leak');
 });
 
 console.log(`${passed} reps tests passed`);

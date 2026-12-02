@@ -453,6 +453,7 @@ details summary { cursor: pointer; color: var(--muted); font-size: .88rem; margi
 .chips { display: flex; flex-wrap: wrap; gap: 4px; }
 .chip { border: 1px solid var(--border); background: var(--panel); color: var(--text); border-radius: 999px; padding: 2px 10px; font-size: 13px; cursor: pointer; }
 .chip.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+.chip:disabled { opacity: .45; cursor: default; }
 .check { display: flex; gap: 6px; align-items: center; margin: 8px 0; font-size: 14px; }
 .drill-head { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; margin-bottom: 8px; }
 .drill-felt { background: var(--felt); border-radius: 14px; padding: 14px; color: #fff; display: grid; gap: 10px; justify-items: center; }
