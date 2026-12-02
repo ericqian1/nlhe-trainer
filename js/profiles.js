@@ -151,55 +151,80 @@ let SETS = null;
 // ---- raise mix-ins ----------------------------------------------------------------
 // The source charts are pure: a hand raises or it doesn't. Solvers mix the
 // raises that sit below hands that only call or fold ("mix-ins", typically the
-// suited-ace and offsuit-broadway 3-bet and 4-bet bluffs, or A5s opened from
-// UTG while A8s-A6s fold). Rule (not solved), Pro charts only, hands without
-// explicit CSV weights only:
-//   A hand the chart purely raises, when a stronger hand in one of its ladders
-//   (same high card and suitedness by kicker, suited hands of the same gap by
-//   rank) does not purely raise, raises MIX_IN_RAISE of the time. Pairs and the
-//   SB-vs-BB limp/trap charts (MIX_EXEMPT) are left as written.
-//   The rest takes the action of the nearest such stronger hand (call or fold),
-//   except facing a 3-bet or 4-bet, where a bluff that doesn't re-raise folds.
+// suited-ace and offsuit 3-bet and 4-bet bluffs, or A5s opened from UTG while
+// A8s-A6s fold). Approximate rules (not solved), Pro charts only, hands
+// without explicit CSV weights only. No hand enters or leaves a range.
+//   1. A non-pair the chart purely raises, when a stronger hand in one of its
+//      ladders (same high card by kicker; same gap by rank, suited or offsuit)
+//      doesn't purely raise, raises MIX_IN_RAISE of the time. The rest flats
+//      if the chart flats a weaker hand of the same kind, else folds. Facing
+//      a 3-bet or 4-bet the rest always folds. In the SB-vs-BB limp/trap
+//      charts broadway hands are value and stay as written.
+//   2. In position facing a 3-bet, JJ-99 4-bet or flat 50/50.
 export const MIX_IN_RAISE = 0.5;
+const MIX_PAIRS_IP_VS_3BET = ['JJ', 'TT', '99'];
 export const MIX_RULES = [
-  'Raise mix-ins: a hand the chart raises while a stronger hand of its kind only calls or folds (A5s 3-bets while A9s flats) raises 50%. The rest does what that stronger hand does; facing a 3-bet or 4-bet it folds.',
+  'Approximate mixes, by rule: a hand the chart raises while a stronger hand of its kind only calls or folds (A5s 3-bets while A9s flats) raises 50%. The rest flats if a weaker hand of its kind flats, else folds; facing a 3-bet or 4-bet it folds.',
+  'In position facing a 3-bet, JJ-99 4-bet or flat 50/50.',
 ];
 
-// Stronger hands of the same kind, nearest first, one list per ladder.
+// Ladders of the same kind of hand: stronger (up, nearest first) and weaker
+// (down): same high card by kicker, and same gap by rank.
 function ladders(key) {
   const hi = rankIndex(key[0]);
   const lo = rankIndex(key[1]);
   const sfx = key[2];
   const row = [];
+  const weakRow = [];
   for (let k = lo - 1; k > hi; k--) row.push(RANKS[hi] + RANKS[k] + sfx);
-  if (sfx !== 's') return [row];
+  for (let k = lo + 1; k < 13; k++) weakRow.push(RANKS[hi] + RANKS[k] + sfx);
+  // Same gap, both ranks shifted: 65 -> 76, 87 ... (suited and offsuit).
   const diag = [];
-  for (let d = 1; hi - d >= 0; d++) diag.push(RANKS[hi - d] + RANKS[lo - d] + 's');
-  return [row, diag];
+  const weakDiag = [];
+  for (let d = 1; hi - d >= 0; d++) diag.push(RANKS[hi - d] + RANKS[lo - d] + sfx);
+  for (let d = 1; lo + d < 13; d++) weakDiag.push(RANKS[hi + d] + RANKS[lo + d] + sfx);
+  return [{ up: row, down: weakRow }, { up: diag, down: weakDiag }];
 }
 
-// The SB-vs-BB charts limp and trap (AA/KK limp or flat), so a raise below a
-// trap is value, not a bluff: leave them as written.
-const MIX_EXEMPT = new Set(['rfi.SB', 'vs3bet.SB.BB']);
+// Charts that limp and trap (SB vs BB: AA/KK limp or flat). A raise below a
+// trap is value there, so pairs and broadway hands are left as written.
+const TRAP_CHARTS = new Set(['rfi.SB', 'vs3bet.SB.BB']);
+const BROADWAY = 'AKQJT';
+const isBroadway = (key) => BROADWAY.includes(key[0]) && BROADWAY.includes(key[1]);
 
 function mixIn(chart) {
-  if (MIX_EXEMPT.has(chart.spot)) return { ...chart, mixIns: 0 };
   const base = chart.freq;
-  const reRaise = /^vs[34]bet|^vsAllin/.test(chart.spot); // 4-bet / 5-bet bluffs
+  const [kind, pos, vs] = chart.spot.split('.');
+  const reRaise = kind === 'vs3bet' || kind === 'vs4bet' || kind === 'vsAllin'; // 4-bet / 5-bet bluffs
+  const trap = TRAP_CHARTS.has(chart.spot);
+  // In position against the 3-bettor, medium pairs 4-bet or flat.
+  const ipVs3bet = kind === 'vs3bet' && vs && POSTFLOP.indexOf(pos) > POSTFLOP.indexOf(vs);
   const pureRaise = (k) => (base.get(k)?.raise ?? 0) > 1 - EPS;
+  const calls = (k) => {
+    const f = base.get(k);
+    return !!f && f.call > EPS && f.call >= f.fold;
+  };
   const freq = new Map();
   let mixedHands = 0;
+  const mix = (rest) => {
+    mixedHands++;
+    const next = { raise: MIX_IN_RAISE, call: 0, fold: 0 };
+    next[rest] = 1 - MIX_IN_RAISE;
+    return next;
+  };
   for (const [key, f] of base) {
     let next = f;
-    if (key.length === 3 && pureRaise(key) && !chart.weighted.has(key)) {
-      const stronger = ladders(key).map((l) => l.find((k) => !pureRaise(k))).filter(Boolean);
-      if (stronger.length) {
-        // Nearest stronger non-raise across ladders: prefer one that calls.
-        const nf = stronger.map((k) => base.get(k) || { raise: 0, call: 0, fold: 1 });
-        const rest = !reRaise && nf.some((x) => x.call >= x.fold && x.call > EPS) ? 'call' : 'fold';
-        next = { raise: MIX_IN_RAISE, call: 0, fold: 0 };
-        next[rest] = 1 - MIX_IN_RAISE;
-        mixedHands++;
+    if (!pureRaise(key) || chart.weighted.has(key)) {
+      // as written
+    } else if (key.length === 2) {
+      if (ipVs3bet && MIX_PAIRS_IP_VS_3BET.includes(key)) next = mix('call');
+    } else if (!(trap && isBroadway(key))) {
+      const lads = ladders(key);
+      if (lads.some((l) => l.up.some((k) => !pureRaise(k)))) {
+        // Flat the rest only where the chart flats this kind of hand at or below
+        // this one; a hand below every flat of its kind folds the rest.
+        const rest = !reRaise && lads.some((l) => l.down.some(calls)) ? 'call' : 'fold';
+        next = mix(rest);
       }
     }
     freq.set(key, next);

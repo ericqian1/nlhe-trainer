@@ -252,7 +252,7 @@ function renderSpot() {
       h('span', null, 'Pot ', h('strong', null, money(ctx.pot))),
       h('span', null, 'To call ', h('strong', null, money(ctx.toCall))),
       h('span', null, 'Your stack ', h('strong', null, money(ctx.stack))),
-      h('span', { title: 'For mixed hands: take the first action in the mix (raise, call, fold) whose cumulative % exceeds this number.' },
+      h('span', { title: 'For mixed hands. Low numbers raise, then call, then fold.' },
         'RNG ', h('strong', null, app.roll))) : null,
   );
 }
@@ -316,7 +316,7 @@ function feedbackCard(f) {
       h('span', { class: 'verdict' }, verdict),
       h('span', { class: 'muted' }, `${ctx.pos} · ${f.key}`)),
     h('p', null, 'You: ', h('strong', null, you), ' · Pro: ', h('strong', null, pro)),
-    rolled ? h('p', { class: 'muted small' }, `RNG ${f.roll} → ${rolled}`) : null,
+    rolled ? h('p', { class: 'muted small' }, g.correct ? `Either is fine; RNG ${f.roll} said ${rolled}.` : `RNG ${f.roll} said ${rolled}.`) : null,
     sizing,
     h('details', { open: !g.correct },
       h('summary', null, `Pro chart: ${g.chart.label}`),

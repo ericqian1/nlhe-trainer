@@ -53,10 +53,22 @@ test('3-bet bluffs mix with the stronger hand\'s action; 4-bet bluffs fold the r
   assert.equal(chartFreqs(sb, 'QQ').raise, 1, 'SB vs BB trap charts are left alone');
 });
 
-test('pairs and other profiles are never mixed by rule', () => {
+test('pairs mix only JJ-99 in position vs a 3-bet; other profiles never mix', () => {
+  const POST = ['SB', 'BB', 'UTG', 'UTG+1', 'UTG+2', 'LJ', 'HJ', 'CO', 'BTN'];
   for (const [id, c] of Object.entries(allCharts().pro)) {
-    for (const [k, f] of c.freq) if (k.length === 2) assert.deepEqual(f, chartFreqs(allCharts(1).pro[id], k), `${id} ${k}`);
+    const [kind, pos, vs] = id.split('.');
+    const ip = kind === 'vs3bet' && vs && POST.indexOf(pos) > POST.indexOf(vs);
+    for (const [k, f] of c.freq) {
+      if (k.length !== 2) continue;
+      const v1 = chartFreqs(allCharts(1).pro[id], k);
+      if (ip && ['JJ', 'TT', '99'].includes(k) && v1.raise === 1) assert.deepEqual(f, { raise: 0.5, call: 0.5, fold: 0 }, `${id} ${k}`);
+      else assert.deepEqual(f, v1, `${id} ${k}`);
+    }
   }
+  const bb = allCharts().pro['vsOpen.BB.BTN'];
+  assert.equal(chartFreqs(bb, 'K2o').fold, 0.5, 'junk 3-bet bluffs fold the rest, not flat');
+  const co = allCharts().pro['vsOpen.CO.HJ'];
+  assert.equal(chartFreqs(co, 'A2s').fold, 0.5, 'no cold-call with A2s because ATs flats');
   assert.equal(allCharts().tilted, allCharts(1).tilted);
 });
 
