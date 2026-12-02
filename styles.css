@@ -309,9 +309,8 @@ details summary { cursor: pointer; color: var(--muted); font-size: .88rem; margi
 .cell.a-fold { background: var(--fold); color: var(--muted); }
 .cell.a-raise { background: var(--raise); color: #fff; }
 .cell.a-call { background: var(--call); color: #fff; }
-.cell.a-raise-call { background: linear-gradient(135deg, var(--raise) 50%, var(--call) 50%); color: #fff; }
-.cell.a-raise-fold { background: linear-gradient(135deg, var(--raise) 50%, var(--fold) 50%); }
-.cell.a-call-fold { background: linear-gradient(135deg, var(--call) 50%, var(--fold) 50%); }
+.cell.mixed { color: #fff; text-shadow: 0 0 2px rgba(0,0,0,.6); }
+.cell.mixed.mostly-fold { color: var(--text, #1a1a1a); text-shadow: none; }
 .cell.me { outline: 3px solid var(--p-hero); outline-offset: -1px; position: relative; z-index: 1; }
 .legend { display: flex; flex-wrap: wrap; gap: .3rem .9rem; font-size: .78rem; color: var(--muted); margin-top: .4rem; }
 .legend span { display: inline-flex; align-items: center; gap: .3rem; }

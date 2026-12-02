@@ -172,8 +172,9 @@ function applyPreset() {
   if (!eq.preset) return;
   const [profile, spot] = eq.preset.split('|');
   const chart = allCharts()[profile][spot];
-  const want = (acts) => (eq.presetUse === 'raise' ? acts.includes('raise') : eq.presetUse === 'call' ? acts.includes('call') : true);
-  eq.range = new Set([...chart.map].filter(([, acts]) => want(acts)).map(([k]) => k));
+  // A mixed hand is in the preset when it takes the chosen action at least half the time.
+  const want = (f) => (eq.presetUse === 'raise' ? f.raise : eq.presetUse === 'call' ? f.call : f.raise + f.call) >= 0.5;
+  eq.range = new Set([...chart.freq].filter(([, f]) => want(f)).map(([k]) => k));
   changed();
 }
 

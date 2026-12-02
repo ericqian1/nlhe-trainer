@@ -4,7 +4,7 @@
 // can be replayed exactly from its seeds.
 
 import { createHand, advance, applyAction, POSITIONS } from './engine.js';
-import { lookup, normalize, PROFILE_ORDER } from './profiles.js';
+import { lookup, normalize, normalizeFreqs, chartFreqs, PROFILE_ORDER, CHART_VERSION } from './profiles.js';
 import { targetRaise, BB } from './sizing.js';
 import { handKey, newDeck, shuffle } from './cards.js';
 import { COMBOS, idToCard, comboOf } from './solver.js';
@@ -52,7 +52,7 @@ function heroChooser(rng, aggressive) {
 // { action, raiseTo }; by default the hero repeats the scenario's line.
 export function playPreflop(scn, choose) {
   const rng = mulberry32(scn.seed);
-  const s = createHand({ seatProfiles: scn.seatProfiles, button: scn.button, heroSeat: scn.heroSeat, rng, stack: scn.stackBB * BB });
+  const s = createHand({ seatProfiles: scn.seatProfiles, button: scn.button, heroSeat: scn.heroSeat, rng, stack: scn.stackBB * BB, chartVersion: scn.chartVersion || 1 });
   let k = 0;
   const line = [];
   const pick = choose || (() => scn.heroLine[k++] || { action: 'fold' });
@@ -133,7 +133,7 @@ export function generateScenario(opts = {}) {
   for (let tries = 0; tries < maxTries; tries++) {
     const seed = (base() * 2 ** 32) >>> 0;
     const r = mulberry32(seed ^ 0x9e3779b9);
-    const scn = { seed, button: Math.floor(r() * 9), heroSeat: Math.floor(r() * 9), seatProfiles, stackBB, heroLine: [] };
+    const scn = { seed, button: Math.floor(r() * 9), heroSeat: Math.floor(r() * 9), seatProfiles, stackBB, heroLine: [], chartVersion: CHART_VERSION };
     const aggressive = pot === '3BP' || pot === '4BP' ? r() < 0.8 : r() < 0.3;
     const { s, line } = playPreflop(scn, heroChooser(r, aggressive));
     const v = headsUpVillain(s);
@@ -192,6 +192,7 @@ export function describe(scn, s, v, board, boardSeed) {
     seatProfiles: scn.seatProfiles,
     stackBB: scn.stackBB,
     heroLine: scn.heroLine,
+    ...(scn.chartVersion > 1 ? { chartVersion: scn.chartVersion } : {}), // missing = 1
     profile: vil.profile,
     heroPos: hero.pos,
     villainPos: vil.pos,
@@ -212,9 +213,9 @@ export function describe(scn, s, v, board, boardSeed) {
 // ---- ranges entering the flop -----------------------------------------------------
 
 // Combo weights for one player's preflop line: the product, over their
-// decisions, of the probability their profile's chart takes that action with
-// the hand (mixed cells split evenly, as the simulator does). The hero is
-// read against the Pro chart; a decision no Pro hand would make is skipped.
+// decisions, of the frequency their profile's chart takes that action with
+// the hand (as the simulator samples it). The hero is read against the Pro
+// chart; a decision no Pro hand would make is skipped.
 export function lineRange(s, idx, profile) {
   const w = new Float64Array(1326).fill(1);
   const keyOf = COMBOS.map(([a, b]) => handKey(idToCard(a), idToCard(b)));
@@ -223,8 +224,7 @@ export function lineRange(s, idx, profile) {
     const prob = {};
     let mass = 0;
     for (const key of new Set(keyOf)) {
-      const acts = normalize(chart.map.get(key) || ['fold'], d.ctx);
-      prob[key] = acts.includes(d.action) ? 1 / acts.length : 0;
+      prob[key] = normalizeFreqs(chartFreqs(chart, key), d.ctx)[d.action];
       mass += prob[key];
     }
     if (mass === 0) continue; // off-chart line: this decision tells us nothing

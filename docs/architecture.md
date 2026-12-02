@@ -5,7 +5,7 @@ Reference for agents and contributors. Procedures are in `.claude/skills/`; rule
 ## Data flow
 
 ```
-data/ranges.csv ──> js/profiles.js (charts, 200bb DEEP_RULES)
+data/ranges.csv ──> js/profiles.js (per-hand frequencies, MIX_RULES, 200bb DEEP_RULES)
                          │
 spec (js/spec.js) ──> js/scenario.js generateScenario: seeded 9-handed preflop (js/engine.js)
                          │   keep hands that reach a heads-up flop with the hero,
@@ -29,10 +29,15 @@ spec (js/spec.js) ──> js/scenario.js generateScenario: seeded 9-handed prefl
 
 ## Scenario (`js/scenario.js#describe`)
 
-`{ version, id, seed, boardSeed, button, heroSeat, seatProfiles[9], stackBB, heroLine[], profile, heroPos, villainPos, heroIdx, villainIdx, heroIP, potType, hero[2], villain[2], board[5], pot, stacks: {hero, villain}, tags[], preflopLog[], heroInRange }`
+`{ version, id, seed, boardSeed, button, heroSeat, seatProfiles[9], stackBB, heroLine[], chartVersion?, profile, heroPos, villainPos, heroIdx, villainIdx, heroIP, potType, hero[2], villain[2], board[5], pot, stacks: {hero, villain}, tags[], preflopLog[], heroInRange }`
 
 - `id` = `<potType>-<heroPos>v<villainPos>-<stackBB>bb-<flop>-<seed base36>`.
 - Replay: `playPreflop(scn)` re-deals from `seed` and re-applies `heroLine`; `scripts/bank-io.mjs#verifyReplay` checks cards, pot and stacks match.
+- `chartVersion` (missing = 1): the preflop chart version villains sampled from and flop ranges were weighted by. 1 = `data/ranges.csv` as written; 2 = plus `js/profiles.js#MIX_RULES`. Replays use the stored version, so old files keep reproducing; new scenarios get `js/profiles.js#CHART_VERSION`. `--rebuild` keeps a file's version (new seeds are needed to move a spot to v2).
+
+## Preflop charts (`js/profiles.js`)
+
+Each chart holds `freq`: hand → `{ raise, call, fold }`. `raise`/`call` CSV cells take Pio-style weights (`A5s:0.4`), the remainder folds; the two-way columns are 50/50. The engine samples villains with `js/profiles.js#pickAction` (one uniform draw, identical to the old even split), `js/scenario.js#lineRange` weights combos by frequency, and `js/grade.js#gradeDecision` accepts any action the Pro mix takes at least `js/grade.js#MIX_MIN` of the time.
 - `tags` are the legacy flat filters; `facets` (computed, never stored in the bank file) are the taxonomy.
 
 ## Taxonomy (`js/taxonomy.js#DIMENSIONS`)

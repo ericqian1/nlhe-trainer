@@ -107,6 +107,24 @@ export function parseRange(str) {
   return set;
 }
 
+// Weighted range, Pio/GTO+ style: "AA AKs:0.5 A5s-A2s:0.25" -> Map(key -> weight).
+// A token with no weight is 1. Weights are the share of the hand class (0-1].
+export function parseWeightedRange(str) {
+  const out = new Map();
+  for (const raw of (str || '').split(/[\s,]+/)) {
+    const tok = raw.trim();
+    if (!tok) continue;
+    const [hand, wStr] = tok.split(':');
+    const w = wStr === undefined ? 1 : Number(wStr);
+    if (!(w > 0 && w <= 1)) throw new Error(`Bad weight in range token "${tok}"`);
+    for (const k of expandToken(hand)) {
+      if (out.has(k)) throw new Error(`${k} listed twice in "${str.slice(0, 40)}…"`);
+      out.set(k, w);
+    }
+  }
+  return out;
+}
+
 // All specific two-card combos for a hand class, e.g. 'AKs' -> [['As','Ks'], ...].
 export function combosOf(key) {
   const [r1, r2] = key;

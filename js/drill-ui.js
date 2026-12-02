@@ -275,7 +275,7 @@ function startScenario(entry, data) {
   st.drill = null;
   const scn = data.scenario;
   const rng = mulberry32(scn.seed);
-  const s = createHand({ seatProfiles: scn.seatProfiles, button: scn.button, heroSeat: scn.heroSeat, rng, stack: scn.stackBB * BB });
+  const s = createHand({ seatProfiles: scn.seatProfiles, button: scn.button, heroSeat: scn.heroSeat, rng, stack: scn.stackBB * BB, chartVersion: scn.chartVersion || 1 });
   st.pre = { s, rng, k: 0, ctx: advance(s, rng) };
   st.phase = 'preflop';
   if (st.skipPreflop) {
