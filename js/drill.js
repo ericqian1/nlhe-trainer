@@ -131,14 +131,18 @@ export class Drill {
     if (!this.heroToAct()) throw new Error('Not the hero\'s turn');
     let idx = opt.idx;
     if (idx < 0) {
+      // Amounts are relative to the solve's start, which moves when the
+      // re-solve starts on a later street: match on the amount this street.
+      const rel = opt.to - this.current.base;
       await this.resolveStreet('Solving your bet size…');
-      idx = this.options().find((o) => o.kind === opt.kind && o.to === opt.to)?.idx ?? -1;
+      const base = this.current.base;
+      idx = this.options().find((o) => o.kind === opt.kind && o.to - base === rel)?.idx ?? -1;
       if (idx < 0) throw new Error('Size not available after re-solve');
     }
     const n = this.current;
     const view = this.heroView();
     const pot = this.potNow;
-    const d = { street: STREETS[this.street], board: this.board.slice(), pot, label: opt.label, chosen: idx, types: n.t, tos: n.to, base: n.base, locked: n.locked, probs: view.probs };
+    const d = { view: { sol: this.sol, node: n, reach: this.reach[this.heroP].slice(), pot: this.sol.pot }, street: STREETS[this.street], board: this.board.slice(), pot, label: opt.label, chosen: idx, types: n.t, tos: n.to, base: n.base, locked: n.locked, probs: view.probs };
     if (view.ev) {
       const best = argmax(view.ev);
       d.ev = view.ev;

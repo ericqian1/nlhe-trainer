@@ -149,6 +149,34 @@ test('a drill plays to the end and conserves money', async () => {
   assert.ok(d.invested.hero <= start + 1e-9 && d.invested.villain <= start + 1e-9, 'nobody invests more than their stack');
 });
 
+test('an off-solution size on the turn re-solves and is played', async () => {
+  const scn = generateScenario({ profile: 'pro', pot: '3BP', stackBB: 100, seed: 11 });
+  const { s } = playPreflop(scn);
+  const r = flopRanges(s, headsUpVillain(s));
+  const heroP = scn.heroIP ? 1 : 0;
+  const spot = { board: scn.board.slice(0, 3), nextCards: [scn.board[3]], pot: scn.pot, stack: Math.min(scn.stacks.hero, scn.stacks.villain), ranges: heroP === 0 ? [r.hero, r.villain] : [r.villain, r.hero], heroP, profile: scn.profile, heroCards: scn.hero, villainCards: scn.villain };
+  const opts = { target: 0.05, maxIterations: 25 };
+  const { out } = solveSpot(spot, opts);
+  const live = async (sp) => solveSpot(sp, opts).out;
+  let resolvedOnTurn = 0;
+  for (let seed = 1; seed <= 6 && !resolvedOnTurn; seed++) {
+    const d = new Drill(scn, out, { solve: live, rng: mulberry32(seed) });
+    for (let k = 0; k < 40 && !d.over; k++) {
+      if (!d.heroToAct()) { await d.advance(); continue; }
+      const o = d.options();
+      // Flop: keep the hand going. Turn: pick a size the solution lacks.
+      const off = d.street === 1 && d.street !== d.solStreet ? o.find((x) => x.idx < 0) : null;
+      const pick = off || o.find((x) => x.kind === 'check' || x.kind === 'call');
+      await d.heroAct(pick);
+      if (off) {
+        resolvedOnTurn++;
+        assert.strictEqual(d.decisions.at(-1).view.sol, d.sol, 'feedback shows the re-solved node');
+      }
+    }
+  }
+  assert.ok(resolvedOnTurn > 0, 'reached a turn re-solve');
+});
+
 function close(a, b, tol, what) {
   assert.ok(Math.abs(a - b) <= tol, `${what}: ${a} vs ${b}`);
 }

@@ -220,12 +220,18 @@ async function heroPostflop(opt) {
   // Snapshot the range view before acting.
   const snap = { sol: d.sol, node: d.current, reach: d.reach[d.heroP].slice(), pot: d.sol.pot };
   st.feedback.push({ kind: 'post', pending: true, snap, label: opt.label });
+  const fb = st.feedback[st.feedback.length - 1];
   await runDrill(async () => {
     const before = d.decisions.length;
-    await d.heroAct(opt);
-    const fb = st.feedback[st.feedback.length - 1];
+    try {
+      await d.heroAct(opt);
+    } catch (e) {
+      st.feedback.splice(st.feedback.indexOf(fb), 1); // the action didn't happen
+      throw e;
+    }
     fb.pending = false;
     fb.d = d.decisions[before];
+    if (fb.d) fb.snap = fb.d.view; // a re-solve replaces the node the snapshot showed
     if (fb.d) countDecision(fb.d);
     await d.advance();
   });
