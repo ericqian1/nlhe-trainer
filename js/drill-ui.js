@@ -266,8 +266,8 @@ async function deal(list) {
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       data = await res.json();
     }
+    st.scrollPending = first;
     startScenario(entry, data);
-    if (first) scrollToTable();
   } catch (e) {
     st.error = `Could not load ${entry.id}: ${e.message}`;
     render();
@@ -277,9 +277,10 @@ async function deal(list) {
 }
 
 // On a phone the table starts below the filters: bring it into view.
+// Instant, not smooth: the render that follows a deal would cut a smooth scroll short.
 function scrollToTable() {
   const box = $('#drill-table');
-  if (box.getBoundingClientRect().top > window.innerHeight * 0.6) box.scrollIntoView({ block: 'start', behavior: 'smooth' });
+  if (box.getBoundingClientRect().top > window.innerHeight * 0.3) box.scrollIntoView({ block: 'start' });
 }
 
 export function playScenario(data, source = 'mine') {
@@ -420,6 +421,11 @@ function render() {
   renderTable();
   renderActions();
   renderFeedback();
+  // After the first deal's table is drawn (scrolling earlier stops short: the page is still short).
+  if (st.scrollPending && (st.drill || (st.pre && st.pre.ctx))) {
+    st.scrollPending = false;
+    scrollToTable();
+  }
 }
 
 // ---- range reps ---------------------------------------------------------------------------
@@ -558,26 +564,105 @@ function renderRepTable() {
   const node = sol.nodes[R.rep.idx];
   const pot = sol.pot + node.c[0] + node.c[1];
   const line = lineText(R);
+  const last = {};
+  for (const p of R.rep.path) last[p.who] = verb(actionLabels(sol.nodes[p.node], sol.pot)[p.a]);
   fill(box,
     h('div', { class: 'drill-head' },
       h('strong', null, `${POT_LABELS[scn.potType]} · ${scn.stackBB}bb`),
       h('span', null, `You ${scn.heroPos} (${scn.heroIP ? 'IP' : 'OOP'}) vs ${scn.villainPos} `, profileBadge(scn.profile)),
       h('span', { class: 'muted small' }, scn.tags.filter((t) => TEXTURES.includes(t)).join(' · '))),
-    h('div', { class: 'drill-felt' },
-      h('div', { class: 'board' }, [0, 1, 2, 3, 4].map((i) => (i < 3 ? cardEl(scn.board[i], 'lg') : h('span', { class: 'pcard lg slot' })))),
-      h('div', { class: 'pot-line' }, `Pot $${Math.round(pot)} (${bbs(pot)}) · you have $${sol.stack - node.c[node.p]} behind`),
-      h('div', { class: 'players' },
-        h('div', { class: 'pl hero' }, h('div', { class: 'muted small' }, `You · ${scn.heroPos}`), h('div', { class: 'hand' }, R.hand.cards.map((c) => cardEl(c, 'lg')))),
-        h('div', { class: 'pl' }, h('div', { class: 'muted small' }, `Villain · ${scn.villainPos}`),
-          h('div', { class: 'hand' }, [h('span', { class: 'pcard lg back' }), h('span', { class: 'pcard lg back' })])))),
-    h('p', { class: 'small muted preflop-line' }, 'Preflop: ', preflopSummary(scn)),
-    h('ol', { class: 'log street-log' }, line.length ? line.map((t) => h('li', null, h('span', { class: 'log-pos' }, 'flop'), t)) : h('li', null, h('span', { class: 'log-pos' }, 'flop'), 'First to act')),
+    headsUpTable(scn, {
+      heroCards: R.hand.cards, villainCards: null, board: scn.board.slice(0, 3), pot, node, heroP: sol.heroP,
+      stacks: scn.stacks, last, acting: !R.result,
+    }),
+    actionLine([['Preflop', preflopSummary(scn.preflopLog)], ['Flop', line.length ? line.join(', ') : 'you act first']]),
     st.error ? h('p', { class: 'error' }, st.error) : null);
 }
 
+// ---- table view: an online-style oval table, amounts in bb ---------------------------------
+
+const bbn = (d) => `${Math.round((d / BB) * 10) / 10} bb`;
+const verb = (text) => {
+  const w = text.split(' ')[0].replace(/s$/, '');
+  return w[0].toUpperCase() + w.slice(1);
+};
+
+function feltXY(k, rx, ry) {
+  const a = ((90 + k * 40) * Math.PI) / 180;
+  return [50 + rx * Math.cos(a), 50 + ry * Math.sin(a)];
+}
+
+// seats: [{ seat (or k: place around the table, 0 = bottom, 4.5 = top), pos, hero, profile, cards (null: face down), stack, bet, last, acting, allIn }]
+function tableView({ heroSeat, seats, board, pot }) {
+  const nodes = [h('div', { class: 'felt-center' },
+    h('div', { class: 'board' }, [0, 1, 2, 3, 4].map((i) => (board[i] ? cardEl(board[i]) : h('span', { class: 'pcard slot' })))),
+    h('div', { class: 'pot' }, `Total pot ${bbn(pot)}`))];
+  for (const p of seats) {
+    const k = p.k ?? (p.seat - heroSeat + 9) % 9;
+    const [x, y] = feltXY(k, 43, 40);
+    const [bx, by] = feltXY(k, 27, 23);
+    nodes.push(h('div', { class: `seat ${p.hero ? 'hero' : `prof-${p.profile}`} ${p.acting ? 'acting' : ''}`, style: `left:${x}%;top:${y}%` },
+      h('div', { class: 'seat-top' }, h('span', { class: 'seat-pos' }, p.pos), p.pos === 'BTN' ? h('span', { class: 'dealer', title: 'Button' }, 'D') : null,
+        p.hero ? h('span', { class: 'seat-name' }, 'You') : p.profile ? profileBadge(p.profile) : null),
+      h('div', { class: 'seat-cards' }, p.cards ? p.cards.map((c) => cardEl(c)) : [h('span', { class: 'pcard back sm' }), h('span', { class: 'pcard back sm' })]),
+      h('div', { class: 'seat-stack' }, p.allIn ? 'All-in' : bbn(p.stack)),
+      p.last ? h('div', { class: 'seat-act' }, p.last) : null));
+    if (p.bet > 0) nodes.push(h('div', { class: 'bet', style: `left:${bx}%;top:${by}%` }, bbn(p.bet)));
+  }
+  return h('div', { class: 'felt drill-oval' }, nodes);
+}
+
+// Preflop: everyone still in the hand, with this street's bets.
+function preflopTable(scn, s, acting) {
+  const last = {};
+  for (const e of s.log) if (e.type !== 'post') last[e.idx] = verb(e.text);
+  const hero = s.players[s.heroIdx];
+  return tableView({
+    heroSeat: hero.seat, board: [], pot: s.pot,
+    seats: s.players.filter((p) => p.isHero || !p.folded).map((p) => ({
+      seat: p.seat, pos: p.pos, hero: p.isHero, profile: p.profile, cards: p.isHero ? p.cards : null,
+      stack: p.stack, bet: p.committed, last: last[p.idx], acting: acting && p.isHero, allIn: p.allIn,
+    })),
+  });
+}
+
+// Heads-up postflop, hero at the bottom and the villain across. node: the current solver node (null once the hand is over);
+// stacks: dollars behind at the street start of the solve; last: { hero, villain } action words.
+function headsUpTable(scn, { heroCards, villainCards, board, pot, node, heroP, stacks, last, acting }) {
+  const bet = (p) => (node ? node.c[p] - node.base : 0);
+  const behind = (who, p) => stacks[who] - (node ? node.c[p] : 0);
+  return tableView({
+    heroSeat: scn.heroSeat, board, pot,
+    seats: [
+      { k: 0, pos: scn.heroPos, hero: true, cards: heroCards, stack: behind('hero', heroP), bet: bet(heroP), last: last.hero, acting },
+      { k: 4.5, pos: scn.villainPos, profile: scn.profile, cards: villainCards, stack: behind('villain', 1 - heroP), bet: bet(1 - heroP), last: last.villain },
+    ].map((p) => ({ ...p, allIn: p.stack <= 0 })),
+  });
+}
+
+// One line of the action so far: "Preflop: UTG+1 opens to $10, you call · Flop: villain checks".
+function actionLine(parts) {
+  return h('p', { class: 'small muted action-line' }, parts.filter((x) => x && x[1]).map(([street, text], i) =>
+    [i ? ' · ' : '', h('strong', null, `${street}: `), text]));
+}
+
+function postflopTable(scn, d, showVillain) {
+  const start = scn.stackBB * BB;
+  const node = d.over ? null : d.current;
+  const street = STREETS[d.street];
+  const last = {};
+  for (const e of d.log) if (e.street === street) last[e.who] = verb(e.text);
+  return headsUpTable(scn, {
+    heroCards: scn.hero, villainCards: showVillain ? scn.villain : null, board: d.board,
+    pot: d.over ? d.result.pot : d.potNow, node, heroP: d.heroP,
+    stacks: { hero: start - d.invested.hero, villain: start - d.invested.villain },
+    last: d.over ? {} : last, acting: d.heroToAct(),
+  });
+}
+
 // "UTG opens to $10, CO calls, SB 3-bets to $50, UTG calls" (folds and blinds left out).
-function preflopSummary(scn) {
-  return scn.preflopLog.filter((e) => !/^(folds|posts)/.test(e.text))
+function preflopSummary(log) {
+  return log.filter((e) => !/^(folds|posts)/.test(e.text))
     .map((e) => {
       const text = e.text.replace(/ \(all-in\)/, ' all-in');
       return e.isHero ? `You (${e.pos}) ${text.replace(/^(\S+?)s\b/, '$1')}` : `${e.pos} ${text}`;
@@ -693,8 +778,6 @@ function renderTable() {
   }
   const { scn } = st.cur;
   const d = st.drill;
-  const shown = d ? d.board : [];
-  const pot = d ? (d.over ? d.result.pot : d.potNow) : st.pre ? st.pre.s.pot : scn.pot;
   const showVillain = d && d.over && d.result.showdown;
   // Before the flop the pot type, the villain's seat and the board texture
   // would give away the preflop answer: show only what the table shows.
@@ -704,18 +787,9 @@ function renderTable() {
       h('strong', null, pre ? `Preflop · ${scn.stackBB}bb` : `${POT_LABELS[scn.potType]} · ${scn.stackBB}bb`),
       h('span', null, pre ? `You ${scn.heroPos}` : [`You ${scn.heroPos} (${scn.heroIP ? 'IP' : 'OOP'}) vs ${scn.villainPos} `, profileBadge(scn.profile)]),
       pre ? null : h('span', { class: 'muted small' }, scn.tags.filter((t) => TEXTURES.includes(t)).join(' · '))),
-    h('div', { class: 'drill-felt' },
-      h('div', { class: 'board' }, [0, 1, 2, 3, 4].map((i) => (shown[i] ? cardEl(shown[i], 'lg') : h('span', { class: 'pcard lg slot' })))),
-      h('div', { class: 'pot-line' }, `Pot $${Math.round(pot)} (${bbs(pot)})`),
-      h('div', { class: 'players' },
-        h('div', { class: 'pl hero' }, h('div', { class: 'muted small' }, `You · ${scn.heroPos}`), h('div', { class: 'hand' }, scn.hero.map((c) => cardEl(c, 'lg')))),
-        pre ? null : h('div', { class: 'pl' }, h('div', { class: 'muted small' }, `Villain · ${scn.villainPos}`),
-          h('div', { class: 'hand' }, showVillain ? scn.villain.map((c) => cardEl(c, 'lg')) : [h('span', { class: 'pcard lg back' }), h('span', { class: 'pcard lg back' })])))),
-    h('details', { class: 'small' }, h('summary', null, 'Preflop action'),
-      h('ol', { class: 'log' }, (st.pre ? st.pre.s.log : scn.preflopLog).map((e) =>
-        h('li', { class: e.isHero ? 'hero' : '' }, h('span', { class: 'log-pos' }, e.pos), e.isHero ? `You ${e.text.replace(/^(\S+?)s\b/, '$1')}` : e.text)))),
-    d && d.log.length ? h('ol', { class: 'log street-log' }, d.log.map((e) => h('li', { class: e.who === 'hero' ? 'hero' : '' },
-      h('span', { class: 'log-pos' }, e.street), e.who === 'hero' ? 'You ' : 'Villain ', e.text))) : null,
+    pre ? preflopTable(scn, st.pre.s, !!st.pre.ctx) : postflopTable(scn, d, showVillain),
+    actionLine([['Preflop', preflopSummary(st.pre ? st.pre.s.log : scn.preflopLog)],
+      ...(d ? STREETS.map((street) => [street[0].toUpperCase() + street.slice(1), d.log.filter((e) => e.street === street).map((e) => `${e.who === 'hero' ? 'you' : 'villain'} ${e.text}`).join(', ')]) : [])]),
     st.error ? h('p', { class: 'error' }, st.error) : null);
 }
 
