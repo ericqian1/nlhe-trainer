@@ -62,6 +62,7 @@ test('rep nodes, dealing and grading', () => {
     const node = sol.nodes[rep.idx];
     const g = gradeRep(sol, rep, hand.combo, 0);
     assert.strictEqual(g.ev.length, node.t.length);
+    assert.ok(!node.locked[g.best], 'a locked size never sets the bar');
     const best = gradeRep(sol, rep, hand.combo, g.best);
     assert.strictEqual(best.grade, 'Best');
     assert.ok(g.loss >= -1e-9);
@@ -82,6 +83,10 @@ test('spaced repetition', () => {
   assert.strictEqual(S.rank(['a#0', 'b#0', 'z#9'])[0], 'b#0', 'overdue miss first');
   S.record('b#0', 7, 'Best', 0);
   assert.strictEqual(S.dueRetry(), null, 'fixed retry is cleared');
+  S.record('d#0', 3, 'Mistake', 1);
+  for (let k = 0; k < 4; k++) S.record(`e#${k}`, 1, 'Good', 0);
+  S.record('d#0', 3, 'Mistake', 1);
+  assert.ok(!S.state.retry.some((r) => r.key === 'd#0'), 'a missed retry is not queued again');
   const T = new RepScheduler({ get: () => saved, set: () => {} });
   assert.strictEqual(T.state.n, S.state.n, 'persists');
 });

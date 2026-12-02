@@ -145,8 +145,9 @@ function renderFilters() {
       })))),
     reps ? null : h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: st.skipPreflop, onchange: (e) => (st.skipPreflop = e.target.checked) }), 'Skip preflop'),
     h('div', { class: 'row' },
-      h('button', { class: 'primary', disabled: !list.length, onclick: () => (reps ? dealRep(list) : deal(list)) }, reps ? `Deal rep (${list.length} spots)` : `Deal (${list.length})`),
+      h('button', { class: 'primary', disabled: !list.length, onclick: () => (reps ? dealRep(list) : deal(list)) }, reps ? `Deal rep (${plural(list.length, 'scenario')})` : `Deal (${list.length})`),
       h('a', { href: '#solver', class: 'small' }, 'Generate new →')),
+    reps && !list.length && matches().length ? h('p', { class: 'muted small' }, `${plural(matches().length, 'matching scenario')} ${matches().length === 1 ? 'was' : 'were'} solved before range reps existed and need re-solving (`, h('code', null, 'npm run bank -- --rebuild'), '). Try other filters or Full hands.') : null,
     st.loaded && !st.entries.length ? h('p', { class: 'muted small' }, 'The bank is empty. Generate a scenario on the Solver tab, or build the bank with ', h('code', null, 'npm run bank'), '.') : null,
     reps ? repStatsLine() : statsLine());
 }
@@ -333,7 +334,7 @@ async function dealRep(list) {
   try {
     const S = sched();
     const ids = new Set(list.map((e) => e.id));
-    const retry = S.dueRetry((key) => ids.has(key.split('#')[0]));
+    const retry = st.lastWasReview ? null : S.dueRetry((key) => ids.has(key.split('#')[0]));
     let entry;
     let rep;
     let hand = null;
@@ -438,8 +439,15 @@ function renderRepTable() {
         h('div', { class: 'pl hero' }, h('div', { class: 'muted small' }, `You · ${scn.heroPos}`), h('div', { class: 'hand' }, R.hand.cards.map((c) => cardEl(c, 'lg')))),
         h('div', { class: 'pl' }, h('div', { class: 'muted small' }, `Villain · ${scn.villainPos}`),
           h('div', { class: 'hand' }, [h('span', { class: 'pcard lg back' }), h('span', { class: 'pcard lg back' })])))),
+    h('p', { class: 'small muted preflop-line' }, 'Preflop: ', preflopSummary(scn)),
     h('ol', { class: 'log street-log' }, line.length ? line.map((t) => h('li', null, h('span', { class: 'log-pos' }, 'flop'), t)) : h('li', null, h('span', { class: 'log-pos' }, 'flop'), 'First to act')),
     st.error ? h('p', { class: 'error' }, st.error) : null);
+}
+
+// "UTG opens to $10, CO calls, SB 3-bets to $50, UTG calls" (folds and blinds left out).
+function preflopSummary(scn) {
+  return scn.preflopLog.filter((e) => !/^(folds|posts)/.test(e.text))
+    .map((e) => `${e.isHero ? `You (${e.pos})` : e.pos} ${e.text.replace(/ \(all-in\)/, ' all-in')}`).join(', ');
 }
 
 function renderRepActions() {
@@ -454,7 +462,7 @@ function renderRepActions() {
   }
   const facing = node.c[1 - node.p] > node.c[node.p];
   return fill(box,
-    h('div', { class: 'spot-desc' }, `Flop · you to act${facing ? ` · facing $${node.c[1 - node.p] - node.base}` : ''}`),
+    h('div', { class: 'spot-desc' }, `Flop · you to act${facing ? ` · $${node.c[1 - node.p] - node.c[node.p]} to call` : ''}`),
     h('div', { class: 'act-row wrap' }, node.t.map((t, a) => h('button', {
       class: `act ${t === 'fold' ? 'fold' : t === 'call' || t === 'check' ? 'call' : 'raise'}`, onclick: () => repAct(a),
     }, labels[a], ' ', h('kbd', null, String(a + 1))))));
@@ -476,8 +484,8 @@ function renderRepFeedback() {
   fill($('#drill-feedback'), h('div', { class: `card fb ${GRADE_CLASS[g.grade] || ''}` },
     h('div', { class: 'fb-head' }, h('span', { class: 'verdict' }, g.grade), h('span', { class: 'muted' }, `flop · ${labels[R.chosen]} · ${keyOf(R.hand.cards)}`)),
     h('p', null, h('strong', null, 'GTO '), gto || '—'),
-    h('p', null, g.loss > 0.005 ? `EV loss ${bbs(g.loss)} · best ${labels[g.best]}` : 'Highest-EV option.'),
-    g.xev && prof !== 'pro' ? h('p', null, h('strong', null, `vs ${PROFILES[prof].label} `), labels[g.xbest], g.xloss > 0.005 ? ` (+${bbs(g.xloss)} over yours)` : ' (yours)') : null,
+    h('p', null, g.loss >= 0.1 ? `EV loss ${bbs(g.loss)} · best ${labels[g.best]}` : 'Highest-EV option.'),
+    g.xev && prof !== 'pro' ? h('p', null, h('strong', null, `vs ${PROFILES[prof].label} `), labels[g.xbest], g.xloss >= 0.1 ? ` (+${bbs(g.xloss)} over yours)` : ' (yours)') : null,
     h('table', { class: 'ev-table small' },
       h('tr', null, h('th', null, 'EV (bb)'), node.t.map((_, a) => h('th', null, labels[a]))),
       h('tr', null, h('td', null, 'GTO'), evRow(g.ev, g.best)),
@@ -564,7 +572,7 @@ function renderActions() {
   const n = d.current;
   return fill(box,
     h('div', { class: 'spot-desc' }, `${STREETS[d.street][0].toUpperCase()}${STREETS[d.street].slice(1)} · you to act`,
-      n.c[1 - n.p] > n.c[n.p] ? ` · facing $${n.c[1 - n.p] - n.base}` : ''),
+      n.c[1 - n.p] > n.c[n.p] ? ` · $${n.c[1 - n.p] - n.c[n.p]} to call` : ''),
     h('div', { class: 'act-row wrap' }, d.options().map((o) =>
       h('button', { class: `act ${o.kind === 'fold' ? 'fold' : o.kind === 'call' || o.kind === 'check' ? 'call' : 'raise'}`, onclick: () => heroPostflop(o) }, o.label))));
 }
@@ -619,7 +627,7 @@ function postCard(f) {
       h('span', { class: 'verdict' }, d.grade || 'Played'),
       h('span', { class: 'muted' }, `${d.street} · ${d.label}`)),
     h('p', null, h('strong', null, 'GTO '), gto),
-    d.ev ? h('p', null, d.loss > 0.005 ? `EV loss ${bbs(d.loss)} · best ${labels[d.best]}` : 'Highest-EV option.') : null,
+    d.ev ? h('p', null, d.loss >= 0.1 ? `EV loss ${bbs(d.loss)} · best ${labels[d.best]}` : 'Highest-EV option.') : null,
     d.xev && xprof !== 'pro' ? h('p', null, h('strong', null, `vs ${PROFILES[xprof].label} `),
       `${labels[d.xbest]}`, d.xloss > 0.005 ? ` (+${bbs(d.xloss)} over yours)` : ' (yours)') : null,
     h('details', null, h('summary', null, 'Your range here'),

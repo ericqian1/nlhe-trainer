@@ -10,7 +10,7 @@
 
 import { comboEVs, comboStrategy } from './bank.js';
 import { COMBOS, idToCard } from './solver.js';
-import { gradeFor } from './drill.js';
+import { gradeFor, bestAction } from './drill.js';
 
 const MIN_LINE = 0.02; // ignore lines the hero's range reaches less than 2% of the time
 
@@ -28,7 +28,13 @@ export function repNodes(sol) {
     if (node.p === heroP) {
       const tot = sumW(sol.weights[heroP]);
       const hMass = dot(sol.weights[heroP], heroReach) / tot;
-      if (node.evh && hMass * vMass >= MIN_LINE) out.push({ idx, path, weight: hMass * vMass, heroReach: heroReach.slice() });
+      if (node.evh && hMass * vMass >= MIN_LINE) {
+        // Spots where the range does one thing >95% of the time teach little: deal them less.
+        const freq = node.t.map((_, a) => dot(sol.weights[heroP], heroReach.map((x, i) => x * node.strat[a * nP + i])));
+        const tot2 = freq.reduce((x, y) => x + y, 0);
+        const oneWay = tot2 > 0 && Math.max(...freq) / tot2 > 0.95;
+        out.push({ idx, path, weight: hMass * vMass * (oneWay ? 0.25 : 1), oneWay, heroReach: heroReach.slice() });
+      }
       node.t.forEach((_, a) => {
         if (node.locked[a] || typeof node.k[a] !== 'number') return;
         const r = heroReach.map((x, i) => x * node.strat[a * nP + i]);
@@ -89,21 +95,15 @@ export function gradeRep(sol, rep, combo, a) {
   const xev = comboEVs(sol, node, combo, true);
   const probs = comboStrategy(sol, node, combo);
   const pot = sol.pot + node.c[0] + node.c[1];
-  const best = argmax(ev);
-  const loss = ev[best] - ev[a];
+  const best = bestAction(ev, node.locked);
+  const loss = Math.max(0, ev[best] - ev[a]);
   const res = { ev, probs, best, loss, grade: gradeFor(loss, pot), pot };
   if (xev) {
     res.xev = xev;
-    res.xbest = argmax(xev);
-    res.xloss = xev[res.xbest] - xev[a];
+    res.xbest = bestAction(xev, node.locked);
+    res.xloss = Math.max(0, xev[res.xbest] - xev[a]);
   }
   return res;
-}
-
-function argmax(v) {
-  let b = 0;
-  for (let i = 1; i < v.length; i++) if (v[i] > v[b] + 1e-9) b = i;
-  return b;
 }
 
 // ---- spaced repetition ---------------------------------------------------------------
@@ -162,8 +162,11 @@ export class RepScheduler {
     if (!good) s.misses++;
     s.due = st.n + BOX_GAPS[s.box];
     st.spots[key] = s;
+    const wasRetry = st.retry.some((r) => r.key === key && r.combo === combo && r.at <= st.n);
     st.retry = st.retry.filter((r) => !(r.key === key && r.combo === combo));
-    if (!good) st.retry.push({ key, combo, at: st.n + RETRY_AFTER });
+    // A missed hand is re-dealt once; missing it again doesn't queue it again
+    // (the spot itself still comes back through its box).
+    if (!good && !wasRetry) st.retry.push({ key, combo, at: st.n + RETRY_AFTER });
     if (st.retry.length > 50) st.retry.shift();
     this.save();
     return s;
