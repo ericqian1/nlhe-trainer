@@ -16,6 +16,11 @@ Static, no-build, dependency-free web app (vanilla ES modules) for 9-handed $1/$
 - Solver: `js/solver.js` (DCFR flop→river, suit isomorphism, node locks), `js/bank.js` (solve + compact export/load, per-hand EVs), `js/solver-worker.js` / `js/solver-client.js` (Web Worker).
 - Scenarios: `js/scenario.js` (seeded generator, ranges entering the flop), `js/taxonomy.js` (14 facet dimensions), `js/spec.js` (spec/plan schema), `js/coverage.js` (targets, gaps, suggestions).
 - Drills: `js/drill.js` (full-hand drill vs profile-skewed villain), `js/reps.js` (range reps + spaced repetition), `js/tendencies.js` (profile skews), UI in `js/drill-ui.js`, `js/solver-ui.js`, `js/grid.js`.
+- Trainee: `js/leaks.js` (decision records, leak profile, focus weights), `scripts/trainee-profile.mjs` (`npm run profile`).
+
+## Local trainee context
+
+`.trainer/` is gitignored (except its README): `npm start` appends every graded decision to `.trainer/history.jsonl`; `npm run profile` writes `.trainer/profile.md`. The SessionStart hook prints a brief of it. Read it before coaching; never commit it.
 
 ## Rules
 
@@ -33,6 +38,7 @@ Static, no-build, dependency-free web app (vanilla ES modules) for 9-handed $1/$
 - `generate-scenarios`: grow the bank: coverage → plan → dry run → solve → validate → commit.
 - `solver-accuracy`: accuracy bar, validation suite, TexasSolver cross-check, known approximations.
 - `context-maintenance`: how the self-healing checks work and what to update when code moves.
+- `coach`: live training session: read the trainee's leaks, steer their reps, explain spots, build spots for their gaps.
 
 ## Known gaps (update when closed)
 

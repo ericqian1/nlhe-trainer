@@ -15,10 +15,14 @@ import { strategyGrid, actionLabels, actionColors, freqBar, freqLegend } from '.
 import { TENDENCIES } from './tendencies.js';
 import { loadSolution } from './bank.js';
 import { repNodes, dealHand, gradeRep, RepScheduler } from './reps.js';
+import { scenarioFacets } from './taxonomy.js';
+import { leakProfile, focusWeight, actionKind, situationOf, handFacetsOn } from './leaks.js';
 
 const USER_KEY = 'nlhe-trainer:userbank:v1';
 const MODE_KEY = 'nlhe-trainer:drillmode';
 const REPS_KEY = 'nlhe-trainer:reps:v1';
+const HISTORY_KEY = 'nlhe-trainer:history:v1';
+const LOCAL = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
 
 const store = (key) => ({
   get() {
@@ -52,7 +56,50 @@ const st = {
   mode: store(MODE_KEY).get() === 'reps' ? 'reps' : 'hand', // 'hand' (full hands) | 'reps' (range reps)
   rep: null, // { entry, scn, sol, rep, hand, result }
   repStats: { n: 0, loss: 0, grades: {} },
+  focus: false, // deal weighted toward the player's leaks
+  serverHistory: [], // .trainer/history.jsonl when served locally
 };
+// ---- trainee history (see js/leaks.js, .trainer/README.md) ----------------------------
+
+function localHistory() {
+  return store(HISTORY_KEY).get() || [];
+}
+
+function allHistory() {
+  const seen = new Set();
+  return [...st.serverHistory, ...localHistory()].filter((r) => r && !seen.has(r.id) && seen.add(r.id))
+    .sort((a, b) => String(a.t).localeCompare(String(b.t)));
+}
+
+let profileCache = null;
+function profile() {
+  return (profileCache ||= leakProfile(allHistory()));
+}
+
+function recordDecision(rec) {
+  const r = { id: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`, t: new Date().toISOString(), ...rec };
+  const list = localHistory();
+  list.push(r);
+  store(HISTORY_KEY).set(list.slice(-3000));
+  profileCache = null;
+  if (LOCAL) fetch('api/history', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(r) }).catch(() => {});
+}
+
+function exportHistory() {
+  const blob = new Blob([JSON.stringify(allHistory())], { type: 'application/json' });
+  const a = h('a', { href: URL.createObjectURL(blob), download: 'nlhe-trainer-history.json' });
+  document.body.append(a);
+  a.click();
+  a.remove();
+}
+
+const pickByWeight = (items, weight) => {
+  const ws = items.map(weight);
+  let x = Math.random() * ws.reduce((a, w) => a + w, 0);
+  for (let i = 0; i < items.length; i++) if ((x -= ws[i]) <= 0) return items[i];
+  return items[items.length - 1];
+};
+
 let scheduler = null;
 const sched = () => (scheduler ||= new RepScheduler(store(REPS_KEY)));
 const solCache = new Map(); // entry id -> { data, sol, reps }
@@ -81,6 +128,7 @@ export function saveToUserBank(item) {
 function entryOf(scn, flop, source, file) {
   return {
     rangeDrill: flop.format >= 2,
+    facets: scenarioFacets(scn),
     id: scn.id, source, file, tags: scn.tags, potType: scn.potType, heroIP: scn.heroIP, stackBB: scn.stackBB,
     profile: scn.profile, heroPos: scn.heroPos, villainPos: scn.villainPos, flop: scn.board.slice(0, 3), hero: scn.hero,
     exploitability: flop.exploitability, data: file ? null : { scenario: scn, flop },
@@ -95,6 +143,12 @@ async function loadEntries() {
   } catch (e) { /* no bank yet */ }
   for (const item of userBank()) entries.push(entryOf(item.scenario, item.flop, 'mine'));
   st.entries = entries;
+  if (LOCAL) {
+    try {
+      const res = await fetch('.trainer/history.jsonl', { cache: 'no-cache' });
+      if (res.ok) st.serverHistory = (await res.text()).split('\n').filter(Boolean).map((l) => { try { return JSON.parse(l); } catch (e) { return null; } }).filter(Boolean);
+    } catch (e) { /* no local history yet */ }
+  }
   st.loaded = true;
 }
 
@@ -143,13 +197,28 @@ function renderFilters() {
           render();
         } }, g.name(v));
       })))),
+    h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: st.focus, disabled: !profile().facetLeaks.length, onchange: (e) => { st.focus = e.target.checked; render(); } }),
+      'Focus on my leaks', profile().facetLeaks.length ? null : h('span', { class: 'muted small' }, ' (after ~20 graded decisions)')),
     reps ? null : h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: st.skipPreflop, onchange: (e) => (st.skipPreflop = e.target.checked) }), 'Skip preflop'),
     h('div', { class: 'row' },
       h('button', { class: 'primary', disabled: !list.length, onclick: () => (reps ? dealRep(list) : deal(list)) }, reps ? `Deal rep (${plural(list.length, 'scenario')})` : `Deal (${list.length})`),
       h('a', { href: '#solver', class: 'small' }, 'Generate new →')),
     reps && !list.length && matches().length ? h('p', { class: 'muted small' }, `${plural(matches().length, 'matching scenario')} ${matches().length === 1 ? 'was' : 'were'} solved before range reps existed and need re-solving (`, h('code', null, 'npm run bank -- --rebuild'), '). Try other filters or Full hands.') : null,
     st.loaded && !st.entries.length ? h('p', { class: 'muted small' }, 'The bank is empty. Generate a scenario on the Solver tab, or build the bank with ', h('code', null, 'npm run bank'), '.') : null,
-    reps ? repStatsLine() : statsLine());
+    reps ? repStatsLine() : statsLine(),
+    leaksBlock());
+}
+
+function leaksBlock() {
+  const p = profile();
+  if (!p.decisions) return null;
+  const top = p.facetLeaks.slice(0, 3);
+  const pats = p.patterns.slice(0, 2);
+  return h('details', { class: 'small leaks' },
+    h('summary', null, `Your leaks (${p.decisions} decisions, avg loss ${(p.avgLossPot * 100).toFixed(1)}% pot)`),
+    top.length ? h('ul', null, top.map((g) => h('li', null, `${g.dim} ${g.value}: ${(g.avgLossPot * 100).toFixed(1)}% pot lost (${g.n})`))) : h('p', { class: 'muted' }, 'Need 5+ decisions per spot type.'),
+    pats.length ? h('ul', null, pats.map((x) => h('li', null, `${x.label}: ${x.hits} of ${x.n}`))) : null,
+    h('button', { class: 'linkish', onclick: exportHistory }, 'Export history'));
 }
 
 function setMode(m) {
@@ -179,7 +248,7 @@ function statsLine() {
 // ---- dealing -------------------------------------------------------------------------
 
 async function deal(list) {
-  const entry = list[Math.floor(Math.random() * list.length)];
+  const entry = st.focus ? pickByWeight(list, (e) => focusWeight(e.facets, profile())) : list[Math.floor(Math.random() * list.length)];
   st.error = null;
   try {
     let data = entry.data;
@@ -282,7 +351,23 @@ async function heroPostflop(opt) {
     fb.pending = false;
     fb.d = d.decisions[before];
     if (fb.d) fb.snap = fb.d.view; // a re-solve replaces the node the snapshot showed
-    if (fb.d) countDecision(fb.d);
+    if (fb.d) {
+      countDecision(fb.d);
+      if (fb.d.ev) {
+        const n = fb.d.view.node;
+        const facing = n.c[1 - n.p] > n.c[n.p];
+        const lastVillain = d.log.filter((e) => e.street === fb.d.street).slice(-1)[0];
+        recordDecision({
+          mode: 'hand', scenario: st.cur.entry.id, street: fb.d.street,
+          situation: situationOf(n, lastVillain && lastVillain.who !== 'hero' && /^checks/.test(lastVillain.text)),
+          chosen: actionKind(n.t, fb.d.chosen, facing), best: actionKind(n.t, fb.d.best, facing),
+          gto: fb.d.probs ? Math.round(fb.d.probs[fb.d.chosen] * 1000) / 1000 : null,
+          loss: Math.round((fb.d.loss / BB) * 100) / 100, lossPot: Math.round((fb.d.loss / fb.d.pot) * 10000) / 10000,
+          grade: fb.d.grade, hand: keyOf(st.cur.scn.hero),
+          facets: { ...(st.cur.entry.facets || scenarioFacets(st.cur.scn)), ...handFacetsOn(st.cur.scn.hero, fb.d.board) },
+        });
+      }
+    }
     await d.advance();
   });
 }
@@ -355,7 +440,9 @@ async function dealRep(list) {
       const fresh = shuffled.filter((e) => !known(e));
       const due = shuffled.filter(dueIn);
       const preferNew = st.lastWasReview || !due.length;
-      entry = (preferNew && fresh[0]) || due[0] || fresh[0] || shuffled[0];
+      entry = st.focus && profile().facetLeaks.length
+        ? pickByWeight(shuffled, (e) => focusWeight(e.facets, profile()))
+        : (preferNew && fresh[0]) || due[0] || fresh[0] || shuffled[0];
       st.lastWasReview = known(entry);
       const item = await loadEntry(entry);
       if (!item.reps.length) throw new Error(`${entry.id} has no flop decisions to drill`);
@@ -399,6 +486,18 @@ function repAct(a) {
   R.result = gradeRep(R.sol, R.rep, R.hand.combo, a);
   const key = RepScheduler.key(R.entry.id, R.rep.idx);
   sched().record(key, R.hand.combo, R.result.grade, R.result.loss);
+  const node = R.sol.nodes[R.rep.idx];
+  const facing = node.c[1 - node.p] > node.c[node.p];
+  const last = R.rep.path[R.rep.path.length - 1];
+  const flop = R.scn.board.slice(0, 3);
+  recordDecision({
+    mode: 'rep', scenario: R.entry.id, node: R.rep.idx, street: 'flop',
+    situation: situationOf(node, last && R.sol.nodes[last.node].t[last.a] === 'check'),
+    chosen: actionKind(node.t, a, facing), best: actionKind(node.t, R.result.best, facing),
+    gto: Math.round(R.result.probs[a] * 1000) / 1000, loss: Math.round((R.result.loss / BB) * 100) / 100,
+    lossPot: Math.round((R.result.loss / R.result.pot) * 10000) / 10000, grade: R.result.grade, hand: keyOf(R.hand.cards),
+    facets: { ...(R.entry.facets || scenarioFacets(R.scn)), ...handFacetsOn(R.hand.cards, flop), turn: undefined },
+  });
   const s = st.repStats;
   s.n++;
   s.loss += R.result.loss;
@@ -447,7 +546,10 @@ function renderRepTable() {
 // "UTG opens to $10, CO calls, SB 3-bets to $50, UTG calls" (folds and blinds left out).
 function preflopSummary(scn) {
   return scn.preflopLog.filter((e) => !/^(folds|posts)/.test(e.text))
-    .map((e) => `${e.isHero ? `You (${e.pos})` : e.pos} ${e.text.replace(/ \(all-in\)/, ' all-in')}`).join(', ');
+    .map((e) => {
+      const text = e.text.replace(/ \(all-in\)/, ' all-in');
+      return e.isHero ? `You (${e.pos}) ${text.replace(/^(\S+?)s\b/, '$1')}` : `${e.pos} ${text}`;
+    }).join(', ');
 }
 
 function renderRepActions() {

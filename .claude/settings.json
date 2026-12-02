@@ -3,7 +3,16 @@
     "SessionStart": [
       {
         "hooks": [
-          { "type": "command", "command": "cd \"$CLAUDE_PROJECT_DIR\" && node scripts/check-context.mjs --quiet || true", "timeout": 60 }
+          {
+            "type": "command",
+            "command": "cd \"$CLAUDE_PROJECT_DIR\" && node scripts/check-context.mjs --quiet || true",
+            "timeout": 60
+          },
+          {
+            "type": "command",
+            "command": "cd \"$CLAUDE_PROJECT_DIR\" && node scripts/trainee-profile.mjs --brief 2>/dev/null || true",
+            "timeout": 30
+          }
         ]
       }
     ],
@@ -11,7 +20,11 @@
       {
         "matcher": "Edit|Write|MultiEdit|Bash",
         "hooks": [
-          { "type": "command", "command": "cd \"$CLAUDE_PROJECT_DIR\" && node scripts/check-context.mjs --hook", "timeout": 60 }
+          {
+            "type": "command",
+            "command": "cd \"$CLAUDE_PROJECT_DIR\" && node scripts/check-context.mjs --hook",
+            "timeout": 60
+          }
         ]
       }
     ]
