@@ -9,6 +9,7 @@ import { loadRanges } from '../js/profiles.js';
 import { playPreflop, headsUpVillain, textureTags } from '../js/scenario.js';
 import { loadSolution } from '../js/bank.js';
 import { scenarioFacets, validateFacets } from '../js/taxonomy.js';
+import { SNAP_SHARE, BB } from '../js/sizing.js';
 
 export const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const bankDir = path.join(root, 'data', 'bank');
@@ -75,6 +76,8 @@ export function validateBankFile(f, data = readBank(f)) {
   const idPrefix = `${s.potType}-${s.heroPos}v${s.villainPos}-${s.stackBB}bb-${flopCards.join('')}-`;
   if (!s.id.startsWith(idPrefix)) errors.push(`id does not match its fields (${idPrefix}…)`);
   if (new Set([...s.hero, ...s.villain, ...s.board]).size !== 9) errors.push('a card is dealt twice');
+  const behind = s.stacks ? Math.min(s.stacks.hero, s.stacks.villain) : Infinity;
+  if (behind < SNAP_SHARE * s.stackBB * BB) errors.push(`only $${behind} behind: the generator now makes that raise all-in (js/sizing.js#SNAP_SHARE)`);
   const tags = [s.potType, s.heroIP ? 'IP' : 'OOP', `${s.stackBB}bb`, s.profile, ...textureTags(flopCards)];
   if (JSON.stringify(tags) !== JSON.stringify(s.tags)) errors.push(`tags ${s.tags} != recomputed ${tags}`);
   errors.push(...validateFacets(scenarioFacets(s)).map((e) => `facets: ${e}`));
@@ -97,6 +100,7 @@ export function validateBankFile(f, data = readBank(f)) {
     errors.push(`solution does not decode: ${e.message}`);
   }
   if (!(flop.format >= 2)) warnings.push('format 1: no per-hand EVs, so no range drills (npm run bank -- --rebuild)');
+  else if (flop.format < 3) warnings.push('format 2: EVs of rarely-taken actions use the average continuation and run low (npm run bank -- --rebuild --stale)');
   if (!data.meta) warnings.push('no build metadata (meta)');
   return { errors, warnings };
 }

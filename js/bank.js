@@ -68,6 +68,8 @@ export function solveSpot(spot, opts = {}) {
 
 // Per-hand EVs are stored as Int16 multiples of EV_STEP dollars (±$1638);
 // EV_NONE marks a hand that can't be at the node (blocked by the opponent's range).
+// Bump when the export changes; `npm run bank -- --rebuild --stale` re-solves older files.
+export const EXPORT_FORMAT = 3;
 export const EV_STEP = 0.05;
 export const EV_NONE = -32768;
 function quantizeEVs(childVals, A, nP, valid) {
@@ -132,7 +134,10 @@ export function exportSolution(solver, spot, sizes) {
     store.set(node, childVals.slice(0, node.types.length).map((v) => (valid > 0 ? v[i] / valid : 0)));
     if (node.s === 0 && !frame.get(node)) storeAll.set(node, quantizeEVs(childVals, node.types.length, nP, sums));
   };
-  solver.evaluate(solver.root, heroP, solver.weights[villainP], 'avg', null, 0, recorder(ev, evAll));
+  // Hero EVs per action assume the hero plays its best response afterwards (the villain keeps
+  // the solution). With the average strategy downstream, actions a hand almost never takes
+  // inherit a barely-trained continuation and their losses come out far too large (format 3).
+  solver.evaluate(solver.root, heroP, solver.weights[villainP], 'br', null, 0, recorder(ev, evAll));
   if (spot.profile && spot.profile !== 'pro') {
     solver.evaluate(solver.root, heroP, solver.weights[villainP], 'exploit', spot.profile, 0, recorder(xev, xevAll));
   }
@@ -183,7 +188,7 @@ export function exportSolution(solver, spot, sizes) {
   });
 
   return {
-    format: 2,
+    format: EXPORT_FORMAT,
     evStep: EV_STEP,
     eqh,
     board: spot.board,

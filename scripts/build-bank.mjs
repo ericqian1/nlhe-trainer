@@ -7,6 +7,7 @@
 //   node scripts/build-bank.mjs --pot 3BP --ip --stack 200 --texture wet --profile casual --count 2
 //   node scripts/build-bank.mjs --plan plans/gaps.json [--dry-run]   # a plan file (js/spec.js)
 //   node scripts/build-bank.mjs --rebuild       # re-solve every bank file from its stored scenario
+//   node scripts/build-bank.mjs --rebuild --stale  # only files older than the current export format
 //   node scripts/build-bank.mjs --index         # only rebuild data/bank/index.json
 //
 // Each scenario is written to data/bank/<id>.json; existing files are kept, so
@@ -20,7 +21,7 @@ import { fork } from 'child_process';
 import { fileURLToPath } from 'url';
 import { loadRanges } from '../js/profiles.js';
 import { generateScenario, playPreflop, headsUpVillain, flopRanges, flopSizesFor } from '../js/scenario.js';
-import { solveSpot } from '../js/bank.js';
+import { solveSpot, EXPORT_FORMAT } from '../js/bank.js';
 import { scenarioFacets } from '../js/taxonomy.js';
 import { writeIndex, verifyReplay } from './bank-io.mjs';
 import { expandPlan, validateSpec } from '../js/spec.js';
@@ -177,7 +178,9 @@ async function main() {
   let plan;
   if (flag('rebuild')) {
     // Re-solve every bank file from its stored scenario (e.g. after an export format change).
-    plan = fs.readdirSync(bankDir).filter((f) => f.endsWith('.json') && f !== 'index.json').map((f) => ({ file: path.join(bankDir, f) }));
+    plan = fs.readdirSync(bankDir).filter((f) => f.endsWith('.json') && f !== 'index.json')
+      .filter((f) => !flag('stale') || !(JSON.parse(fs.readFileSync(path.join(bankDir, f), 'utf8')).flop.format >= EXPORT_FORMAT))
+      .map((f) => ({ file: path.join(bankDir, f) }));
   } else if (opt('plan')) {
     const p = expandPlan(JSON.parse(fs.readFileSync(opt('plan'), 'utf8')));
     plan = p.specs;

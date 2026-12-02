@@ -17,7 +17,7 @@ spec (js/spec.js) ──> js/scenario.js generateScenario: seeded 9-handed prefl
                     js/bank.js solveSpot ──> js/solver.js Solver (DCFR, flop→river)
                          │
                          ▼
-                    export (format 2) ──> data/bank/<id>.json  { scenario, flop, meta }
+                    export (format 3) ──> data/bank/<id>.json  { scenario, flop, meta }
                          │                       │
                          │               scripts/bank-io.mjs: index entry + facets (js/taxonomy.js)
                          │                       ▼
@@ -43,10 +43,10 @@ spec (js/spec.js) ──> js/scenario.js generateScenario: seeded 9-handed prefl
 
 Spec: `{ pot, heroIP, stackBB, profile, seed, texture?, flop?, require?, note? }`. Plan: `{ name, description, solve: { target, maxIterations }, defaults, specs[], sweep: { axes, count, seed } }`. `js/spec.js#expandPlan` validates and expands to a flat list; the same plan always yields the same scenarios. Plans live in `plans/`.
 
-## Export (`js/bank.js#exportSolution`, format 2)
+## Export (`js/bank.js#exportSolution`, format 3)
 
 ```
-{ format: 2, evStep: 0.05, board, turn, pot, stack, start, sizes: [oop, ip], flopSizes, heroP, profile,
+{ format: 3, evStep: 0.05, board, turn, pot, stack, start, sizes: [oop, ip], flopSizes, heroP, profile,
   hands: [b64 Uint16 global combo ids, per player], weights: [b64 Float32 range weights, per player],
   eqh: [b64 Uint8 equity*255 per hand, per player], vs: [villain strength flop, turn],
   nodes: [{ s street, p player, c [contrib0, contrib1], base, ag aggression, t action types[], to amounts[],
@@ -56,7 +56,7 @@ Spec: `{ pot, heroIP, stackBB, profile, seed, texture?, flop?, require?, note? }
 ```
 
 - Nodes cover the flop and the scenario's actual turn card. Amounts are dollars from the start of the solve.
-- `eh`/`xeh` (format 2): every hero hand's EV per action at hero flop nodes, Int16 × `evStep` dollars, `-32768` = hand impossible there. Read with `js/bank.js#comboEVs`. They make range reps possible.
+- `eh`/`xeh` (format 2+): every hero hand's EV per action at hero flop nodes, Int16 × `evStep` dollars, `-32768` = hand impossible there. Read with `js/bank.js#comboEVs`. They make range reps possible. Format 3: each action's EV assumes the hero best-responds afterwards (format 2 used the average strategy, which overstates the loss of actions a hand almost never takes); `xeh` always did (vs the profile).
 - Locked actions (`lk`): the hero's other sizes, kept in the tree at ~0.1% so the villain's responses are solved and their EVs are exact.
 
 ## Bank file metadata
