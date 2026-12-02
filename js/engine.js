@@ -2,7 +2,7 @@
 // pausing whenever it is the hero's turn.
 
 import { newDeck, shuffle, handKey } from './cards.js';
-import { actionsFor } from './profiles.js';
+import { freqsFor, pickAction } from './profiles.js';
 import { SB, BB, STACK, targetRaise } from './sizing.js';
 
 export const POSITIONS = ['UTG', 'UTG+1', 'UTG+2', 'LJ', 'HJ', 'CO', 'BTN', 'SB', 'BB'];
@@ -10,7 +10,9 @@ export const POSITIONS = ['UTG', 'UTG+1', 'UTG+2', 'LJ', 'HJ', 'CO', 'BTN', 'SB'
 // Physical seat (0-8) that holds action-order position posIdx, given the button seat.
 export const seatForPosition = (button, posIdx) => (button + 3 + posIdx) % 9;
 
-export function createHand({ seatProfiles, button, heroSeat, rng = Math.random, stack = STACK }) {
+// chartVersion: the range-chart version villains act from (see profiles.js
+// CHART_VERSION). Seeded replays pass their scenario's; 1 when omitted.
+export function createHand({ seatProfiles, button, heroSeat, rng = Math.random, stack = STACK, chartVersion = 1 }) {
   const deck = shuffle(newDeck(), rng);
   const players = POSITIONS.map((pos, idx) => {
     const seat = seatForPosition(button, idx);
@@ -30,6 +32,7 @@ export function createHand({ seatProfiles, button, heroSeat, rng = Math.random, 
     raiserIdx: -1, callers: 0, toAct: 0, log: [], over: false, result: null,
     heroIdx: players.findIndex((p) => p.isHero),
     startStack: stack,
+    chartVersion,
     decisions: [], // { idx, ctx, action } for every voluntary action
   };
   post(s, 7, SB, 'posts SB $1');
@@ -80,6 +83,7 @@ export function getContext(s, i) {
     invested: p.investLevel >= 2 && p.investLevel >= s.level - 1,
     pot: s.pot, committed: p.committed, stack: p.stack,
     deep: s.startStack >= 300, // 150bb+ uses the deep-stack chart adjustments
+    chartVersion: s.chartVersion,
   };
 }
 
@@ -162,8 +166,7 @@ function tiltSize(to, rng) {
 function villainAct(s, i, rng) {
   const p = s.players[i];
   const ctx = getContext(s, i);
-  const acts = actionsFor(p.profile, ctx, p.key);
-  const action = acts[Math.floor(rng() * acts.length)];
+  const action = pickAction(freqsFor(p.profile, ctx, p.key), rng());
   let to;
   if (action === 'raise') {
     to = targetRaise(ctx).to;

@@ -42,6 +42,8 @@ These treat the bet or call as the last money in — no implied odds, future bet
 
 Each row of `data/ranges.csv` is one chart: `profile, spot, raise, call, raise_or_call, raise_or_fold, call_or_fold`. Hands in no column fold. Tokens are space-separated standard notation: `77+`, `55-22`, `A9s+`, `KTo+`, `A5s-A2s`, `AKo`, `AK`.
 
+Charts are mixed strategies. A `raise` or `call` token can carry a weight, Pio-style: `A5s:0.4` raises 40% of A5s; a hand may be weighted in both columns and the rest folds. The two-way columns split 50/50. On top of the CSV, the Pro charts mix their raise *mix-ins* by rule (`MIX_RULES` in `js/profiles.js`): a hand raised while a stronger hand of its kind only calls or folds (A5s 3-betting while A9s flats) raises 50% and otherwise does what that stronger hand does (facing a 3-bet or 4-bet it folds). Hands with an explicit weight are left as written. The grid splits each cell by frequency; the trainer shows an RNG number (0-99) for playing mixes and accepts any action the Pro mix takes at least 10% of the time.
+
 Spots, from most to least specific (the app uses the first one a profile defines):
 
 | Situation | Specific spot ids | Generic |
