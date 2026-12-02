@@ -2,6 +2,56 @@
  "format": 2,
  "scenarios": [
   {
+   "id": "3BP-BBvBTN-200bb-2hKd7d-f9wg12",
+   "file": "3BP-BBvBTN-200bb-2hKd7d-f9wg12.json",
+   "tags": [
+    "3BP",
+    "OOP",
+    "200bb",
+    "tilted",
+    "two-tone",
+    "high"
+   ],
+   "facets": {
+    "potType": "3BP",
+    "position": "OOP",
+    "role": "aggressor",
+    "matchup": "BBvLP",
+    "stack": "200bb",
+    "spr": "<2",
+    "profile": "tilted",
+    "suits": "two-tone",
+    "pairing": "unpaired",
+    "highCard": "K",
+    "connectivity": "disconnected",
+    "heroHand": "top-pair",
+    "heroDraw": "none",
+    "turn": "brick"
+   },
+   "potType": "3BP",
+   "heroIP": false,
+   "stackBB": 200,
+   "profile": "tilted",
+   "heroPos": "BB",
+   "villainPos": "BTN",
+   "flop": [
+    "2h",
+    "Kd",
+    "7d"
+   ],
+   "hero": [
+    "Ad",
+    "Kh"
+   ],
+   "exploitability": 0.0025,
+   "iterations": 50,
+   "sizes": [
+    1,
+    1
+   ],
+   "rangeDrill": true
+  },
+  {
    "id": "3BP-BBvUTG-100bb-4c5hTd-zltjn",
    "file": "3BP-BBvUTG-100bb-4c5hTd-zltjn.json",
    "tags": [
@@ -861,6 +911,56 @@
    "sizes": [
     1,
     1
+   ],
+   "rangeDrill": true
+  },
+  {
+   "id": "3BP-UTG+1vHJ-200bb-Td3d9s-1rwzzxm",
+   "file": "3BP-UTG+1vHJ-200bb-Td3d9s-1rwzzxm.json",
+   "tags": [
+    "3BP",
+    "OOP",
+    "200bb",
+    "pro",
+    "two-tone",
+    "wet"
+   ],
+   "facets": {
+    "potType": "3BP",
+    "position": "OOP",
+    "role": "caller",
+    "matchup": "MPvEP",
+    "stack": "200bb",
+    "spr": "4-8",
+    "profile": "pro",
+    "suits": "two-tone",
+    "pairing": "unpaired",
+    "highCard": "J-T",
+    "connectivity": "gapped",
+    "heroHand": "top-pair",
+    "heroDraw": "none",
+    "turn": "pairs-board"
+   },
+   "potType": "3BP",
+   "heroIP": false,
+   "stackBB": 200,
+   "profile": "pro",
+   "heroPos": "UTG+1",
+   "villainPos": "HJ",
+   "flop": [
+    "Td",
+    "3d",
+    "9s"
+   ],
+   "hero": [
+    "Tc",
+    "Ac"
+   ],
+   "exploitability": 0.0034,
+   "iterations": 125,
+   "sizes": [
+    0.3,
+    0.7
    ],
    "rangeDrill": true
   },
@@ -2744,7 +2844,7 @@
     0.3,
     0.7
    ],
-   "rangeDrill": false
+   "rangeDrill": true
   },
   {
    "id": "SRP-LJvHJ-200bb-KcJh9c-1upsd3a",
