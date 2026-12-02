@@ -47,6 +47,9 @@ Static, no-build, dependency-free web app (vanilla ES modules) for 9-handed $1/$
 ## Known gaps (update when closed)
 
 - No limped pots in the bank and few 200bb SRPs: wide ranges need 1.5-5 GB and 15-45 min per solve, beyond cloud session limits. Build locally with `--parallel 1`.
+- Per-hand EVs overstate the loss of actions a hand almost never takes: after that action the hero follows the barely-trained average strategy downstream (e.g. AKo checking a 4BP flop shows a ~30bb loss, ~5bb with a best response). Fix: export hero per-hand EVs with the hero best-responding downstream, then `npm run bank -- --rebuild`.
+- Deep 4-bets can leave almost nothing behind (SPR <0.2, e.g. $5 into $393): the generator should snap them to all-in, which changes scenario replay, so it needs a bank rebuild too.
+- The bank is about half 4-bet pots and reps pick scenarios uniformly; live $1/$2 is mostly SRPs and limped pots.
 - Range reps cover flop decisions only (per-hand EVs are exported for hero flop nodes, not turn/river).
 - Preflop ranges entering the flop come from charts, not a preflop solve; 200bb charts are rule-adjusted 100bb charts.
-- One bet size per player per street in the solved strategy. Other sizes are locked: the villain's reply to them is solved as if the hero's whole range took that size, so a locked size can show a higher EV than the solution (about 16% of hands at nodes with locked sizes, by more than 1% pot) and the drills grade choosing it as Best. The coach and evals treat them as not better than the solution.
+- One bet size per player per street in the solved strategy. Other sizes are locked: the villain's reply to them is solved as if the hero's whole range took that size, so a locked size can show a much higher EV than the solution (16-46% of hands at nodes with locked sizes, by more than 1% pot). Drills grade choosing one as Off-solution, and the coach and evals treat them as not better than the solution.

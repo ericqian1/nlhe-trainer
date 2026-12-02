@@ -66,6 +66,8 @@ test('rep nodes, dealing and grading', () => {
     const best = gradeRep(sol, rep, hand.combo, g.best);
     assert.strictEqual(best.grade, 'Best');
     assert.ok(g.loss >= -1e-9);
+    const lk = node.locked.findIndex(Boolean);
+    if (lk >= 0) assert.strictEqual(gradeRep(sol, rep, hand.combo, lk).grade, 'Off-solution', 'a locked size is never graded Best');
   }
 });
 

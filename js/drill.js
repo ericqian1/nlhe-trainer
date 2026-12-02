@@ -24,6 +24,11 @@ export const GRADES = [
   { name: 'Inaccuracy', max: 0.08 },
   { name: 'Mistake', max: Infinity },
 ];
+// A size outside the solved strategy (locked) isn't graded against the solution: its EV
+// assumes the villain answers as if the hero's whole range took it, so it can look better
+// than the solution's size. It gets its own grade and its loss is never negative.
+export const OFF_SOLUTION = 'Off-solution';
+
 export function gradeFor(loss, pot) {
   const share = loss / Math.max(pot, 1);
   return GRADES.find((g) => share <= g.max || (g.name === 'Best' && loss <= 0.2)).name;
@@ -148,7 +153,7 @@ export class Drill {
       d.ev = view.ev;
       d.best = best;
       d.loss = Math.max(0, view.ev[best] - view.ev[idx]);
-      d.grade = gradeFor(d.loss, pot);
+      d.grade = n.locked[idx] ? OFF_SOLUTION : gradeFor(d.loss, pot);
     }
     if (view.xev) {
       const best = bestAction(view.xev, n.locked);
@@ -316,7 +321,7 @@ export class Drill {
     let text;
     if (t === 'check') text = v('check', 'checks');
     else if (t === 'fold') text = v('fold', 'folds');
-    else if (t === 'call') text = `${v('call', 'calls')} $${amt}`;
+    else if (t === 'call') text = `${v('call', 'calls')} $${n.to[a] - n.c[p]}`;
     else if (t === 'bet') text = `${v('bet', 'bets')} $${amt}`;
     else if (t === 'raise') text = `${v('raise', 'raises')} to $${amt}`;
     else text = `${v('go', 'goes')} all-in for $${amt}`;

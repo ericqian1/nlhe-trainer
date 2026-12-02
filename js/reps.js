@@ -10,7 +10,7 @@
 
 import { comboEVs, comboStrategy } from './bank.js';
 import { COMBOS, idToCard } from './solver.js';
-import { gradeFor, bestAction } from './drill.js';
+import { gradeFor, bestAction, OFF_SOLUTION } from './drill.js';
 
 const MIN_LINE = 0.02; // ignore lines the hero's range reaches less than 2% of the time
 
@@ -97,7 +97,7 @@ export function gradeRep(sol, rep, combo, a) {
   const pot = sol.pot + node.c[0] + node.c[1];
   const best = bestAction(ev, node.locked);
   const loss = Math.max(0, ev[best] - ev[a]);
-  const res = { ev, probs, best, loss, grade: gradeFor(loss, pot), pot };
+  const res = { ev, probs, best, loss, grade: node.locked[a] ? OFF_SOLUTION : gradeFor(loss, pot), pot };
   if (xev) {
     res.xev = xev;
     res.xbest = bestAction(xev, node.locked);

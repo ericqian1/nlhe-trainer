@@ -16,7 +16,7 @@ The person trains in the app; you read their record and steer. Your advice must 
 ## During and after a block
 
 - Re-run `npm run profile` and compare with the start: say what improved, what didn't, and the next focus. Keep it to a few lines.
-- To explain a graded spot, read it from the bank: `data/bank/<scenario>.json` with `js/bank.js#loadSolution` and `js/bank.js#comboEVs` (node index and hand are in the history record). Quote the EVs and frequencies, then give the reason in poker terms (range advantage, blockers, SPR, protection, bluff-catchers). If your reasoning disagrees with the solver, say the solver is the reference and check the solver-accuracy skill's known approximations before suggesting a bug.
+- To explain a graded spot, read it from the bank: `data/bank/<scenario>.json` with `js/bank.js#loadSolution` and `js/bank.js#comboEVs` (range-rep records carry `node` and `handCards`; full-hand records carry `street` and `handCards` but no node, and only flop nodes have per-hand EVs, so explain later streets from the solver tab). Quote the EVs and frequencies, then give the reason in poker terms (range advantage, blockers, SPR, protection, bluff-catchers). If your reasoning disagrees with the solver, say the solver is the reference and check the solver-accuracy skill's known approximations before suggesting a bug.
 - If their leak spot is thin in the bank (`docs/coverage.md`, or few matching scenarios in the app), make spots for it: `npm run profile -- --plan 10`, then follow the generate-scenarios skill with that plan (`--dry-run` first). Solved spots go to the shared bank (`data/bank/`) and help everyone; the history stays local.
 
 ## Rules

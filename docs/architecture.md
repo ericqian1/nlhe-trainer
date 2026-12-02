@@ -65,7 +65,7 @@ Spec: `{ pot, heroIP, stackBB, profile, seed, texture?, flop?, require?, note? }
 
 ## Drills
 
-- Full hands (`js/drill.js#Drill`): preflop graded vs the Pro chart, then flop/turn/river vs the solution; villain plays the solution skewed by profile (`js/tendencies.js`). Grades by EV loss share of pot: Best ≤1%, Good ≤3%, Inaccuracy ≤8%, else Mistake (`js/drill.js#GRADES`).
+- Full hands (`js/drill.js#Drill`): preflop graded vs the Pro chart, then flop/turn/river vs the solution; villain plays the solution skewed by profile (`js/tendencies.js`). Grades by EV loss share of pot: Best ≤1%, Good ≤3%, Inaccuracy ≤8%, else Mistake (`js/drill.js#GRADES`); a locked size is graded `js/drill.js#OFF_SOLUTION`.
 - Range reps (`js/reps.js`): `repNodes` lists hero flop nodes reached by ≥2% of the range, `dealHand` draws a hand from the hero's range narrowed by the line, `gradeRep` grades with that hand's EVs. `RepScheduler` is a Leitner scheduler counted in reps (`BOX_GAPS`), with missed hands re-dealt 4 reps later; state in localStorage `nlhe-trainer:reps:v1`.
 
 ## Cost model

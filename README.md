@@ -57,7 +57,7 @@ A hand may appear in only one column per row; `npm test` checks this.
 
 The **Drills** tab deals a full 9-handed hand: preflop is played from the charts (your preflop decisions are graded as on the Pre-Flop tab), the pot narrows to you and one villain, then you play flop, turn and river against that villain.
 
-- Every postflop decision is graded against a range-vs-range solve of the spot: **Best** (loses ≤1% of the pot vs the solution), **Good** (≤3%), **Inaccuracy** (≤8%) or **Mistake**.
+- Every postflop decision is graded against a range-vs-range solve of the spot: **Best** (loses ≤1% of the pot vs the solution), **Good** (≤3%), **Inaccuracy** (≤8%) or **Mistake**. A size outside the solved strategy is graded **Off-solution** (its EV assumes the villain doesn't adjust to it).
 - Next to the GTO answer the card shows the best action **vs the villain's profile**: a best response to the solved strategy skewed by that profile's tendencies (casual calls too much, omc folds without a strong hand, tilted over-bluffs and over-calls).
 - You may pick any size: check/fold, 30%, 70%, 100%, 150% pot or all-in. The solution uses fold/check plus **one** size per player (the size its quick pre-solve uses most). Other sizes stay in the tree with the opponent's responses solved, so off-size choices are graded with a real EV.
 - Filter the bank by pot type (limped, SRP, 3-bet, 4-bet), position (IP/OOP), stack depth, villain profile and flop texture.

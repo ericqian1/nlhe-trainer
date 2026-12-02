@@ -531,3 +531,8 @@ button.link { background: none; border: none; padding: 0 0.3em; cursor: pointer;
 .leaks ul { margin: 4px 0; padding-left: 18px; }
 .linkish { background: none; border: 0; padding: 0; color: var(--accent); text-decoration: underline; cursor: pointer; font-size: inherit; }
 .preflop-line { margin: 6px 0 0; }
+
+.table-scroll { overflow-x: auto; max-width: 100%; }
+.ev-table td.locked { color: var(--muted); }
+.card { min-width: 0; }
+#drill-feedback, #drill-table, #drill-actions { min-width: 0; }

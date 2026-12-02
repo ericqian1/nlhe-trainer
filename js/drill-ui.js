@@ -510,7 +510,9 @@ function lineText(R) {
   return R.rep.path.map((p) => {
     const node = sol.nodes[p.node];
     const label = actionLabels(node, sol.pot)[p.a];
-    return `${p.who === 'hero' ? 'You' : 'Villain'} ${label.toLowerCase()}`;
+    const l = label.toLowerCase();
+    if (p.who === 'hero') return `You ${l}`;
+    return `Villain ${/^all-in/.test(l) ? `goes ${l}` : l.replace(/^(check|bet|raise|call|fold)\b/, '$1s')}`;
   });
 }
 
@@ -582,16 +584,18 @@ function renderRepFeedback() {
     .map((a) => `${labels[a]} ${Math.round(g.probs[a] * 100)}%`).join(' · ');
   const reach = R.rep.heroReach.map((x, i) => x * sol.weights[sol.heroP][i]);
   const prof = R.scn.profile;
-  const evRow = (vals, best) => node.t.map((_, a) => h('td', { class: a === best ? 'best' : a === R.chosen ? 'chosen' : '' }, `${(vals[a] / BB).toFixed(1)}`));
+  const evRow = (vals, best) => node.t.map((_, a) => h('td', { class: [a === best ? 'best' : a === R.chosen ? 'chosen' : '', node.locked[a] ? 'locked' : ''].join(' ').trim() }, `${(vals[a] / BB).toFixed(1)}${node.locked[a] ? '*' : ''}`));
   fill($('#drill-feedback'), h('div', { class: `card fb ${GRADE_CLASS[g.grade] || ''}` },
     h('div', { class: 'fb-head' }, h('span', { class: 'verdict' }, g.grade), h('span', { class: 'muted' }, `flop · ${labels[R.chosen]} · ${keyOf(R.hand.cards)}`)),
     h('p', null, h('strong', null, 'GTO '), gto || '—'),
-    h('p', null, g.loss >= 0.1 ? `EV loss ${bbs(g.loss)} · best ${labels[g.best]}` : 'Highest-EV option.'),
-    g.xev && prof !== 'pro' ? h('p', null, h('strong', null, `vs ${PROFILES[prof].label} `), labels[g.xbest], g.xloss >= 0.1 ? ` (+${bbs(g.xloss)} over yours)` : ' (yours)') : prof !== 'pro' ? h('p', { class: 'muted' }, `vs ${PROFILES[prof].label}: they never play this line, so GTO is the reference.`) : null,
-    h('table', { class: 'ev-table small' },
+    h('p', null, lossLine(g, labels, R.chosen, node.locked)),
+    g.xev && prof !== 'pro' ? h('p', null, h('strong', null, `vs ${PROFILES[prof].label} `), xLine(g.xbest, g.xloss, R.chosen, labels))
+      : prof !== 'pro' ? h('p', { class: 'muted' }, `vs ${PROFILES[prof].label}: no read here (they rarely play this line, or your cards block the hands that do), so GTO is the reference.`) : null,
+    h('div', { class: 'table-scroll' }, h('table', { class: 'ev-table small' },
       h('tr', null, h('th', null, 'EV (bb)'), node.t.map((_, a) => h('th', null, labels[a]))),
       h('tr', null, h('td', null, 'GTO'), evRow(g.ev, g.best)),
-      g.xev && prof !== 'pro' ? h('tr', null, h('td', null, `vs ${PROFILES[prof].label}`), evRow(g.xev, g.xbest)) : null),
+      g.xev && prof !== 'pro' ? h('tr', null, h('td', null, `vs ${PROFILES[prof].label}`), evRow(g.xev, g.xbest)) : null)),
+    node.locked.some(Boolean) ? h('p', { class: 'muted small' }, '* off-solution size: villain\'s reply isn\'t adjusted to it, so its EV runs high.') : null,
     h('details', null, h('summary', null, 'Your range here'),
       freqBar(rangeOf({ sol, node, reach }), colors, labels, { hide }),
       freqLegend(rangeOf({ sol, node, reach }), colors, labels, { hide }),
@@ -712,7 +716,19 @@ function preCard(f) {
     diverged ? h('p', { class: 'small muted' }, `The scenario continues on its line (${names[line.action]}).`) : null);
 }
 
-const GRADE_CLASS = { Best: 'ok', Good: 'ok', Inaccuracy: 'warn', Mistake: 'bad' };
+const GRADE_CLASS = { Best: 'ok', Good: 'ok', Inaccuracy: 'warn', Mistake: 'bad', 'Off-solution': 'warn' };
+
+// Verdict line under the GTO frequencies.
+function lossLine(g, labels, chosen, locked) {
+  if (locked[chosen]) return `Off-solution size: its EV assumes the villain doesn't adjust to it. Solution: ${labels[g.best]}${g.loss >= 0.1 ? ` (+${bbs(g.loss)})` : ''}.`;
+  return g.loss >= 0.1 ? `EV loss ${bbs(g.loss)} · best ${labels[g.best]}` : 'Highest-EV option.';
+}
+
+// vs-profile line: never call the profile's best play "yours" unless it is.
+function xLine(xbest, xloss, chosen, labels) {
+  if (xbest === chosen) return `${labels[xbest]} (yours)`;
+  return `${labels[xbest]}${xloss >= 0.1 ? ` (+${bbs(xloss)} over yours)` : ' (same EV as yours)'}`;
+}
 
 function postCard(f) {
   if (f.pending || !f.d) return h('div', { class: 'card fb' }, h('p', { class: 'muted' }, `${f.label}…`));
@@ -729,9 +745,8 @@ function postCard(f) {
       h('span', { class: 'verdict' }, d.grade || 'Played'),
       h('span', { class: 'muted' }, `${d.street} · ${d.label}`)),
     h('p', null, h('strong', null, 'GTO '), gto),
-    d.ev ? h('p', null, d.loss >= 0.1 ? `EV loss ${bbs(d.loss)} · best ${labels[d.best]}` : 'Highest-EV option.') : null,
-    d.xev && xprof !== 'pro' ? h('p', null, h('strong', null, `vs ${PROFILES[xprof].label} `),
-      `${labels[d.xbest]}`, d.xloss > 0.005 ? ` (+${bbs(d.xloss)} over yours)` : ' (yours)') : null,
+    d.ev ? h('p', null, lossLine(d, labels, d.chosen, node.locked)) : null,
+    d.xev && xprof !== 'pro' ? h('p', null, h('strong', null, `vs ${PROFILES[xprof].label} `), xLine(d.xbest, d.xloss, d.chosen, labels)) : null,
     h('details', null, h('summary', null, 'Your range here'),
       freqBar(rangeOf(f.snap), colors, labels, { hide }),
       freqLegend(rangeOf(f.snap), colors, labels, { hide }),
