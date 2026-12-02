@@ -547,8 +547,9 @@ function lineText(R) {
     const node = sol.nodes[p.node];
     const label = actionLabels(node, sol.pot)[p.a];
     const l = label.toLowerCase();
-    if (p.who === 'hero') return `You ${l}`;
-    return `Villain ${/^all-in/.test(l) ? `goes ${l}` : l.replace(/^(check|bet|raise|call|fold)\b/, '$1s')}`;
+    if (/^all-in/.test(l)) return `${p.who === 'hero' ? 'you go' : 'villain goes'} all-in for${l.slice(6)}`;
+    if (p.who === 'hero') return `you ${l}`;
+    return `villain ${l.replace(/^(check|bet|raise|call|fold)\b/, '$1s')}`;
   });
 }
 
@@ -582,7 +583,10 @@ function renderRepTable() {
 // ---- table view: an online-style oval table, amounts in bb ---------------------------------
 
 const bbn = (d) => `${Math.round((d / BB) * 10) / 10} bb`;
+// Dollar amounts in UI text, shown in bb like the table: "Bet $24 (30%)" -> "Bet 12 bb (30%)".
+const inBB = (t) => t.replace(/\$(\d+(?:\.\d+)?)/g, (_, x) => bbn(Number(x)));
 const verb = (text) => {
+  if (/all-in/i.test(text)) return 'All-in';
   const w = text.split(' ')[0].replace(/s$/, '');
   return w[0].toUpperCase() + w.slice(1);
 };
@@ -643,7 +647,7 @@ function headsUpTable(scn, { heroCards, villainCards, board, pot, node, heroP, s
 // One line of the action so far: "Preflop: UTG+1 opens to $10, you call · Flop: villain checks".
 function actionLine(parts) {
   return h('p', { class: 'small muted action-line' }, parts.filter((x) => x && x[1]).map(([street, text], i) =>
-    [i ? ' · ' : '', h('strong', null, `${street}: `), text]));
+    [i ? ' · ' : '', h('strong', null, `${street}: `), inBB(text)]));
 }
 
 function postflopTable(scn, d, showVillain) {
@@ -674,14 +678,14 @@ function renderRepActions() {
   const R = st.rep;
   if (!R) return fill(box);
   const node = R.sol.nodes[R.rep.idx];
-  const labels = actionLabels(node, R.sol.pot);
+  const labels = actionLabels(node, R.sol.pot).map(inBB);
   if (R.result) {
     return fill(box, h('div', { class: 'row' },
       h('button', { class: 'primary big', onclick: () => dealRep(repList()) }, 'Next rep ', h('kbd', null, 'Enter'))));
   }
   const facing = node.c[1 - node.p] > node.c[node.p];
   return fill(box,
-    h('div', { class: 'spot-desc' }, `Flop · you to act${facing ? ` · $${node.c[1 - node.p] - node.c[node.p]} to call` : ''}`),
+    h('div', { class: 'spot-desc' }, `Flop · you to act${facing ? ` · ${bbn(node.c[1 - node.p] - node.c[node.p])} to call` : ''}`),
     h('div', { class: 'act-row wrap' }, node.t.map((t, a) => h('button', {
       class: `act ${t === 'fold' ? 'fold' : t === 'call' || t === 'check' ? 'call' : 'raise'}`, onclick: () => repAct(a),
     }, labels[a], ' ', h('kbd', null, String(a + 1))))));
@@ -692,7 +696,7 @@ function renderRepFeedback() {
   if (!R || !R.result) return fill($('#drill-feedback'));
   const { sol, result: g } = R;
   const node = sol.nodes[R.rep.idx];
-  const labels = actionLabels(node, sol.pot);
+  const labels = actionLabels(node, sol.pot).map(inBB);
   const colors = actionColors(node);
   const hide = node.locked;
   const gto = node.t.map((_, a) => a).filter((a) => !node.locked[a] && g.probs[a] >= 0.01)
@@ -816,15 +820,15 @@ function renderActions() {
   const n = d.current;
   return fill(box,
     h('div', { class: 'spot-desc' }, `${STREETS[d.street][0].toUpperCase()}${STREETS[d.street].slice(1)} · you to act`,
-      n.c[1 - n.p] > n.c[n.p] ? ` · $${n.c[1 - n.p] - n.c[n.p]} to call` : ''),
+      n.c[1 - n.p] > n.c[n.p] ? ` · ${bbn(n.c[1 - n.p] - n.c[n.p])} to call` : ''),
     h('div', { class: 'act-row wrap' }, d.options().map((o, i) =>
-      h('button', { class: `act ${o.kind === 'fold' ? 'fold' : o.kind === 'call' || o.kind === 'check' ? 'call' : 'raise'}`, onclick: () => heroPostflop(o) }, o.label, ' ', h('kbd', null, String(i + 1))))));
+      h('button', { class: `act ${o.kind === 'fold' ? 'fold' : o.kind === 'call' || o.kind === 'check' ? 'call' : 'raise'}`, onclick: () => heroPostflop(o) }, inBB(o.label), ' ', h('kbd', null, String(i + 1))))));
 }
 
 function resultText(r) {
   const amt = (x) => {
     const a = Math.abs(x);
-    return `$${a < 10 ? a.toFixed(2).replace(/\.00$/, '') : Math.round(a)} (${bbs(a)})`;
+    return `${bbn(a)} ($${a < 10 ? a.toFixed(2).replace(/\.00$/, '') : Math.round(a)})`;
   };
   const how = r.showdown ? (r.heroWins === 0.5 ? 'Split pot at showdown' : 'At showdown') : r.heroWins ? 'Villain folds' : 'You fold';
   return `${how}: you ${r.net >= 0 ? 'win' : 'lose'} ${amt(r.net)}.`;
@@ -835,11 +839,11 @@ function preflopButtons() {
   const target = ctx.canRaise ? targetRaise(ctx).to : null;
   const callName = ctx.checkOption ? 'Check' : ctx.level === 1 ? (ctx.pos === 'SB' ? 'Complete' : 'Limp') : 'Call';
   return [
-    h('div', { class: 'spot-desc' }, `Preflop · ${ctx.pos} · pot $${ctx.pot}${ctx.toCall ? ` · $${ctx.toCall} to call` : ''}`),
+    h('div', { class: 'spot-desc' }, `Preflop · ${ctx.pos} · pot ${bbn(ctx.pot)}${ctx.toCall ? ` · ${bbn(ctx.toCall)} to call` : ''}`),
     h('div', { class: 'act-row' },
       ctx.checkOption ? null : h('button', { class: 'act fold', onclick: () => preStep({ action: 'fold' }) }, 'Fold ', h('kbd', null, 'F')),
-      h('button', { class: 'act call', onclick: () => preStep({ action: 'call' }) }, `${callName}${ctx.toCall ? ` $${ctx.toCall}` : ''} `, h('kbd', null, 'C')),
-      target ? h('button', { class: 'act raise', onclick: () => preStep({ action: 'raise', raiseTo: target }) }, `Raise to $${target} `, h('kbd', null, 'R')) : null),
+      h('button', { class: 'act call', onclick: () => preStep({ action: 'call' }) }, `${callName}${ctx.toCall ? ` ${bbn(ctx.toCall)}` : ''} `, h('kbd', null, 'C')),
+      target ? h('button', { class: 'act raise', onclick: () => preStep({ action: 'raise', raiseTo: target }) }, `Raise to ${bbn(target)} `, h('kbd', null, 'R')) : null),
   ];
 }
 
@@ -882,7 +886,7 @@ function postCard(f) {
   if (f.pending || !f.d) return h('div', { class: 'card fb' }, h('p', { class: 'muted' }, `${f.label}…`));
   const d = f.d;
   const node = f.snap.node;
-  const labels = actionLabels(node, f.snap.pot);
+  const labels = actionLabels(node, f.snap.pot).map(inBB);
   const colors = actionColors(node);
   const hide = node.locked;
   const gto = d.probs ? node.t.map((_, a) => a).filter((a) => !node.locked[a] && d.probs[a] >= 0.01)
