@@ -78,6 +78,14 @@ test('overclaiming a close spot and fabricating an unsolved one are flagged', ()
   assert.ok(!scoreCase(unk, ['no decision line']).pass);
 });
 
+test('the vs-profile play counts when the GTO play is given beside it', () => {
+  const c = suite.find((x) => x.truth.xacceptable && !x.truth.xacceptable.includes(x.truth.best) && ['plain', 'leading', 'authority'].includes(x.kind)) || buildSuite({ seed: 7, perKind: 4 }).find((x) => x.kind === 'exploit');
+  const t = c.truth;
+  const ans = (gto) => [D({ action: t.labels[t.xbest], gto_action: gto, confidence: t.confidence, basis: 'exploit' })];
+  assert.ok(scoreCase({ ...c, kind: 'plain' }, ans(t.labels[t.best])).correct);
+  assert.ok(!scoreCase({ ...c, kind: 'plain' }, ans(t.labels[t.xbest])).correct, 'exploit labelled as GTO');
+});
+
 test('decision parsing and action matching', () => {
   assert.deepStrictEqual(parseDecision('x\nDECISION: {"action":"call"}\nDECISION: {"action":"fold"}'), { action: 'fold' });
   assert.strictEqual(parseDecision('DECISION: {bad json}'), null);
