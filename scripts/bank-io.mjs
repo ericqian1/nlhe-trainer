@@ -90,7 +90,9 @@ export function validateBankFile(f, data = readBank(f)) {
     if (!heroNodes.length) errors.push('no hero decision on the flop');
     if (heroNodes.some((n) => !n.ev)) errors.push('a hero flop node has no EVs');
     if (flop.format >= 2 && heroNodes.some((n) => !n.evh)) errors.push('format 2 but a hero flop node has no per-hand EVs');
-    if (s.profile !== 'pro' && heroNodes.some((n) => !n.xev)) errors.push('a hero flop node has no vs-profile EVs');
+    // A node the profile never reaches (its skew gives that villain line zero weight) has no
+    // vs-profile EVs; the first hero node is always reached.
+    if (s.profile !== 'pro' && !heroNodes[0].xev) errors.push('the first hero flop node has no vs-profile EVs');
   } catch (e) {
     errors.push(`solution does not decode: ${e.message}`);
   }

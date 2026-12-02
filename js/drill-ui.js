@@ -587,7 +587,7 @@ function renderRepFeedback() {
     h('div', { class: 'fb-head' }, h('span', { class: 'verdict' }, g.grade), h('span', { class: 'muted' }, `flop · ${labels[R.chosen]} · ${keyOf(R.hand.cards)}`)),
     h('p', null, h('strong', null, 'GTO '), gto || '—'),
     h('p', null, g.loss >= 0.1 ? `EV loss ${bbs(g.loss)} · best ${labels[g.best]}` : 'Highest-EV option.'),
-    g.xev && prof !== 'pro' ? h('p', null, h('strong', null, `vs ${PROFILES[prof].label} `), labels[g.xbest], g.xloss >= 0.1 ? ` (+${bbs(g.xloss)} over yours)` : ' (yours)') : null,
+    g.xev && prof !== 'pro' ? h('p', null, h('strong', null, `vs ${PROFILES[prof].label} `), labels[g.xbest], g.xloss >= 0.1 ? ` (+${bbs(g.xloss)} over yours)` : ' (yours)') : prof !== 'pro' ? h('p', { class: 'muted' }, `vs ${PROFILES[prof].label}: they never play this line, so GTO is the reference.`) : null,
     h('table', { class: 'ev-table small' },
       h('tr', null, h('th', null, 'EV (bb)'), node.t.map((_, a) => h('th', null, labels[a]))),
       h('tr', null, h('td', null, 'GTO'), evRow(g.ev, g.best)),
