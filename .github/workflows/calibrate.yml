@@ -4,7 +4,8 @@ name: Preflop calibration
 # (scripts/calibrate.mjs; see docs/architecture.md, "Preflop solver"):
 #   1. preflop: solve 100bb and 200bb with the current model (data/preflop/realization.json,
 #      or the default guess), writing the charts and the ranges entering each calibration line;
-#   2. flops: one job per depth x line solves sampled flops with those ranges;
+#   2. flops: one job per depth x line (limped pots: several jobs, one flop at a time)
+#      solves sampled flops with those ranges;
 #   3. fit: fit the model, re-solve both depths with it, test, and commit data/preflop.
 # Run it again for the next round; stop when the fitted model and charts stop moving.
 # Triggers: a push whose head commit message contains [calibrate], or a manual dispatch.
@@ -71,11 +72,11 @@ jobs:
         with:
           name: lines-${{ matrix.depth }}
           path: data/preflop
-      - run: node scripts/calibrate.mjs run --depth ${{ matrix.depth }} --line ${{ matrix.line }} --flops ${{ matrix.flops }} --parallel ${{ matrix.parallel }}
+      - run: node scripts/calibrate.mjs run --depth ${{ matrix.depth }} --line ${{ matrix.line }} --flops ${{ matrix.flops }} --parallel ${{ matrix.parallel }} --part ${{ matrix.part }} --parts ${{ matrix.parts }} --seed ${{ github.run_number }}
       - uses: actions/upload-artifact@v4
         with:
-          name: cal-${{ matrix.depth }}-${{ matrix.line }}
-          path: data/preflop/calibration/${{ matrix.depth }}-${{ matrix.line }}.json
+          name: cal-${{ matrix.depth }}-${{ matrix.line }}-${{ matrix.part }}
+          path: data/preflop/calibration/${{ matrix.depth }}-${{ matrix.line }}.s${{ github.run_number }}*.json
           retention-days: 3
 
   fit:

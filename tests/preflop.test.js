@@ -90,29 +90,46 @@ test('200bb: the 5-bet is a 200bb shove', () => {
   assert.equal(n.toCall, 150);
 });
 
-test('realization shrinks with SPR and vanishes all-in', () => {
-  assert.deepEqual(realization(0), { lambda: 0, mu: 0, kappa: [0, 0, 0, 0] });
-  assert.ok(realization(2).lambda < realization(10).lambda);
+test('realization grows with SPR and vanishes all-in', () => {
+  assert.ok(realization(0).every((c) => c === 0));
+  assert.ok(realization(2)[0] < realization(10)[0]);
+  // A fitted model lists its terms by name; a term it lacks counts as 0.
+  assert.deepEqual(realization(5, { terms: ['pair'], bases: [1], coef: [[0.6]] }), [0, 0, 0, 0, 0, 0, 0.5, 0]);
 });
 
 // Convergence and chart output on the real equity table (heads-up pots only
 // would be faster, but the full tree is still a few seconds per iteration).
 const eqFile = new URL('../data/preflop/equity.json', import.meta.url);
+const eq = Float64Array.from(JSON.parse(fs.readFileSync(eqFile, 'utf8')).equity);
+const solver = new PreflopSolver({ stack: 100, eq });
+const mean = (v) => v.reduce((x, y, h) => x + y * [6, 4, 12][CLASSES[h].length === 2 ? 0 : CLASSES[h][2] === 's' ? 1 : 2], 0) / 1326;
+// Sum of every seat's value at a terminal, with uneven ranges for the players in it.
+const total = (t) => {
+  const reach = Array.from({ length: 9 }, (_, p) => Float64Array.from({ length: 169 }, (_, h) => ((h * 7 + p * 13) % 10) / 10));
+  return [...Array(9).keys()].reduce((x, p) => x + mean(solver.terminal(t, p, reach)), 0);
+};
+
 test('zero-sum heads-up showdowns', () => {
-  const eq = Float64Array.from(JSON.parse(fs.readFileSync(eqFile, 'utf8')).equity);
-  const s = new PreflopSolver({ stack: 100, eq });
   // BTN opens, SB folds, BB calls: a heads-up showdown terminal.
-  let ts = child(foldTo({ root: s.root }, 'BTN'), RAISE);
+  let ts = child(foldTo({ root: solver.root }, 'BTN'), RAISE);
   while (POSITIONS[ts.player] !== 'BB') ts = child(ts, FOLD);
   ts = child(ts, CALL);
   assert.ok(ts.terminal);
+  assert.equal(ts.aggr, 6);
+  assert.ok(Math.abs(total(ts)) < 1e-4, `sum ${total(ts)}`);
   const reach = Array.from({ length: 9 }, () => new Float64Array(169).fill(1));
-  const mean = (v) => v.reduce((x, y, h) => x + y * [6, 4, 12][CLASSES[h].length === 2 ? 0 : CLASSES[h][2] === 's' ? 1 : 2], 0) / 1326;
-  const btn = mean(s.terminal(ts, 6, reach));
-  const bb = mean(s.terminal(ts, 8, reach));
-  const folded = [0, 1, 2, 3, 4, 5, 7].reduce((x, p) => x + mean(s.terminal(ts, p, reach)), 0);
-  assert.ok(Math.abs(btn + bb + folded) < 1e-4, `sum ${btn + bb + folded}`);
-  assert.ok(btn > bb + 0.5, 'in position realizes more of the pot');
+  assert.ok(mean(solver.terminal(ts, 6, reach)) > mean(solver.terminal(ts, 8, reach)) + 0.5, 'in position with the initiative realizes more');
+});
+
+test('zero-sum 3-way showdowns', () => {
+  // CO opens, BTN calls, SB folds, BB calls.
+  let t = child(foldTo({ root: solver.root }, 'CO'), RAISE);
+  t = child(t, CALL);
+  t = child(t, FOLD);
+  t = child(t, CALL);
+  assert.ok(t.terminal);
+  assert.equal(t.active, (1 << 5) | (1 << 6) | (1 << 8));
+  assert.ok(Math.abs(total(t)) < 1e-4, `sum ${total(t)}`);
 });
 
 test('chart cells round and never exceed 1', () => {

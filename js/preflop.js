@@ -5,11 +5,11 @@
 //   * Hands are the 169 classes. Card removal between the players still in
 //     a pot is exact on average (COMPAT: compatible combos of j given a combo
 //     of i); folded players' hands are treated as independent of ours.
-//   * Postflop is not played: a pot that sees a flop pays each player their
-//     share of the pot from preflop equity, adjusted for position and
-//     playability by an equity-realization model that shrinks with SPR
-//     (heads-up shares stay zero-sum). Multiway shares use pairwise shares
-//     (independence approximation).
+//   * Postflop is not played: a pot that sees a flop pays each player a share
+//     of the pot from preflop equity, adjusted by an equity-realization model
+//     (position, initiative, hand strength, playability) fitted to our own
+//     postflop solves (scripts/calibrate.mjs). Zero-sum; 3-way pots combine
+//     pairwise shares.
 //   * Tree: fold / call / raise at every decision. Opens are 5bb, the SB can
 //     limp, the BB can iso-raise a limp (6bb); 3-bet (4 + callers) x, 4-bet
 //     (2.5 + 0.5 x callers) x, then all-in; a raise leaving under 25% of the
@@ -39,7 +39,7 @@ const rankOf = (r) => 12 - RANK_ORDER.indexOf(r); // A = 12 ... 2 = 0
 
 // Playability features: what, beyond raw equity, decides how much of its
 // equity a hand realizes postflop. Realization differences between two hands
-// are weighted per feature (REALIZATION kappas, fitted by scripts/calibrate.mjs).
+// are weighted per feature (REALIZATION, fitted by scripts/calibrate.mjs).
 export const FEATURES = ['suited', 'connected', 'pair', 'high'];
 export function features(key) {
   const hi = rankOf(key[0]);
@@ -110,23 +110,40 @@ export function equityTable(rng, trials = 20000, onRow) {
 
 // ---- equity realization ------------------------------------------------------------
 
-// Heads-up pot share of hand i (player p) vs j (player o) with raw equity e:
-//   e + e(1-e) * (lambda * (p in position ? 1 : -1) + mu * (2e - 1) + sum_f kappa_f * (F_f(i) - F_f(j)))
-// lambda: position; mu: strong hands get paid, weak ones fold (realization
-// sharpens with equity); kappa: playability features. Zero-sum by construction. Each parameter grows with the stack-to-pot ratio
-// behind, as max * spr / (spr + half); all-in pots pay raw equity. The default
-// is a guess; data/preflop/realization.json (fitted from postflop solves by
-// scripts/calibrate.mjs) replaces it.
+// Heads-up pot share of hand i (player p) vs hand j (player o), raw equity e:
+//   share = e + sum_k c_k(spr) * T_k
+// with terms T_k (each flips sign from o's side, so shares stay zero-sum):
+//   position    +1 if p is in position, -1 if o is
+//   initiative  +1 if p made the last preflop raise, -1 if o did, 0 in a limped pot
+//   sharpen     2e - 1             (strong hands get paid, weak ones fold)
+//   sharpen3    (2e - 1)^3
+//   suited, connected, pair, high: F_f(i) - F_f(j) (FEATURES)
+// A share can leave [0, 1]: a hand that wins stacks wins more than the pot.
+// Each coefficient is a mix of two curves in the stack-to-pot ratio behind,
+//   c_k(spr) = sum_b coef[k][b] * spr / (spr + BASES[b]),
+// so all-in pots pay raw equity. The default is a guess; data/preflop/realization.json
+// (fitted to postflop solves by scripts/calibrate.mjs) replaces it.
+export const TERMS = ['position', 'initiative', 'sharpen', 'sharpen3', ...FEATURES];
+export const BASES = [1, 8];
 export const REALIZATION = {
   source: 'default (unfitted guess)',
-  lambda: { max: 0.3, half: 4 },
-  mu: { max: 0, half: 4 },
-  kappa: [{ max: 0.12, half: 8 }, { max: 0.12, half: 8 }, { max: 0.14, half: 8 }, { max: 0, half: 8 }],
+  terms: TERMS,
+  bases: BASES,
+  coef: [[0, 0.15], [0, 0.08], [0, 0.15], [0, 0], [0, 0.15], [0, 0.08], [0, 0.4], [0, 0.2]],
 };
-const curve = (c, spr) => (c.max * spr) / (spr + c.half);
+// Coefficients c_k at one stack-to-pot ratio.
 export function realization(spr, model = REALIZATION) {
-  if (!(spr > 0)) return { lambda: 0, mu: 0, kappa: model.kappa.map(() => 0) };
-  return { lambda: curve(model.lambda, spr), mu: model.mu ? curve(model.mu, spr) : 0, kappa: model.kappa.map((c) => curve(c, spr)) };
+  const bases = model.bases || BASES;
+  return TERMS.map((term, k) => {
+    const row = model.coef[model.terms.indexOf(term)];
+    if (!row || !(spr > 0)) return 0;
+    return row.reduce((sum, c, b) => sum + (c * spr) / (spr + bases[b]), 0);
+  });
+}
+// The terms for one hand pair; d = position sign, a = initiative sign.
+export function termValues(e, Fi, Fj, d, a) {
+  const x = 2 * e - 1;
+  return [d, a, x, x * x * x, ...Fi.map((f, k) => f - Fj[k])];
 }
 
 // ---- tree --------------------------------------------------------------------------
@@ -146,7 +163,7 @@ function initial(stack) {
   const inv = new Float64Array(9);
   inv[SB] = 0.5;
   inv[BB] = 1;
-  return { inv, folded: 0, vol: 0, level: 0, bet: 1, toAct: 0, pending: 0x1ff, limped: 0, callers: 0, lastRaiseTo: 1, stack, allin: false };
+  return { inv, folded: 0, vol: 0, level: 0, bet: 1, toAct: 0, pending: 0x1ff, limped: 0, callers: 0, lastRaiseTo: 1, stack, allin: false, aggr: -1 };
 }
 
 function raiseTarget(st) {
@@ -214,6 +231,7 @@ function apply(st, i, a) {
     s.inv[i] = to;
     s.bet = to;
     s.lastRaiseTo = to;
+    s.aggr = i;
     s.callers = 0;
     s.allin = to >= st.stack;
     s.level = st.level + 1;
@@ -240,7 +258,7 @@ export function buildTree(stack) {
       terminals++;
       const pot = st.inv.reduce((x, y) => x + y, 0);
       const behind = st.stack - st.bet;
-      return { terminal: true, inv: st.inv, active: alive, pot, spr: behind / pot };
+      return { terminal: true, inv: st.inv, active: alive, pot, spr: behind / pot, aggr: st.aggr };
     }
     const i = nextToAct(st, from);
     // Facing no bet with nothing to decide (e.g. pending but all matched by a check).
@@ -278,40 +296,38 @@ export class PreflopSolver {
       node.regret = new Float64Array(A * N);
       node.sum = new Float64Array(A * N);
     }
-    // Matrices with card removal folded in, normalised so a full range has mass 1.
+    // Matrices with card removal folded in, normalised so a full range has
+    // mass 1: CN (mass), CE (equity) and CT[k] (term k without its sign).
     this.CN = new Float64Array(NN);
     this.CE = new Float64Array(NN);
-    this.CV = new Float64Array(NN);
-    this.CS = new Float64Array(NN);
-    this.CD = FEATURES.map(() => new Float64Array(NN));
+    this.CT = TERMS.map(() => new Float64Array(NN));
     for (let h = 0; h < N; h++) {
       for (let j = 0; j < N; j++) {
         const k = h * N + j;
         const c = COMPAT[k] / 1225;
-        const e = eq[k];
-        const v = e * (1 - e);
         this.CN[k] = c;
-        this.CE[k] = c * e;
-        this.CV[k] = c * v;
-        this.CS[k] = c * v * (2 * e - 1);
-        for (let f = 0; f < FEATURES.length; f++) this.CD[f][k] = c * v * (FEAT[h][f] - FEAT[j][f]);
+        this.CE[k] = c * eq[k];
+        termValues(eq[k], FEAT[h], FEAT[j], 1, 1).forEach((x, t) => (this.CT[t][k] = c * x));
       }
     }
     this.shares = new Map();
   }
 
-  // Card-removal-weighted pot shares for one stack-to-pot ratio and side.
-  shareMatrix(spr, dir, mu, kappa) {
-    const CD = this.CD;
-    const key = `${spr}|${dir}`;
+  // Card-removal-weighted pot shares at one terminal for one opponent:
+  // d = position sign, a = initiative sign (see realization).
+  shareMatrix(spr, d, a) {
+    const key = `${spr}|${d}|${a}`;
     let Q = this.shares.get(key);
     if (!Q) {
-      Q = new Float64Array(NN);
-      for (let k = 0; k < NN; k++) {
-        let x = this.CE[k] + dir * this.CV[k] + mu * this.CS[k];
-        for (let f = 0; f < kappa.length; f++) x += kappa[f] * CD[f][k];
-        Q[k] = x;
-      }
+      const c = realization(spr, this.model);
+      c[0] *= d;
+      c[1] *= a;
+      Q = this.CE.slice();
+      c.forEach((ck, t) => {
+        if (!ck) return;
+        const T = this.CT[t];
+        for (let k = 0; k < NN; k++) Q[k] += ck * T[k];
+      });
       this.shares.set(key, Q);
     }
     return Q;
@@ -363,29 +379,45 @@ export class PreflopSolver {
       v.fill(payoff * fold);
       return v;
     }
-    const { lambda, mu, kappa } = realization(t.spr, this.model);
+    // n-way: share = 1/n + (2/n) * sum over opponents of (pairwise share - 1/2);
+    // heads-up this is the pairwise share, and it is zero-sum for any n.
     const n = opps.length + 1;
-    const scale = 2 ** (n - 1) / n; // equal hands split the pot evenly
-    const share = new Float64Array(N).fill(1);
-    const mass = new Float64Array(N).fill(1);
+    const S = [];
+    const Mo = [];
     for (const o of opps) {
       const r = reach[o];
-      const Q = this.shareMatrix(t.spr, POSTFLOP_RANK[p] > POSTFLOP_RANK[o] ? lambda : -lambda, mu, kappa);
+      const d = POSTFLOP_RANK[p] > POSTFLOP_RANK[o] ? 1 : -1;
+      const a = t.aggr === p ? 1 : t.aggr === o ? -1 : 0;
+      const Q = this.shareMatrix(t.spr, d, a);
       const CN = this.CN;
+      const s = new Float64Array(N);
+      const m = new Float64Array(N);
       for (let h = 0; h < N; h++) {
-        let s = 0;
-        let m = 0;
+        let x = 0;
+        let y = 0;
         const row = h * N;
         for (let j = 0; j < N; j++) {
-          const x = r[j];
-          s += x * Q[row + j];
-          m += x * CN[row + j];
+          const w = r[j];
+          x += w * Q[row + j];
+          y += w * CN[row + j];
         }
-        share[h] *= s;
-        mass[h] *= m;
+        s[h] = x;
+        m[h] = y;
       }
+      S.push(s);
+      Mo.push(m);
     }
-    for (let h = 0; h < N; h++) v[h] = fold * (t.pot * scale * share[h] - t.inv[p] * mass[h]);
+    for (let h = 0; h < N; h++) {
+      let all = 1;
+      for (const m of Mo) all *= m[h];
+      let share = all / n;
+      for (let k = 0; k < S.length; k++) {
+        let others = 1;
+        for (let q = 0; q < Mo.length; q++) if (q !== k) others *= Mo[q][h];
+        share += (2 / n) * (S[k][h] - 0.5 * Mo[k][h]) * others;
+      }
+      v[h] = fold * (t.pot * share - t.inv[p] * all);
+    }
     return v;
   }
 
