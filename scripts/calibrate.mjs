@@ -9,7 +9,7 @@
 //       Writes data/preflop/calibration/<depth>-<line>.s<seed>[.p<part>].json (--part k --parts n
 //       splits a line's flops over several jobs).
 //   node scripts/calibrate.mjs fit
-//       Fit lambda and the feature kappas per line, then their curves in SPR, from every
+//       One weighted regression of the realization terms (js/preflop.js#TERMS) over every
 //       calibration file. Writes data/preflop/realization.json (read by `preflop.mjs solve`).
 //   node scripts/calibrate.mjs matrix
 //       Print the jobs (depth x line) as JSON, for .github/workflows/calibrate.yml.
@@ -21,7 +21,7 @@ import { Worker, isMainThread, parentPort, workerData } from 'node:worker_thread
 import { Solver, chooseSizes, equityMatrix, COMBOS, idToCard, cardToId } from '../js/solver.js';
 import { handKey } from '../js/cards.js';
 import { mulberry32 } from '../js/scenario.js';
-import { CLASSES, N_CLASSES, COMPAT, FEAT, CALIBRATION_LINES, TERMS, BASES, termValues, realization } from '../js/preflop.js';
+import { CLASSES, N_CLASSES, COMPAT, CALIBRATION_LINES, TERMS, BASES, termValues, realization, handStrength } from '../js/preflop.js';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const dir = path.join(root, 'data', 'preflop');
@@ -194,7 +194,7 @@ const aggressorOf = (line) => {
   return raises.length ? raises[raises.length - 1][0] : null;
 };
 
-function design(cal, eq) {
+function design(cal, eq, hs) {
   const rows = [];
   const aggr = aggressorOf(cal.line);
   const basis = BASES.map((h) => cal.spr / (cal.spr + h));
@@ -210,7 +210,7 @@ function design(cal, eq) {
       for (let j = 0; j < N; j++) {
         const x = opp.range[j] * COMPAT[c * N + j];
         if (!x) continue;
-        termValues(eq[c * N + j], FEAT[c], FEAT[j], d, a).forEach((t, k) => (T[k] += x * t));
+        termValues(eq[c * N + j], c, j, d, a, hs).forEach((t, k) => (T[k] += x * t));
         m += x;
       }
       if (m > 0) rows.push({ p, c, x: [...T].flatMap((t) => basis.map((g) => (g * t) / m)) });
@@ -289,12 +289,13 @@ export const RIDGES = [0, 0.01, 0.03, 0.1, 0.3, 1];
 
 function fit() {
   const eq = Float64Array.from(JSON.parse(fs.readFileSync(path.join(dir, 'equity.json'), 'utf8')).equity);
+  const hs = handStrength(eq);
   const files = fs.existsSync(calDir) ? fs.readdirSync(calDir).filter((f) => f.endsWith('.json')).sort() : [];
   if (!files.length) throw new Error('No calibration files: run `calibrate.mjs run` first');
   const cals = files.map((file) => {
     const cal = JSON.parse(fs.readFileSync(path.join(calDir, file), 'utf8'));
     if (!cal.flops[0]?.players) throw new Error(`${file} has no per-flop data: re-run it`);
-    return { file, cal, rows: design(cal, eq) };
+    return { file, cal, rows: design(cal, eq, hs) };
   });
   const scores = RIDGES.map((r) => crossValidate(cals, r));
   const best = scores.reduce((b, s, i) => (s.overall > scores[b].overall ? i : b), 0);

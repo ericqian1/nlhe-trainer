@@ -1,7 +1,7 @@
 // Preflop solver: tree shape, sizing, payoffs and a small convergence check.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { buildTree, PreflopSolver, POSITIONS, COMPAT, CLASSES, spotsFor, chartCells, realization } from '../js/preflop.js';
+import { buildTree, PreflopSolver, POSITIONS, COMPAT, CLASSES, spotsFor, chartCells, realization, TERMS, termValues, handStrength } from '../js/preflop.js';
 
 const idx = (k) => CLASSES.indexOf(k);
 let passed = 0;
@@ -94,7 +94,17 @@ test('realization grows with SPR and vanishes all-in', () => {
   assert.ok(realization(0).every((c) => c === 0));
   assert.ok(realization(2)[0] < realization(10)[0]);
   // A fitted model lists its terms by name; a term it lacks counts as 0.
-  assert.deepEqual(realization(5, { terms: ['pair'], bases: [1], coef: [[0.6]] }), [0, 0, 0, 0, 0, 0, 0.5, 0]);
+  const c = realization(5, { terms: ['pair'], bases: [1], coef: [[0.6]] });
+  assert.deepEqual(c, TERMS.map((t) => (t === 'pair' ? 0.5 : 0)));
+});
+
+test('realization terms flip sign from the other side (zero-sum)', () => {
+  const eq = new Float64Array(CLASSES.length ** 2).fill(0.5);
+  const hs = handStrength(eq);
+  const [i, j] = [CLASSES.indexOf('KK'), CLASSES.indexOf('76s')];
+  const a = termValues(0.8, i, j, 1, 1, hs);
+  const b = termValues(0.2, j, i, -1, -1, hs);
+  a.forEach((x, k) => assert.ok(Math.abs(x + b[k]) < 1e-12, TERMS[k]));
 });
 
 // Convergence and chart output on the real equity table (heads-up pots only

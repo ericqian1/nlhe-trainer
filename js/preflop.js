@@ -116,21 +116,50 @@ export function equityTable(rng, trials = 20000, onRow) {
 //   position    +1 if p is in position, -1 if o is
 //   initiative  +1 if p made the last preflop raise, -1 if o did, 0 in a limped pot
 //   sharpen     2e - 1             (strong hands get paid, weak ones fold)
-//   sharpen3    (2e - 1)^3
 //   suited, connected, pair, high: F_f(i) - F_f(j) (FEATURES)
-// A share can leave [0, 1]: a hand that wins stacks wins more than the pot.
+//   strong      H(i) - H(j), H = max(0, s - 0.55), s = equity vs a random hand
+//               (handStrength): strong hands win more than their equity
+//   premium     the same with max(0, s - 0.7)
+//   pairRank    P(i) - P(j), P = rank / 12 for a pair, else 0
+//   initiativeStrong  initiative sign * (H(i) + H(j)): initiative is worth
+//               more when the hands are strong
+// The hand-level terms are hinges, 0 for hands weaker than about K9o, so hands
+// the calibration ranges rarely hold (trash) fall back to equity and
+// playability instead of an extrapolated curve. Single matchups stay near
+// [0, 1]; an earlier cubic in e left that range on dominated pairs.
+// A share can still leave [0, 1]: a hand that wins stacks wins more than the pot.
 // Each coefficient is a mix of two curves in the stack-to-pot ratio behind,
 //   c_k(spr) = sum_b coef[k][b] * spr / (spr + BASES[b]),
 // so all-in pots pay raw equity. The default is a guess; data/preflop/realization.json
 // (fitted to postflop solves by scripts/calibrate.mjs) replaces it.
-export const TERMS = ['position', 'initiative', 'sharpen', 'sharpen3', ...FEATURES];
+export const TERMS = ['position', 'initiative', 'sharpen', ...FEATURES, 'strong', 'premium', 'pairRank', 'initiativeStrong'];
+// Terms that flip with the position sign d or the initiative sign a.
+export const TERM_SIGN = TERMS.map((t) => (t === 'position' ? 'd' : t.startsWith('initiative') ? 'a' : null));
 export const BASES = [1, 8];
 export const REALIZATION = {
   source: 'default (unfitted guess)',
   terms: TERMS,
   bases: BASES,
-  coef: [[0, 0.15], [0, 0.08], [0, 0.15], [0, 0], [0, 0.15], [0, 0.08], [0, 0.4], [0, 0.2]],
+  coef: [[0, 0.15], [0, 0.08], [0, 0.15], [0, 0.15], [0, 0.08], [0, 0.4], [0, 0.2], [0, 0], [0, 0], [0, 0], [0, 0]],
 };
+const PAIR_RANK = CLASSES.map((k) => (k.length === 2 ? rankOf(k[0]) / 12 : 0));
+const STRONG = 0.55;
+const PREMIUM = 0.7;
+// Equity of each class against a random hand, with card removal.
+export function handStrength(eq) {
+  const s = new Float64Array(N_CLASSES);
+  for (let i = 0; i < N_CLASSES; i++) {
+    let v = 0;
+    let m = 0;
+    for (let j = 0; j < N_CLASSES; j++) {
+      const w = COMPAT[i * N_CLASSES + j];
+      v += w * eq[i * N_CLASSES + j];
+      m += w;
+    }
+    s[i] = v / m;
+  }
+  return s;
+}
 // Coefficients c_k at one stack-to-pot ratio.
 export function realization(spr, model = REALIZATION) {
   const bases = model.bases || BASES;
@@ -140,10 +169,19 @@ export function realization(spr, model = REALIZATION) {
     return row.reduce((sum, c, b) => sum + (c * spr) / (spr + bases[b]), 0);
   });
 }
-// The terms for one hand pair; d = position sign, a = initiative sign.
-export function termValues(e, Fi, Fj, d, a) {
-  const x = 2 * e - 1;
-  return [d, a, x, x * x * x, ...Fi.map((f, k) => f - Fj[k])];
+// The terms for classes i vs j: e = equity of i, d = position sign,
+// a = initiative sign, hs = handStrength(eq).
+export function termValues(e, i, j, d, a, hs) {
+  const Fi = FEAT[i];
+  const Fj = FEAT[j];
+  return [
+    d, a, 2 * e - 1,
+    ...Fi.map((f, k) => f - Fj[k]),
+    Math.max(0, hs[i] - STRONG) - Math.max(0, hs[j] - STRONG),
+    Math.max(0, hs[i] - PREMIUM) - Math.max(0, hs[j] - PREMIUM),
+    PAIR_RANK[i] - PAIR_RANK[j],
+    a * (Math.max(0, hs[i] - STRONG) + Math.max(0, hs[j] - STRONG)),
+  ];
 }
 
 // ---- tree --------------------------------------------------------------------------
@@ -301,13 +339,14 @@ export class PreflopSolver {
     this.CN = new Float64Array(NN);
     this.CE = new Float64Array(NN);
     this.CT = TERMS.map(() => new Float64Array(NN));
+    const hs = handStrength(eq);
     for (let h = 0; h < N; h++) {
       for (let j = 0; j < N; j++) {
         const k = h * N + j;
         const c = COMPAT[k] / 1225;
         this.CN[k] = c;
         this.CE[k] = c * eq[k];
-        termValues(eq[k], FEAT[h], FEAT[j], 1, 1).forEach((x, t) => (this.CT[t][k] = c * x));
+        termValues(eq[k], h, j, 1, 1, hs).forEach((x, t) => (this.CT[t][k] = c * x));
       }
     }
     this.shares = new Map();
@@ -320,8 +359,7 @@ export class PreflopSolver {
     let Q = this.shares.get(key);
     if (!Q) {
       const c = realization(spr, this.model);
-      c[0] *= d;
-      c[1] *= a;
+      TERM_SIGN.forEach((s, t) => (c[t] *= s === 'd' ? d : s === 'a' ? a : 1));
       Q = this.CE.slice();
       c.forEach((ck, t) => {
         if (!ck) return;
