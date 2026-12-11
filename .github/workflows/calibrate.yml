@@ -81,7 +81,8 @@ jobs:
 
   fit:
     needs: flops
-    if: always() && needs.flops.result != 'cancelled'
+    # Runs when some flop jobs failed, but not when the round was skipped or cancelled.
+    if: always() && (needs.flops.result == 'success' || needs.flops.result == 'failure')
     runs-on: ubuntu-latest
     timeout-minutes: 120
     steps:
