@@ -1,0 +1,292 @@
+{
+ "features": [
+  "suited",
+  "connected",
+  "pair",
+  "high"
+ ],
+ "ridge": 0.01,
+ "model": {
+  "source": "fitted from 224 flop solves over 14 lines, ridge 0.01 (2026-12-11)",
+  "lambda": {
+   "max": 0.321057,
+   "half": 1.38998
+  },
+  "mu": {
+   "max": 0.725049,
+   "half": 0.25
+  },
+  "kappa": [
+   {
+    "max": 0.436936,
+    "half": 0.713279
+   },
+   {
+    "max": -1.33378,
+    "half": 122.593
+   },
+   {
+    "max": 1.19547,
+    "half": 1.26362
+   },
+   {
+    "max": 2.14016,
+    "half": 1.52898
+   }
+  ]
+ },
+ "lines": [
+  {
+   "file": "100-3bp-btn-bb.json",
+   "depth": 100,
+   "line": "3bp-btn-bb",
+   "spr": 1.97531,
+   "flops": 24,
+   "worstExploitability": 0.00967675,
+   "lambda": 0.117,
+   "mu": 0.445,
+   "kappa": [
+    0.432,
+    0.306,
+    1.267,
+    1.8
+   ],
+   "r2": 0.665,
+   "cvR2": 0.092
+  },
+  {
+   "file": "100-3bp-co-btn.json",
+   "depth": 100,
+   "line": "3bp-co-btn",
+   "spr": 1.92771,
+   "flops": 24,
+   "worstExploitability": 0.00994242,
+   "lambda": 0.34,
+   "mu": 0.074,
+   "kappa": [
+    0.585,
+    -0.034,
+    1.426,
+    2.538
+   ],
+   "r2": 0.718,
+   "cvR2": 0.208
+  },
+  {
+   "file": "100-4bp-btn-sb.json",
+   "depth": 100,
+   "line": "4bp-btn-sb",
+   "spr": 0.49505,
+   "flops": 24,
+   "worstExploitability": 0.00941901,
+   "lambda": -0.018,
+   "mu": 1.497,
+   "kappa": [
+    0.018,
+    -0.299,
+    -0.207,
+    -0.048
+   ],
+   "r2": 0.918,
+   "cvR2": 0.194
+  },
+  {
+   "file": "100-srp-btn-bb.json",
+   "depth": 100,
+   "line": "srp-btn-bb",
+   "spr": 9.04762,
+   "flops": 12,
+   "worstExploitability": 0.00981904,
+   "lambda": 0.346,
+   "mu": 0.581,
+   "kappa": [
+    0.355,
+    0.465,
+    0.979,
+    0.517
+   ],
+   "r2": 0.708,
+   "cvR2": 0.158
+  },
+  {
+   "file": "100-srp-co-btn.json",
+   "depth": 100,
+   "line": "srp-co-btn",
+   "spr": 8.26087,
+   "flops": 12,
+   "worstExploitability": 0.00944287,
+   "lambda": -0.951,
+   "mu": 0.227,
+   "kappa": [
+    0.335,
+    -0.043,
+    0.673,
+    1.042
+   ],
+   "r2": 0.722,
+   "cvR2": 0.158
+  },
+  {
+   "file": "100-srp-sb-bb.json",
+   "depth": 100,
+   "line": "srp-sb-bb",
+   "spr": 9.5,
+   "flops": 12,
+   "worstExploitability": 0.00992646,
+   "lambda": 0.439,
+   "mu": 0.151,
+   "kappa": [
+    0.458,
+    0.245,
+    1.538,
+    1.394
+   ],
+   "r2": 0.603,
+   "cvR2": 0.062
+  },
+  {
+   "file": "100-srp-utg-bb.json",
+   "depth": 100,
+   "line": "srp-utg-bb",
+   "spr": 9.04762,
+   "flops": 12,
+   "worstExploitability": 0.00967756,
+   "lambda": 0.85,
+   "mu": 1.296,
+   "kappa": [
+    0.388,
+    -1.101,
+    0.251,
+    2.757
+   ],
+   "r2": 0.835,
+   "cvR2": 0.309
+  },
+  {
+   "file": "200-3bp-btn-bb.json",
+   "depth": 200,
+   "line": "3bp-btn-bb",
+   "spr": 4.44444,
+   "flops": 24,
+   "worstExploitability": 0.0097802,
+   "lambda": 0.289,
+   "mu": 0.184,
+   "kappa": [
+    0.517,
+    0.13,
+    1.245,
+    1.298
+   ],
+   "r2": 0.627,
+   "cvR2": 0.056
+  },
+  {
+   "file": "200-3bp-co-btn.json",
+   "depth": 200,
+   "line": "3bp-co-btn",
+   "spr": 4.33735,
+   "flops": 24,
+   "worstExploitability": 0.00964859,
+   "lambda": 0.438,
+   "mu": -0.664,
+   "kappa": [
+    0.444,
+    0.028,
+    1.842,
+    3.348
+   ],
+   "r2": 0.823,
+   "cvR2": 0.184
+  },
+  {
+   "file": "200-4bp-btn-sb.json",
+   "depth": 200,
+   "line": "4bp-btn-sb",
+   "spr": 1.48515,
+   "flops": 24,
+   "worstExploitability": 0.00988067,
+   "lambda": 0.114,
+   "mu": 2.466,
+   "kappa": [
+    0.074,
+    -0.242,
+    -0.703,
+    -1.04
+   ],
+   "r2": 0.871,
+   "cvR2": 0.158
+  },
+  {
+   "file": "200-srp-btn-bb.json",
+   "depth": 200,
+   "line": "srp-btn-bb",
+   "spr": 18.5714,
+   "flops": 8,
+   "worstExploitability": 0.00756316,
+   "lambda": 0.431,
+   "mu": -0.086,
+   "kappa": [
+    0.473,
+    0.345,
+    1.846,
+    0.69
+   ],
+   "r2": 0.728,
+   "cvR2": 0.157
+  },
+  {
+   "file": "200-srp-co-btn.json",
+   "depth": 200,
+   "line": "srp-co-btn",
+   "spr": 16.9565,
+   "flops": 8,
+   "worstExploitability": 0.00981119,
+   "lambda": -0.522,
+   "mu": 0.963,
+   "kappa": [
+    -0.179,
+    -0.448,
+    -0.548,
+    1.348
+   ],
+   "r2": 0.685,
+   "cvR2": 0.22
+  },
+  {
+   "file": "200-srp-sb-bb.json",
+   "depth": 200,
+   "line": "srp-sb-bb",
+   "spr": 19.5,
+   "flops": 8,
+   "worstExploitability": 0.00999508,
+   "lambda": 0.492,
+   "mu": 1.73,
+   "kappa": [
+    0.382,
+    0.268,
+    1.224,
+    -0.31
+   ],
+   "r2": 0.59,
+   "cvR2": 0.029
+  },
+  {
+   "file": "200-srp-utg-bb.json",
+   "depth": 200,
+   "line": "srp-utg-bb",
+   "spr": 18.5714,
+   "flops": 8,
+   "worstExploitability": 0.00996833,
+   "lambda": 0.8,
+   "mu": 1.625,
+   "kappa": [
+    0.374,
+    -1.08,
+    0.336,
+    5.144
+   ],
+   "r2": 0.686,
+   "cvR2": 0.275
+  }
+ ]
+}
