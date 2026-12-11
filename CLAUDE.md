@@ -10,10 +10,11 @@ Static, no-build, dependency-free web app (vanilla ES modules) for 9-handed $1/$
 - `npm run bank -- --plan plans/x.json [--dry-run]`: generate and solve scenarios into `data/bank/`. `-- --rebuild [--stale]` re-solves every bank file (or only those older than `js/bank.js#EXPORT_FORMAT`) from its stored scenario. Long builds: a commit message with `[bank-build plans/x.json]` runs `.github/workflows/bank.yml`.
 - `npm run eval -- build|run|score|add|spots`: trainer evals (does the coach steer correctly?).
 - `npm run check`: validate bank files, generated files and every path/symbol these context docs mention.
+- `node scripts/preflop.mjs solve --stack 100|200`: preflop solve into `data/preflop/pro-<depth>.csv`. `node scripts/calibrate.mjs run|fit`: fit its realization model to flop solves; full rounds run through `.github/workflows/calibrate.yml` (commit message with `[calibrate]`).
 
 ## Module map (js/)
 
-- Preflop: `js/engine.js` (9-handed hand sim), `js/profiles.js` (range CSV, chart lookup, 200bb DEEP_RULES), `js/sizing.js`, `js/grade.js`.
+- Preflop: `js/engine.js` (9-handed hand sim), `js/profiles.js` (range CSV, chart lookup, 200bb DEEP_RULES), `js/sizing.js`, `js/grade.js`, `js/preflop.js` (preflop CFR solver, realization model).
 - Solver: `js/solver.js` (DCFR flop→river, suit isomorphism, node locks), `js/bank.js` (solve + compact export/load, per-hand EVs), `js/solver-worker.js` / `js/solver-client.js` (Web Worker).
 - Scenarios: `js/scenario.js` (seeded generator, ranges entering the flop), `js/taxonomy.js` (14 facet dimensions), `js/spec.js` (spec/plan schema), `js/coverage.js` (targets, gaps, suggestions).
 - Drills: `js/drill.js` (full-hand drill vs profile-skewed villain), `js/reps.js` (range reps + spaced repetition), `js/tendencies.js` (profile skews), UI in `js/drill-ui.js`, `js/solver-ui.js`, `js/grid.js`.
@@ -27,7 +28,7 @@ Static, no-build, dependency-free web app (vanilla ES modules) for 9-handed $1/$
 ## Rules
 
 - **GTO accuracy is the product.** Bank solves must reach ≤0.5% pot exploitability (`scripts/bank-io.mjs#BANK_MAX_EXPLOITABILITY`). Any change to `js/solver.js`, `js/bank.js` or the tree shape needs the solver-accuracy skill's checks before merge.
-- **Never hand-edit** `data/bank/*.json`, `data/bank/index.json` or `docs/coverage.md`; they are generated. Bank files must replay exactly from their seeds (checked).
+- **Never hand-edit** `data/bank/*.json`, `data/bank/index.json`, `docs/coverage.md` or `data/preflop/`; they are generated. Bank files must replay exactly from their seeds (checked).
 - **Determinism**: every random choice in generation takes a seeded RNG (`mulberry32`). A spec + seed always gives the same scenario; keep it that way (no `Math.random` in `js/scenario.js`).
 - Raises that would leave under 25% of the stack behind are made all-in (`js/sizing.js#SNAP_SHARE`); bank files with less behind fail validation.
 - **Taxonomy is the vocabulary**: new spot kinds become facet values in `js/taxonomy.js`, then coverage targets in `js/coverage.js`. Facets are computed from stored scenarios, so taxonomy changes never need a re-solve.
@@ -51,5 +52,5 @@ Static, no-build, dependency-free web app (vanilla ES modules) for 9-handed $1/$
 - The bank is mostly 3-bet and 4-bet pots (81 spots: 17 SRP, 33 3BP, 31 4BP) and reps pick scenarios uniformly; live $1/$2 is mostly SRPs and limped pots.
 - Range reps cover flop decisions only (per-hand EVs are exported for hero flop nodes, not turn/river).
 - Preflop ranges entering the flop come from charts, not a preflop solve; 200bb charts are rule-adjusted 100bb charts.
-- TODO: preflop mixes are rule-based (`js/profiles.js#MIX_RULES`, chart version 2). Build our own preflop solver so the mixed frequencies come from a solve, written into `data/ranges.csv` as weights. The bank is still chart version 1 (pure charts) until spots are regenerated with new seeds.
+- In progress: preflop mixes in use are rule-based (`js/profiles.js#MIX_RULES`, chart version 2). The preflop solver (`js/preflop.js`) writes solved charts (version 3) but its realization model is still being fitted to postflop solves; switch `CHART_VERSION` to 3 only after calibration converges and the charts pass review. The bank is still chart version 1 (pure charts) until spots are regenerated with new seeds.
 - One bet size per player per street in the solved strategy. Other sizes are locked: the villain's reply to them is solved as if the hero's whole range took that size, so a locked size can show a much higher EV than the solution (16-46% of hands at nodes with locked sizes, by more than 1% pot). Drills grade choosing one as Off-solution, and the coach and evals treat them as not better than the solution.

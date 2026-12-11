@@ -67,7 +67,7 @@ const QUALIFIER_LABEL = {
 export function spotLabel(spot) {
   const [kind, qual, opponent] = spot.split('.');
   if (opponent) {
-    const facing = kind === 'vsOpen' ? 'open' : kind === 'vs3bet' ? '3-bet' : kind === 'vsLimpRaise' ? 'raise after limping' : kind;
+    const facing = kind === 'vsOpen' ? 'open' : kind === 'vs3bet' ? '3-bet' : kind === 'vsLimpRaise' ? 'raise after limping' : kind === 'limped' ? 'limp' : kind;
     return `${qual} vs ${opponent} ${facing}`;
   }
   const base = KIND_LABEL[kind] || kind;
@@ -115,7 +115,7 @@ function parseRow(row) {
   return { freq, weighted };
 }
 
-export function loadRanges(csvText) {
+function parseCharts(csvText, source) {
   const lines = csvText.split(/\r?\n/).filter((l) => l.trim() && !l.trim().startsWith('#'));
   const header = lines[0].split(',').map((s) => s.trim());
   const charts = {};
@@ -123,25 +123,48 @@ export function loadRanges(csvText) {
     const cells = line.split(',');
     const row = {};
     header.forEach((h, i) => (row[h] = (cells[i] || '').trim()));
-    if (!PROFILES[row.profile]) throw new Error(`Unknown profile "${row.profile}" in ranges.csv`);
+    if (!PROFILES[row.profile]) throw new Error(`Unknown profile "${row.profile}" in ${source}`);
     const columns = Object.fromEntries(Object.keys(COLUMNS).map((col) => [col, row[col] || '']));
     const { freq, weighted } = parseRow(row);
     if (!charts[row.profile]) charts[row.profile] = {};
     charts[row.profile][row.spot] = { profile: row.profile, spot: row.spot, label: spotLabel(row.spot), freq, weighted, map: actionMap(freq), columns };
   }
+  return charts;
+}
+
+// csvText: data/ranges.csv. solved: { 100: data/preflop/pro-100.csv, 200:
+// data/preflop/pro-200.csv }, the solved Pro charts of version 3; without
+// them only versions 1 and 2 load.
+export function loadRanges(csvText, solved = null) {
+  const charts = parseCharts(csvText, 'ranges.csv');
   const deepAll = (set) => ({ pro: Object.fromEntries(Object.entries(set.pro || {}).map(([id, c]) => [id, deepen(c)])) });
   const mixed = { ...charts, pro: Object.fromEntries(Object.entries(charts.pro || {}).map(([id, c]) => [id, mixIn(c)])) };
   SETS = {
     1: { charts, deep: deepAll(charts) },
     2: { charts: mixed, deep: deepAll(mixed) },
   };
-  CHARTS = mixed;
-  return mixed;
+  if (solved) {
+    // Solved spots replace the version 2 Pro charts; spots the solver doesn't
+    // model (facing recreational limpers, cold 4-bets) keep version 2's.
+    const at100 = parseCharts(solved[100], 'pro-100.csv').pro;
+    const at200 = parseCharts(solved[200], 'pro-200.csv').pro;
+    SETS[3] = {
+      charts: { ...mixed, pro: { ...mixed.pro, ...at100 } },
+      deep: { pro: { ...SETS[2].deep.pro, ...at200 } },
+      solved: { 100: new Set(Object.keys(at100)), 200: new Set(Object.keys(at200)) },
+    };
+  }
+  CHARTS = (SETS[CHART_VERSION] || SETS[2]).charts;
+  return CHARTS;
 }
+
+// Which Pro spots at a depth (100 or 200) come from the preflop solve.
+export const solvedSpots = (depth) => SETS?.[3]?.solved?.[depth] || new Set();
 
 // ---- chart versions --------------------------------------------------------------
 // Version 1 is the CSV as written (two-way cells split 50/50). Version 2 adds
-// MIX_RULES to the Pro charts. Seeded scenarios store the version they were
+// MIX_RULES to the Pro charts. Version 3 replaces the Pro charts with the
+// preflop solve (js/preflop.js) at 100bb and 200bb. Seeded scenarios store the version they were
 // generated with and replay with it (scenario.chartVersion, missing = 1), so
 // bank files keep reproducing until they are rebuilt. Grading, the trainer
 // and new scenarios use CHART_VERSION.
@@ -283,7 +306,7 @@ function spotCandidates(ctx) {
     case 'rfi':
       return [`rfi.${ctx.pos === 'BB' ? 'SB' : ctx.pos}`, 'rfi'];
     case 'limped':
-      return [`limped.${limpGroup(ctx.pos)}`, 'limped'];
+      return [...(ctx.pos === 'BB' && ctx.limperPos === 'SB' ? ['limped.BB.SB'] : []), `limped.${limpGroup(ctx.pos)}`, 'limped'];
     case 'vsOpen': {
       const grp = ctx.pos === 'SB' || ctx.pos === 'BB' ? ctx.pos : 'IP';
       const vs = EARLY_POSITIONS.has(ctx.raiserPos) ? 'early' : 'late';
@@ -305,7 +328,9 @@ function spotCandidates(ctx) {
 
 // ctx.chartVersion picks the chart version (a seeded hand's); default current.
 export function lookup(profile, ctx) {
-  const set = SETS[ctx.chartVersion || CHART_VERSION];
+  const version = ctx.chartVersion || CHART_VERSION;
+  const set = SETS[version];
+  if (!set) throw new Error(`Chart version ${version} is not loaded (version 3 needs data/preflop/pro-100.csv and pro-200.csv)`);
   const charts = (ctx.deep && set.deep[profile]) || set.charts[profile] || {};
   for (const id of spotCandidates(ctx)) if (charts[id]) return charts[id];
   throw new Error(`No ${profile} chart for ${spotCandidates(ctx).join(' / ')}`);

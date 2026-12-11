@@ -76,6 +76,7 @@ export function getContext(s, i) {
     checkOption: toCall === 0,
     canRaise: p.stack > toCall && othersCanAct,
     limpers, callers: s.callers,
+    limperPos: limpers === 1 ? s.players.find((q) => q.limped).pos : null,
     lastRaiseTo: s.lastRaiseTo, currentBet: s.currentBet,
     minRaiseTo: Math.min(s.currentBet + s.minRaiseInc, maxTo), maxTo,
     raiserPos: raiser ? raiser.pos : null,

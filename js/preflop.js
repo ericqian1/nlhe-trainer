@@ -1,0 +1,661 @@
+// 9-handed preflop solver: CFR over the preflop tree with the trainer's own
+// raise sizes (js/sizing.js), producing mixed charts per stack depth.
+//
+// Game model (approximations, all stated in the docs):
+//   * Hands are the 169 classes. Card removal between the players still in
+//     a pot is exact on average (COMPAT: compatible combos of j given a combo
+//     of i); folded players' hands are treated as independent of ours.
+//   * Postflop is not played: a pot that sees a flop pays each player their
+//     share of the pot from preflop equity, adjusted for position and
+//     playability by an equity-realization model that shrinks with SPR
+//     (heads-up shares stay zero-sum). Multiway shares use pairwise shares
+//     (independence approximation).
+//   * Tree: fold / call / raise at every decision. Opens are 5bb, the SB can
+//     limp, the BB can iso-raise a limp (6bb); 3-bet (4 + callers) x, 4-bet
+//     (2.5 + 0.5 x callers) x, then all-in; a raise leaving under 25% of the
+//     stack is all-in (SNAP_SHARE). At most 3 players see a flop in a
+//     single-raised pot and 2 in a 3-bet or bigger pot: past that cap a
+//     player may only fold or raise.
+// Units are big blinds; values are a player's net chips from the start.
+
+import { ALL_HANDS, comboCount, combosOf } from './cards.js';
+import { evaluate, cardId } from './equity.js';
+import { SNAP_SHARE } from './sizing.js';
+
+export const POSITIONS = ['UTG', 'UTG+1', 'UTG+2', 'LJ', 'HJ', 'CO', 'BTN', 'SB', 'BB'];
+export const N_CLASSES = 169;
+export const CLASSES = ALL_HANDS; // grid order: 'AA', 'AKs', ... '22'
+export const WEIGHTS = Float64Array.from(CLASSES, comboCount);
+const SB = 7;
+const BB = 8;
+// Postflop order: SB, BB, then UTG..BTN. Higher = acts later (in position).
+const POSTFLOP_RANK = [2, 3, 4, 5, 6, 7, 8, 0, 1];
+export const OPEN_BB = 5;
+
+// ---- hand classes ----------------------------------------------------------------
+
+const RANK_ORDER = 'AKQJT98765432';
+const rankOf = (r) => 12 - RANK_ORDER.indexOf(r); // A = 12 ... 2 = 0
+
+// Playability features: what, beyond raw equity, decides how much of its
+// equity a hand realizes postflop. Realization differences between two hands
+// are weighted per feature (REALIZATION kappas, fitted by scripts/calibrate.mjs).
+export const FEATURES = ['suited', 'connected', 'pair', 'high'];
+export function features(key) {
+  const hi = rankOf(key[0]);
+  const lo = rankOf(key[1]);
+  if (key.length === 2) return [0, 0, 1, hi / 12];
+  let gap = hi - lo - 1;
+  if (hi === 12 && lo <= 3) gap = 3 - lo; // wheel aces
+  return [key[2] === 's' ? 1 : 0, [1, 0.7, 0.4, 0.15][gap] || 0, 0, (hi + lo) / 24];
+}
+export const FEAT = CLASSES.map(features);
+
+// COMPAT[i * 169 + j]: average number of combos of class j compatible with
+// one combo of class i (no shared card).
+export const COMPAT = (() => {
+  const ids = CLASSES.map((k) => combosOf(k).map(([a, b]) => [cardId(a), cardId(b)]));
+  const out = new Float64Array(N_CLASSES * N_CLASSES);
+  for (let i = 0; i < N_CLASSES; i++) {
+    for (let j = 0; j < N_CLASSES; j++) {
+      let n = 0;
+      for (const [a, b] of ids[i]) for (const [c, d] of ids[j]) if (a !== c && a !== d && b !== c && b !== d) n++;
+      out[i * N_CLASSES + j] = n / ids[i].length;
+    }
+  }
+  return out;
+})();
+// A combo of i leaves 1225 of 1326 combos: scale for scalar (blocker-free) masses.
+const FREE = 1225 / 1326;
+
+// ---- preflop equity table ------------------------------------------------------
+
+// equity[i * 169 + j] = all-in equity of class i vs class j (ties split),
+// sampled: `trials` random compatible combo pairs and boards per class pair.
+export function equityTable(rng, trials = 20000, onRow) {
+  const ids = CLASSES.map((k) => combosOf(k).map(([a, b]) => [cardId(a), cardId(b)]));
+  const eq = new Float64Array(N_CLASSES * N_CLASSES);
+  const cards = new Int32Array(7);
+  const used = new Uint8Array(52);
+  for (let i = 0; i < N_CLASSES; i++) {
+    for (let j = i; j < N_CLASSES; j++) {
+      let win = 0;
+      let n = 0;
+      for (let t = 0; t < trials; t++) {
+        const [a, b] = ids[i][Math.floor(rng() * ids[i].length)];
+        const [c, d] = ids[j][Math.floor(rng() * ids[j].length)];
+        if (a === c || a === d || b === c || b === d) { t--; continue; }
+        used.fill(0);
+        used[a] = used[b] = used[c] = used[d] = 1;
+        for (let k = 0; k < 5; k++) {
+          let x;
+          do x = Math.floor(rng() * 52); while (used[x]);
+          used[x] = 1;
+          cards[2 + k] = x;
+        }
+        cards[0] = a; cards[1] = b;
+        const s1 = evaluate(cards, 7);
+        cards[0] = c; cards[1] = d;
+        const s2 = evaluate(cards, 7);
+        win += s1 > s2 ? 1 : s1 === s2 ? 0.5 : 0;
+        n++;
+      }
+      eq[i * N_CLASSES + j] = win / n;
+      eq[j * N_CLASSES + i] = 1 - win / n;
+    }
+    if (onRow) onRow(i);
+  }
+  return eq;
+}
+
+// ---- equity realization ------------------------------------------------------------
+
+// Heads-up pot share of hand i (player p) vs j (player o) with raw equity e:
+//   e + e(1-e) * (lambda * (p in position ? 1 : -1) + mu * (2e - 1) + sum_f kappa_f * (F_f(i) - F_f(j)))
+// lambda: position; mu: strong hands get paid, weak ones fold (realization
+// sharpens with equity); kappa: playability features. Zero-sum by construction. Each parameter grows with the stack-to-pot ratio
+// behind, as max * spr / (spr + half); all-in pots pay raw equity. The default
+// is a guess; data/preflop/realization.json (fitted from postflop solves by
+// scripts/calibrate.mjs) replaces it.
+export const REALIZATION = {
+  source: 'default (unfitted guess)',
+  lambda: { max: 0.3, half: 4 },
+  mu: { max: 0, half: 4 },
+  kappa: [{ max: 0.12, half: 8 }, { max: 0.12, half: 8 }, { max: 0.14, half: 8 }, { max: 0, half: 8 }],
+};
+const curve = (c, spr) => (c.max * spr) / (spr + c.half);
+export function realization(spr, model = REALIZATION) {
+  if (!(spr > 0)) return { lambda: 0, mu: 0, kappa: model.kappa.map(() => 0) };
+  return { lambda: curve(model.lambda, spr), mu: model.mu ? curve(model.mu, spr) : 0, kappa: model.kappa.map((c) => curve(c, spr)) };
+}
+
+// ---- tree --------------------------------------------------------------------------
+
+const FOLD = 0;
+const CALL = 1;
+const RAISE = 2;
+export const ACTION_NAMES = ['fold', 'call', 'raise'];
+
+const maxCallers = (level) => (level <= 1 ? +(process.env.PF_MAX3 || 3) : 2); // players allowed to match the bet
+
+// State: inv[9] (bb in), folded mask, level (0 = blinds only, 1 = open or
+// limp-iso, 2 = 3-bet, 3 = 4-bet, 4+ = all-in), bet (current), toAct,
+// pending (bitmask of players who still have to act), limped mask,
+// callers at the current level, lastRaiseTo.
+function initial(stack) {
+  const inv = new Float64Array(9);
+  inv[SB] = 0.5;
+  inv[BB] = 1;
+  return { inv, folded: 0, vol: 0, level: 0, bet: 1, toAct: 0, pending: 0x1ff, limped: 0, callers: 0, lastRaiseTo: 1, stack, allin: false };
+}
+
+function raiseTarget(st) {
+  const limpers = popcount(st.limped);
+  let to;
+  if (st.level === 0) to = OPEN_BB + limpers;
+  else if (st.level === 1) to = (4 + st.callers) * st.lastRaiseTo;
+  else if (st.level === 2) to = Math.round((2.5 + 0.5 * st.callers) * st.lastRaiseTo);
+  else to = st.stack;
+  if (to >= st.stack || st.stack - to < SNAP_SHARE * st.stack) to = st.stack;
+  return to;
+}
+
+function popcount(m) {
+  let n = 0;
+  for (; m; m &= m - 1) n++;
+  return n;
+}
+
+function matched(st) {
+  let n = 0;
+  for (let i = 0; i < 9; i++) if (!(st.folded >> i & 1) && st.inv[i] === st.bet) n++;
+  return n;
+}
+
+function nextToAct(st, from) {
+  for (let k = 1; k <= 9; k++) {
+    const i = (from + k) % 9;
+    if (st.pending >> i & 1) return i;
+  }
+  return -1;
+}
+
+function legal(st, i) {
+  const out = [];
+  const toCall = st.bet - st.inv[i];
+  if (st.level === 0) {
+    // Unopened: fold / open; the SB may also limp; the BB checks a limp or isos.
+    if (i === BB) return [CALL, RAISE];
+    if (i === SB) return [FOLD, CALL, RAISE];
+    return [FOLD, RAISE];
+  }
+  if (toCall > 0) out.push(FOLD);
+  const cold = !(st.vol >> i & 1);
+  if (cold && st.level >= 2) return st.allin || st.bet >= st.stack ? [FOLD] : [FOLD, RAISE];
+  const canCall = toCall === 0 || matched(st) < maxCallers(st.level) || st.inv[i] === st.bet;
+  if (canCall) out.push(CALL);
+  if (!st.allin && st.bet < st.stack) out.push(RAISE);
+  if (!out.length) out.push(FOLD);
+  return out;
+}
+
+function apply(st, i, a) {
+  const s = { ...st, inv: st.inv.slice() };
+  s.pending &= ~(1 << i);
+  if (a === RAISE || (a === CALL && st.bet > st.inv[i])) s.vol |= 1 << i;
+  if (a === FOLD) {
+    s.folded |= 1 << i;
+  } else if (a === CALL) {
+    if (st.level === 0 && i === SB) s.limped |= 1 << i;
+    if (st.bet > st.inv[i]) s.callers = st.callers + 1;
+    s.inv[i] = st.bet;
+  } else {
+    const to = raiseTarget(st);
+    s.inv[i] = to;
+    s.bet = to;
+    s.lastRaiseTo = to;
+    s.callers = 0;
+    s.allin = to >= st.stack;
+    s.level = st.level + 1;
+    // Everyone still in must act again. Facing a 4-bet or more, players with
+    // no voluntary money in fold; facing a 3-bet they may fold or cold 4-bet.
+    s.pending = 0;
+    for (let k = 0; k < 9; k++) {
+      if (k === i || s.folded >> k & 1) continue;
+      if (s.level >= 3 && !(s.vol >> k & 1)) s.folded |= 1 << k;
+      else s.pending |= 1 << k;
+    }
+  }
+  return s;
+}
+
+// Build the tree. Node: { player, actions, children, id } or terminal
+// { terminal: true, inv, active (mask), pot, spr }.
+export function buildTree(stack) {
+  const nodes = [];
+  let terminals = 0;
+  function build(st, from, hist) {
+    const alive = 0x1ff & ~st.folded;
+    if (popcount(alive) === 1 || !st.pending) {
+      terminals++;
+      const pot = st.inv.reduce((x, y) => x + y, 0);
+      const behind = st.stack - st.bet;
+      return { terminal: true, inv: st.inv, active: alive, pot, spr: behind / pot };
+    }
+    const i = nextToAct(st, from);
+    // Facing no bet with nothing to decide (e.g. pending but all matched by a check).
+    const actions = legal(st, i);
+    const node = { player: i, actions, children: null, id: nodes.length, level: st.level, toCall: st.bet - st.inv[i], hist, allin: st.allin, vol: (st.vol >> i) & 1, callers: st.callers };
+    nodes.push(node);
+    node.children = actions.map((a) => build(apply(st, i, a), i, [...hist, [i, a]]));
+    return node;
+  }
+  const root = build(initial(stack), 8, []); // UTG (0) acts first
+  return { root, nodes, terminals };
+}
+
+// ---- solver ------------------------------------------------------------------------
+
+const N = N_CLASSES;
+const NN = N * N;
+// Every action keeps at least this much reach while solving, so responses to
+// lines a player never takes are still trained (regret matching is
+// scale-invariant); otherwise a best response exploits stale off-path nodes.
+const TREMBLE = 1e-6;
+
+// Discounted CFR (alpha 1.5, beta 0, gamma 2), alternating updates, vectorised
+// over the 169 classes. Showdown values use the equity table `eq` (169 x 169).
+export class PreflopSolver {
+  constructor({ stack, eq, model = REALIZATION }) {
+    this.stack = stack;
+    this.model = model;
+    const tree = buildTree(stack);
+    this.root = tree.root;
+    this.nodes = tree.nodes;
+    this.iterations = 0;
+    for (const node of this.nodes) {
+      const A = node.actions.length;
+      node.regret = new Float64Array(A * N);
+      node.sum = new Float64Array(A * N);
+    }
+    // Matrices with card removal folded in, normalised so a full range has mass 1.
+    this.CN = new Float64Array(NN);
+    this.CE = new Float64Array(NN);
+    this.CV = new Float64Array(NN);
+    this.CS = new Float64Array(NN);
+    this.CD = FEATURES.map(() => new Float64Array(NN));
+    for (let h = 0; h < N; h++) {
+      for (let j = 0; j < N; j++) {
+        const k = h * N + j;
+        const c = COMPAT[k] / 1225;
+        const e = eq[k];
+        const v = e * (1 - e);
+        this.CN[k] = c;
+        this.CE[k] = c * e;
+        this.CV[k] = c * v;
+        this.CS[k] = c * v * (2 * e - 1);
+        for (let f = 0; f < FEATURES.length; f++) this.CD[f][k] = c * v * (FEAT[h][f] - FEAT[j][f]);
+      }
+    }
+    this.shares = new Map();
+  }
+
+  // Card-removal-weighted pot shares for one stack-to-pot ratio and side.
+  shareMatrix(spr, dir, mu, kappa) {
+    const CD = this.CD;
+    const key = `${spr}|${dir}`;
+    let Q = this.shares.get(key);
+    if (!Q) {
+      Q = new Float64Array(NN);
+      for (let k = 0; k < NN; k++) {
+        let x = this.CE[k] + dir * this.CV[k] + mu * this.CS[k];
+        for (let f = 0; f < kappa.length; f++) x += kappa[f] * CD[f][k];
+        Q[k] = x;
+      }
+      this.shares.set(key, Q);
+    }
+    return Q;
+  }
+
+  static scalarMass(r) {
+    let m = 0;
+    for (let j = 0; j < N; j++) m += r[j] * WEIGHTS[j];
+    return m / 1326;
+  }
+
+  // Regret-matched current strategy (A x N, action-major).
+  current(node, out = new Float64Array(node.actions.length * N)) {
+    const A = node.actions.length;
+    const R = node.regret;
+    for (let h = 0; h < N; h++) {
+      let s = 0;
+      for (let a = 0; a < A; a++) s += R[a * N + h] > 0 ? R[a * N + h] : 0;
+      for (let a = 0; a < A; a++) out[a * N + h] = s > 0 ? (R[a * N + h] > 0 ? R[a * N + h] / s : 0) : 1 / A;
+    }
+    return out;
+  }
+
+  average(node, out = new Float64Array(node.actions.length * N)) {
+    const A = node.actions.length;
+    const S = node.sum;
+    for (let h = 0; h < N; h++) {
+      let s = 0;
+      for (let a = 0; a < A; a++) s += S[a * N + h];
+      for (let a = 0; a < A; a++) out[a * N + h] = s > 0 ? S[a * N + h] / s : 1 / A;
+    }
+    return out;
+  }
+
+  // Value vector of player p at a terminal, given every player's reach.
+  terminal(t, p, reach) {
+    const v = new Float64Array(N);
+    const inP = (t.active >> p) & 1;
+    let fold = 1; // mass of everyone not at showdown with p
+    const opps = [];
+    for (let o = 0; o < 9; o++) {
+      if (o === p) continue;
+      if (inP && (t.active >> o) & 1) opps.push(o);
+      else fold *= PreflopSolver.scalarMass(reach[o]);
+    }
+    if (fold === 0) return v;
+    if (!inP || !opps.length) {
+      const payoff = (inP ? t.pot : 0) - t.inv[p];
+      v.fill(payoff * fold);
+      return v;
+    }
+    const { lambda, mu, kappa } = realization(t.spr, this.model);
+    const n = opps.length + 1;
+    const scale = 2 ** (n - 1) / n; // equal hands split the pot evenly
+    const share = new Float64Array(N).fill(1);
+    const mass = new Float64Array(N).fill(1);
+    for (const o of opps) {
+      const r = reach[o];
+      const Q = this.shareMatrix(t.spr, POSTFLOP_RANK[p] > POSTFLOP_RANK[o] ? lambda : -lambda, mu, kappa);
+      const CN = this.CN;
+      for (let h = 0; h < N; h++) {
+        let s = 0;
+        let m = 0;
+        const row = h * N;
+        for (let j = 0; j < N; j++) {
+          const x = r[j];
+          s += x * Q[row + j];
+          m += x * CN[row + j];
+        }
+        share[h] *= s;
+        mass[h] *= m;
+      }
+    }
+    for (let h = 0; h < N; h++) v[h] = fold * (t.pot * scale * share[h] - t.inv[p] * mass[h]);
+    return v;
+  }
+
+  cfr(node, p, reach) {
+    if (node.terminal) return this.terminal(node, p, reach);
+    const A = node.actions.length;
+    const sigma = this.current(node);
+    const q = node.player;
+    if (q !== p) {
+      const v = new Float64Array(N);
+      for (let a = 0; a < A; a++) {
+        const r = new Float64Array(N);
+        let any = false;
+        for (let h = 0; h < N; h++) if ((r[h] = reach[q][h] * Math.max(sigma[a * N + h], TREMBLE)) > 0) any = true;
+        if (!any) continue;
+        const next = reach.slice();
+        next[q] = r;
+        const cv = this.cfr(node.children[a], p, next);
+        for (let h = 0; h < N; h++) v[h] += cv[h];
+      }
+      return v;
+    }
+    const vals = [];
+    const v = new Float64Array(N);
+    for (let a = 0; a < A; a++) {
+      const next = reach.slice();
+      const r = new Float64Array(N);
+      for (let h = 0; h < N; h++) r[h] = reach[p][h] * Math.max(sigma[a * N + h], TREMBLE);
+      next[p] = r;
+      const cv = this.cfr(node.children[a], p, next);
+      vals.push(cv);
+      for (let h = 0; h < N; h++) v[h] += sigma[a * N + h] * cv[h];
+    }
+    // DCFR discounting, then accumulate regrets and the reach-weighted strategy.
+    const t = this.iterations + 1;
+    const pos = t ** 1.5 / (t ** 1.5 + 1);
+    const gamma = (t / (t + 1)) ** 2;
+    const R = node.regret;
+    const S = node.sum;
+    for (let a = 0; a < A; a++) {
+      for (let h = 0; h < N; h++) {
+        const k = a * N + h;
+        R[k] = R[k] * (R[k] > 0 ? pos : 0.5) + vals[a][h] - v[h];
+        S[k] = S[k] * gamma + reach[p][h] * sigma[k];
+      }
+    }
+    return v;
+  }
+
+  run(iterations, onIteration) {
+    const start = Array.from({ length: 9 }, () => new Float64Array(N).fill(1));
+    for (let k = 0; k < iterations; k++) {
+      for (let p = 0; p < 9; p++) this.cfr(this.root, p, start);
+      this.iterations++;
+      if (onIteration) onIteration(this.iterations);
+    }
+  }
+
+  // Value of p's hands when p best-responds (br) or plays the average
+  // strategy, everyone else playing the average strategy.
+  evaluate(node, p, reach, br) {
+    if (node.terminal) return this.terminal(node, p, reach);
+    const A = node.actions.length;
+    const sigma = this.average(node);
+    const q = node.player;
+    const v = new Float64Array(N);
+    if (q === p) v.fill(br ? -Infinity : 0);
+    for (let a = 0; a < A; a++) {
+      const next = reach.slice();
+      const r = new Float64Array(N);
+      let any = false;
+      for (let h = 0; h < N; h++) if ((r[h] = reach[q][h] * (q === p && br ? 1 : sigma[a * N + h])) > 0) any = true;
+      if (q !== p && !any) continue;
+      next[q] = r;
+      const cv = this.evaluate(node.children[a], p, next, br);
+      for (let h = 0; h < N; h++) {
+        if (q !== p) v[h] += cv[h];
+        else if (br) v[h] = Math.max(v[h], cv[h]);
+        else v[h] += sigma[a * N + h] * cv[h];
+      }
+    }
+    return v;
+  }
+
+  // Per player: [value, best-response value, gain] in bb per hand dealt.
+  exploitability() {
+    const start = Array.from({ length: 9 }, () => new Float64Array(N).fill(1));
+    const out = [];
+    const mean = (v) => v.reduce((s, x, h) => s + x * WEIGHTS[h], 0) / 1326;
+    for (let p = 0; p < 9; p++) {
+      const avg = mean(this.evaluate(this.root, p, start, false));
+      const best = mean(this.evaluate(this.root, p, start, true));
+      out.push({ pos: POSITIONS[p], value: avg, br: best, gain: best - avg });
+    }
+    return out;
+  }
+}
+
+// ---- charts ------------------------------------------------------------------------
+
+const EARLY = new Set(['UTG', 'UTG+1', 'UTG+2', 'LJ']);
+const group = (pos) => (pos === 'SB' || pos === 'BB' ? pos : 'IP');
+
+// Chart spot ids (js/profiles.js) a node's strategy feeds: an exact spot, or
+// a grouped fallback that averages every node of its kind by reach.
+export function spotsFor(node) {
+  const me = POSITIONS[node.player];
+  const acts = node.hist.filter(([, a]) => a !== FOLD);
+  const raises = acts.filter(([, a]) => a === RAISE);
+  const out = [];
+  if (node.level === 0) {
+    if (!acts.length) out.push({ id: `rfi.${me}`, exact: true });
+    else if (node.player === BB && acts.length === 1 && acts[0][0] === SB) out.push({ id: 'limped.BB.SB', exact: true });
+    return out;
+  }
+  if (node.allin && node.toCall > 0) {
+    out.push({ id: node.vol ? 'vsAllin.invested' : 'vsAllin.cold' });
+    return out;
+  }
+  if (node.level === 1) {
+    const [opener] = raises[0];
+    const limpIso = acts[0][0] === SB && acts[0][1] === CALL;
+    if (limpIso) {
+      if (node.player === SB && acts.length === 2) out.push({ id: 'vsLimpRaise.SB.BB', exact: true });
+      return out;
+    }
+    if (acts.length === 1) out.push({ id: `vsOpen.${me}.${POSITIONS[opener]}`, exact: true });
+    else if (node.player !== opener) {
+      out.push({ id: `vsOpen.${group(me)}_${EARLY.has(POSITIONS[opener]) ? 'early' : 'late'}` });
+    }
+    return out;
+  }
+  if (node.level === 2) {
+    const opener = raises[0][0];
+    const threeBettor = raises[1][0];
+    if (acts.length === 2 && node.player === opener && acts[0][1] === RAISE) {
+      out.push({ id: `vs3bet.${POSITIONS[opener]}.${POSITIONS[threeBettor]}`, exact: true });
+    }
+    out.push({ id: node.vol ? 'vs3bet.invested' : 'vs3bet.cold' });
+    return out;
+  }
+  if (node.level === 3) out.push({ id: node.vol ? 'vs4bet.invested' : 'vs4bet.cold' });
+  return out;
+}
+
+// Walk the average strategy and collect, per chart spot, each class's
+// reach-weighted raise and call frequencies and its reach.
+export function extractCharts(solver, minReach = 0.01) {
+  const acc = new Map(); // id -> { exact, w: Float64Array, raise, call }
+  const start = Array.from({ length: 9 }, () => new Float64Array(N).fill(1));
+  const walk = (node, reach) => {
+    if (node.terminal) return;
+    const A = node.actions.length;
+    const sigma = solver.average(node);
+    const q = node.player;
+    let others = 1;
+    for (let o = 0; o < 9; o++) if (o !== q) others *= PreflopSolver.scalarMass(reach[o]);
+    if (others > 1e-7) {
+      for (const spot of spotsFor(node)) {
+        let e = acc.get(spot.id);
+        if (!e) acc.set(spot.id, (e = { exact: !!spot.exact, w: new Float64Array(N), raise: new Float64Array(N), call: new Float64Array(N), own: new Float64Array(N) }));
+        for (let h = 0; h < N; h++) {
+          const w = reach[q][h] * others;
+          e.w[h] += w;
+          e.own[h] = Math.max(e.own[h], reach[q][h]);
+          node.actions.forEach((a, k) => {
+            if (a === RAISE) e.raise[h] += w * sigma[k * N + h];
+            if (a === CALL) e.call[h] += w * sigma[k * N + h];
+          });
+        }
+      }
+    }
+    node.children.forEach((child, a) => {
+      if (child.terminal) return;
+      const next = reach.slice();
+      const r = new Float64Array(N);
+      let any = false;
+      for (let h = 0; h < N; h++) if ((r[h] = reach[q][h] * sigma[a * N + h]) > 1e-9) any = true;
+      if (!any) return;
+      next[q] = r;
+      walk(child, next);
+    });
+  };
+  walk(solver.root, start);
+  const charts = {};
+  for (const [id, e] of acc) {
+    const hands = {};
+    let maxW = 0;
+    for (let h = 0; h < N; h++) maxW = Math.max(maxW, e.w[h]);
+    for (let h = 0; h < N; h++) {
+      const inRange = e.exact ? e.own[h] >= minReach : e.w[h] >= minReach * maxW;
+      if (!inRange || e.w[h] <= 0) continue;
+      hands[CLASSES[h]] = { raise: e.raise[h] / e.w[h], call: e.call[h] / e.w[h], reach: e.exact ? e.own[h] : e.w[h] / maxW };
+    }
+    charts[id] = { exact: e.exact, hands };
+  }
+  return charts;
+}
+
+// CSV row cells (raise, call columns) for a chart, weights to 0.01.
+export function chartCells(hands) {
+  const raise = [];
+  const call = [];
+  const tok = (k, w) => (w >= 0.995 ? k : `${k}:${w.toFixed(2).replace(/0+$/, '').replace(/\.$/, '')}`);
+  for (const k of CLASSES) {
+    const f = hands[k];
+    if (!f) continue;
+    const r = Math.round(f.raise * 100) / 100;
+    const c = Math.min(Math.round(f.call * 100) / 100, Math.round((1 - r) * 100) / 100);
+    if (r >= 0.01) raise.push(tok(k, r));
+    if (c >= 0.01) call.push(tok(k, c));
+  }
+  return { raise: raise.join(' '), call: call.join(' ') };
+}
+
+// ---- lines to the flop (calibration) -----------------------------------------------
+
+// Preflop lines whose flops scripts/calibrate.mjs solves to fit REALIZATION:
+// the main heads-up pot types, both in- and out-of-position callers.
+export const CALIBRATION_LINES = {
+  'srp-btn-bb': [['BTN', 'raise'], ['BB', 'call']],
+  'srp-utg-bb': [['UTG', 'raise'], ['BB', 'call']],
+  'srp-co-btn': [['CO', 'raise'], ['BTN', 'call']],
+  'srp-sb-bb': [['SB', 'raise'], ['BB', 'call']],
+  'limp-sb-bb': [['SB', 'call'], ['BB', 'call']],
+  '3bp-co-btn': [['CO', 'raise'], ['BTN', 'raise'], ['CO', 'call']],
+  '3bp-btn-bb': [['BTN', 'raise'], ['BB', 'raise'], ['BTN', 'call']],
+  '4bp-btn-sb': [['BTN', 'raise'], ['SB', 'raise'], ['BTN', 'raise'], ['SB', 'call']],
+};
+
+// Follow a line (everyone not named folds) through the average strategy.
+// Returns the two players (out of position first), their class reach, the
+// pot and what is left behind, in big blinds.
+export function rangesAlong(solver, steps, drop = 0.005) {
+  const names = ['fold', 'call', 'raise'];
+  const reach = {};
+  let node = solver.root;
+  let k = 0;
+  while (!node.terminal) {
+    const pos = POSITIONS[node.player];
+    let a;
+    if (k < steps.length && steps[k][0] === pos) a = node.actions.indexOf(names.indexOf(steps[k++][1]));
+    else a = node.actions.indexOf(FOLD);
+    if (a < 0) throw new Error(`Line ${JSON.stringify(steps)} is not in the tree at ${pos}`);
+    if (node.actions[a] !== FOLD) {
+      const sigma = solver.average(node);
+      const r = reach[pos] || new Float64Array(N).fill(1);
+      for (let h = 0; h < N; h++) r[h] *= sigma[a * N + h];
+      reach[pos] = r;
+    }
+    node = node.children[a];
+  }
+  const players = Object.keys(reach).sort((x, y) => POSTFLOP_RANK[POSITIONS.indexOf(x)] - POSTFLOP_RANK[POSITIONS.indexOf(y)]);
+  if (players.length !== 2 || k !== steps.length) throw new Error(`Line ${JSON.stringify(steps)} does not reach a heads-up flop`);
+  const bet = Math.max(...node.inv);
+  // The lightest classes, up to `drop` of the range's combo weight, are cut:
+  // they barely move a flop solve but make its tree several times bigger (a
+  // solved range touches almost every class at some tiny frequency).
+  const trim = (r) => {
+    const order = [...r.keys()].sort((x, y) => r[x] - r[y]);
+    const total = r.reduce((sum, x, h) => sum + x * WEIGHTS[h], 0);
+    let cut = 0;
+    const out = Array.from(r, (x) => Math.round(x * 1e4) / 1e4);
+    for (const h of order) {
+      cut += r[h] * WEIGHTS[h];
+      if (cut > drop * total) break;
+      out[h] = 0;
+    }
+    return out;
+  };
+  const ranges = players.map((p) => trim(reach[p]));
+  return { players, ranges, pot: node.pot, behind: solver.stack - bet, spr: node.spr };
+}
