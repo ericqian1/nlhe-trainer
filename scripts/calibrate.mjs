@@ -126,6 +126,11 @@ async function run() {
   const parallel = Math.max(1, +arg('parallel', Math.min(jobSize(line, depth).parallel, os.cpus().length)));
   const lines = JSON.parse(fs.readFileSync(path.join(dir, `lines-${depth}.json`), 'utf8'));
   const L = lines.lines[line];
+  // A line the current preflop solution never takes (e.g. no flats) has nothing to measure.
+  if (L.ranges.some((r) => !r.some((x) => x > 0))) {
+    console.log(`${depth}bb ${line}: ${L.players.join(' vs ')} never reach this flop in the current preflop solution; skipped`);
+    return;
+  }
   const nameSeed = [...line].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) >>> 0, depth);
   // Part k of n takes flops k*nFlops .. (k+1)*nFlops-1 of one seeded deal.
   const flops = dealFlops(mulberry32(nameSeed ^ seed), nFlops * parts).slice(part * nFlops, (part + 1) * nFlops);
