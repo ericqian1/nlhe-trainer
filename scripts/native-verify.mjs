@@ -42,7 +42,7 @@ for (const file of files.sort()) {
   const t0 = Date.now();
   const { out } = solveSpot(spotFor(d.scenario), {
     target: d.meta.solver.target, maxIterations: d.meta.solver.maxIterations,
-    backend: (build, o) => nativeSolveFresh(build, { ...o, threads }),
+    backend: (cfg, o) => nativeSolveFresh(cfg, { ...o, threads }),
   });
   const sec = (Date.now() - t0) / 1000;
   const ok = strip(out) === strip(d.flop);

@@ -42,22 +42,22 @@ export function solveSpot(spot, opts = {}) {
   const checkEvery = opts.checkEvery ?? 25;
   const board = spot.board.map(cardToId);
   const sizes = spot.sizes || chooseSizes({ board, pot: spot.pot, stack: spot.stack, ranges: spot.ranges, start: spot.start }).sizes;
-  const make = (allocate) => new Solver({
+  const cfg = {
     board, pot: spot.pot, stack: spot.stack, ranges: spot.ranges,
     sizes: [[sizes[0]], [sizes[1]]],
     firstStreetSizes: spot.flopSizes ? [[spot.flopSizes[0]], [spot.flopSizes[1]]] : undefined,
     locked: { player: spot.heroP, bets: BET_SIZES, raiseAllin: true },
     algorithm: 'dcfr', sumStreets: 3, start: spot.start,
-    nodeLocks: spot.nodeLocks, allocate,
-  });
+    nodeLocks: spot.nodeLocks,
+  };
   let solver;
   let stats;
   let exploitability = Infinity;
   if (opts.backend) {
     // A native backend (Node only, js/native.js#nativeSolveFresh) runs the same loop.
-    ({ solver, stats, exploitability } = opts.backend(() => make(false), { target, maxIterations, checkEvery, onBuilt: opts.onBuilt, onProgress: opts.onProgress, label: opts.label }));
+    ({ solver, stats, exploitability } = opts.backend(cfg, { target, maxIterations, checkEvery, onBuilt: opts.onBuilt, onProgress: opts.onProgress, label: opts.label }));
   } else {
-    solver = make(true);
+    solver = new Solver(cfg);
     stats = solver.stats();
     if (opts.onBuilt) opts.onBuilt(stats);
     while (solver.iterations < maxIterations) {

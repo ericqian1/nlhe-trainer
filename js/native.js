@@ -20,7 +20,7 @@ import v8 from 'v8';
 import vm from 'vm';
 import { spawnSync } from 'child_process';
 import { fileURLToPath } from 'url';
-import { KIND } from './solver.js';
+import { KIND, Solver } from './solver.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const NATIVE_DIR = path.join(root, 'native');
@@ -284,34 +284,44 @@ export function nativeSolve(solver, { target = 0, maxIterations = 400, checkEver
   }
 }
 
-// Lowest-memory solve for big trees: build the tree, hand it to the backend,
-// drop it while the backend runs (so the JavaScript tree and the native
-// arrays are never in memory together), then rebuild it and load the result.
-// build() must return a fresh Solver constructed with allocate: false; it is
-// called twice and must build the same tree. Returns { solver, ...result }.
-export function nativeSolveFresh(build, { target = 0, maxIterations = 400, checkEvery = 25, threads, label, onBuilt, onProgress } = {}) {
+// Lowest-memory solve for big trees. A short-lived Node child builds the tree
+// from `cfg` and writes the backend's input, then exits; the backend runs with
+// no JavaScript tree in memory anywhere; then this process builds the tree
+// once (no regret arrays) and loads the result. Peak memory is the larger of
+// the native solve and the JavaScript tree plus strategy sums, never both.
+// cfg: a Solver config (ranges as Float64Array or arrays). Returns { solver, stats, ...result }.
+export function nativeSolveFresh(cfg, { target = 0, maxIterations = 400, checkEvery = 25, threads, label, onBuilt, onProgress } = {}) {
   if (!nativeAvailable()) throw new Error(`Native solver missing: run npm run build:native (${NATIVE_BIN})`);
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nlhe-solver-'));
+  const cfgFile = path.join(dir, 'cfg.json');
   const inFile = path.join(dir, 'in.bin');
   const outFile = path.join(dir, 'out.bin');
   try {
-    let solver = build();
-    const stats = solver.stats();
-    const shape = solver.nodes.length;
+    const plan = { target, maxIterations, checkEvery, keepRegrets: false };
+    fs.writeFileSync(cfgFile, JSON.stringify({ cfg: plainConfig(cfg), plan }));
+    const prep = spawnSync(process.execPath, [fileURLToPath(import.meta.url), 'prepare', cfgFile, inFile], { stdio: ['ignore', 'pipe', 'inherit'], encoding: 'utf8' });
+    if (prep.status !== 0) throw new Error(`Preparing the native solve failed (${prep.signal || `exit ${prep.status}`})`);
+    const { stats, shape } = JSON.parse(prep.stdout);
     if (onBuilt) onBuilt(stats);
-    writeInput(inFile, solver, { target, maxIterations, checkEvery, keepRegrets: false });
-    solver = null;
-    collectGarbage();
+    const nodeMBDuring = process.memoryUsage().rss / 1e6; // this process while the backend runs
     spawnNative(inFile, outFile, { threads, label });
-    solver = build();
-    if (solver.nodes.length !== shape) throw new Error('build() made a different tree the second time');
+    const solver = new Solver({ ...cfg, allocate: false });
+    if (solver.nodes.length !== shape) throw new Error('The tree built here differs from the one solved');
     const res = readOutput(outFile, solver, false);
     adopt(solver, res, false);
     if (onProgress) for (const h of res.history) onProgress({ ...h, stats });
-    return { solver, stats, ...res };
+    return { solver, stats, nodeMBDuring, ...res };
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
+}
+
+// A Solver config as JSON-safe data (ranges sparse: { combo: weight }; doubles round-trip exactly).
+function plainConfig(c) {
+  const sparse = (r) => Object.fromEntries([...r].map((w, k) => [k, w]).filter(([, w]) => w > 0));
+  const out = { ...c, ranges: c.ranges.map(sparse) };
+  delete out.allocate;
+  return out;
 }
 
 // Plain iterations, like solver.run(n) (keeps regrets so it can be called again).
@@ -343,13 +353,9 @@ export function solveTo(solver, target, maxIterations, { checkEvery = 25, thread
   return ex;
 }
 
-// A solver's config as plain JSON (ranges sparse: { combo: weight }).
+// A solver's config as plain JSON, for fixtures.
 function recordable(solver) {
-  const c = solver.cfg;
-  const sparse = (r) => Object.fromEntries([...r].map((w, k) => [k, w]).filter(([, w]) => w > 0));
-  const out = { ...c, board: solver.board.slice(), ranges: c.ranges.map(sparse) };
-  delete out.allocate;
-  return out;
+  return { ...plainConfig(solver.cfg), board: solver.board.slice() };
 }
 
 export function rangesFromRecord(cfg) {
@@ -370,4 +376,12 @@ export function strategyHash(solver) {
     h.update(Buffer.from(st.buffer, st.byteOffset, st.byteLength));
   }
   return h.digest('hex');
+}
+
+// Child-process entry for nativeSolveFresh: node js/native.js prepare <cfg.json> <in.bin>
+if (process.argv[1] === fileURLToPath(import.meta.url) && process.argv[2] === 'prepare') {
+  const { cfg, plan } = JSON.parse(fs.readFileSync(process.argv[3], 'utf8'));
+  const solver = new Solver({ ...cfg, ranges: rangesFromRecord(cfg), allocate: false });
+  writeInput(process.argv[4], solver, plan);
+  process.stdout.write(JSON.stringify({ stats: solver.stats(), shape: solver.nodes.length }));
 }

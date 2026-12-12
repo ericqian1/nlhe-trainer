@@ -50,7 +50,7 @@ Static, no-build, dependency-free web app (vanilla ES modules) for 9-handed $1/$
 
 ## Known gaps (update when closed)
 
-- No limped pots in the bank and few wide 200bb SRPs: they need 1.5-5 GB and 15-45 min per solve. Build them through `.github/workflows/bank.yml` (or locally with `--parallel 1`), not in an agent session.
+- No limped pots in the bank and few wide 200bb SRPs: they need 1.5-5 GB and 15-45 min per solve in JS (the Rust backend: about a third less memory, ~7x faster on 4 cores). Build them through `.github/workflows/bank.yml` (or locally with `--parallel 1`), not in an agent session.
 - The bank is mostly 3-bet and 4-bet pots (81 spots: 17 SRP, 33 3BP, 31 4BP) and reps pick scenarios uniformly; live $1/$2 is mostly SRPs and limped pots.
 - Range reps cover flop decisions only (per-hand EVs are exported for hero flop nodes, not turn/river).
 - Preflop ranges entering the flop come from charts, not a preflop solve; 200bb charts are rule-adjusted 100bb charts.

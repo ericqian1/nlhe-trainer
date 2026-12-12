@@ -118,7 +118,7 @@ function solveOne(spec, target, maxIterations, rebuildFile, planName) {
     onBuilt: (st) => log(`${scn.id}: tree ${st.nodes} nodes, ${st.hands.join('x')} hands, ${st.mb} MB${native ? ', rust backend' : ''}`),
     // The native backend prints its own progress lines (label) while it runs.
     onProgress: native ? null : (p) => log(`${scn.id}: ${p.iterations} it, ${(p.exploitability * 100).toFixed(2)}% pot, ${Math.round(p.ms / 1000)}s`),
-    backend: native ? (build, o) => nativeSolveFresh(build, { ...o, threads }) : null,
+    backend: native ? (cfg, o) => nativeSolveFresh(cfg, { ...o, threads }) : null,
     label: scn.id,
   });
   scn.heroInRange = spot.heroInRange;

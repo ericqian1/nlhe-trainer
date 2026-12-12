@@ -5,7 +5,8 @@
 //   node scripts/bench-native.mjs data/bank/<id>.json [--iterations 25] [--threads 1,4]
 //
 // Each backend runs in its own process (clean peak memory). Prints seconds per
-// iteration, peak RSS (Node, plus the Rust process), the exploitability and a
+// iteration (wall clock: tree build, iterations, one exploitability check; for
+// Rust also serialising and loading), peak RSS (Node, and the Rust process), the exploitability and a
 // SHA-256 of every strategy sum: equal hashes mean bit-identical solutions.
 // `--backend js|rust [--threads N]` runs one backend in this process (JSON out).
 
@@ -14,7 +15,7 @@ import crypto from 'crypto';
 import { execFileSync } from 'child_process';
 import { fileURLToPath } from 'url';
 import { Solver, BET_SIZES, KIND, cardToId } from '../js/solver.js';
-import { nativeSolve, nativeAvailable } from '../js/native.js';
+import { nativeSolveFresh, nativeAvailable } from '../js/native.js';
 import { spotFor } from './build-bank.mjs';
 
 const args = process.argv.slice(2);
@@ -39,31 +40,34 @@ function runOne(backend, threads) {
   const d = JSON.parse(fs.readFileSync(file, 'utf8'));
   const spot = spotFor(d.scenario);
   const sizes = d.flop.sizes;
-  const t0 = Date.now();
-  const solver = new Solver({
+  const cfg = {
     board: spot.board.map(cardToId), pot: spot.pot, stack: spot.stack, ranges: spot.ranges,
     sizes: [[sizes[0]], [sizes[1]]],
     firstStreetSizes: spot.flopSizes ? [[spot.flopSizes[0]], [spot.flopSizes[1]]] : undefined,
     locked: { player: spot.heroP, bets: BET_SIZES, raiseAllin: true },
-    algorithm: 'dcfr', sumStreets: 3, allocate: backend === 'js',
-  });
-  const buildMs = Date.now() - t0;
+    algorithm: 'dcfr', sumStreets: 3,
+  };
+  let solver;
   let exploitability;
   let nativePeakMB = 0;
+  let nodeMBDuring = 0;
   const t1 = Date.now();
   if (backend === 'js') {
+    solver = new Solver(cfg);
     solver.run(iterations);
     exploitability = solver.exploitability();
   } else {
-    const r = nativeSolve(solver, { maxIterations: iterations, checkEvery: iterations, target: 0, threads });
-    exploitability = r.exploitability;
+    // As in bank builds: a child process builds the tree for Rust; this one builds it after.
+    const r = nativeSolveFresh(cfg, { maxIterations: iterations, checkEvery: iterations, target: 0, threads });
+    ({ solver, exploitability } = r);
     nativePeakMB = r.peakMB;
+    nodeMBDuring = r.nodeMBDuring;
   }
   const ms = Date.now() - t1;
   return {
-    backend, threads: threads || null, nodes: solver.stats().nodes, hands: solver.n.join('x'), buildMs, ms,
+    backend, threads: threads || null, nodes: solver.stats().nodes, hands: solver.n.join('x'), ms,
     sPerIteration: +(ms / 1000 / iterations).toFixed(3), exploitability, hash: hashSums(solver),
-    nodePeakMB: Math.round(process.resourceUsage().maxRSS / 1024), nativePeakMB: Math.round(nativePeakMB),
+    nodePeakMB: Math.round(process.resourceUsage().maxRSS / 1024), nativePeakMB: Math.round(nativePeakMB), nodeMBDuring: Math.round(nodeMBDuring),
   };
 }
 
@@ -79,7 +83,7 @@ if (opt('backend')) {
   console.log(`${file}: ${js.nodes} nodes, ${js.hands} hands, ${iterations} iterations`);
   for (const r of rows) {
     const label = r.backend === 'js' ? 'js        ' : `rust x${r.threads}`.padEnd(10);
-    const mem = r.backend === 'js' ? `${r.nodePeakMB} MB` : `${r.nodePeakMB} MB node + ${r.nativePeakMB} MB rust`;
+    const mem = r.backend === 'js' ? `${r.nodePeakMB} MB` : `${r.nativePeakMB} MB rust (node ${r.nodeMBDuring} MB meanwhile), then node ${r.nodePeakMB} MB`;
     console.log(`  ${label} ${r.sPerIteration.toFixed(3)} s/it (${(js.ms / r.ms).toFixed(2)}x)  peak ${mem}  expl ${(r.exploitability * 100).toFixed(4)}%  sums ${r.hash}${r.hash === js.hash ? ' (identical)' : ' (DIFFERENT)'}`);
   }
 }

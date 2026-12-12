@@ -127,7 +127,7 @@ test('resume: JS then native then native equals JS throughout', () => {
 test('bank spot: native solve reproduces the stored file', () => {
   const file = path.join(root, 'data', 'bank', '4BP-BTNvHJ-100bb-7hKdTd-1inb6iw.json');
   const d = JSON.parse(fs.readFileSync(file, 'utf8'));
-  const { out } = solveSpot(spotFor(d.scenario), { target: d.meta.solver.target, maxIterations: d.meta.solver.maxIterations, backend: (build, o) => nativeSolveFresh(build, { ...o, threads: 2 }) });
+  const { out } = solveSpot(spotFor(d.scenario), { target: d.meta.solver.target, maxIterations: d.meta.solver.maxIterations, backend: (cfg, o) => nativeSolveFresh(cfg, { ...o, threads: 2 }) });
   const strip = (o) => JSON.stringify({ ...o, ms: 0, stats: 0 });
   assert.strictEqual(strip(out), strip(d.flop));
 });

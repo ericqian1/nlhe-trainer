@@ -1,3 +1,5 @@
+#![allow(clippy::too_many_arguments, clippy::needless_range_loop)]
+// Index loops are kept on purpose: they mirror js/solver.js line for line.
 // Native compute backend for js/solver.js.
 //
 // js/native.js serialises a built Solver (tree, hands, showdown orders, suit
@@ -395,11 +397,19 @@ struct Solver<'t> {
 }
 
 impl<'t> Solver<'t> {
+    // Safety: each node's slice is disjoint from every other node's and only
+    // the thread working on that node's subtree touches it (see Ptr).
     #[inline]
+    fn regret_ro(&self, nd: &Act) -> &[f32] {
+        unsafe { std::slice::from_raw_parts(self.reg.0.add(nd.roff), nd.a * self.t.n[nd.player]) }
+    }
+    #[inline]
+    #[allow(clippy::mut_from_ref)]
     fn regret(&self, nd: &Act) -> &mut [f32] {
         unsafe { std::slice::from_raw_parts_mut(self.reg.0.add(nd.roff), nd.a * self.t.n[nd.player]) }
     }
     #[inline]
+    #[allow(clippy::mut_from_ref)]
     fn sums(&self, nd: &Act) -> Option<&mut [f32]> {
         nd.soff.map(|o| unsafe { std::slice::from_raw_parts_mut(self.sum.0.add(o), nd.a * self.t.n[nd.player]) })
     }
@@ -571,7 +581,7 @@ impl<'t> Solver<'t> {
     fn current(&self, nd: &Act, out: &mut [f64]) {
         let a_n = nd.a;
         let np = self.t.n[nd.player];
-        let r = &self.regret(nd)[..a_n * np];
+        let r = &self.regret_ro(nd)[..a_n * np];
         let out = &mut out[..a_n * np];
         let uniform = 1.0 / (a_n - nd.n_locked) as f64;
         if nd.n_locked == 0 {
