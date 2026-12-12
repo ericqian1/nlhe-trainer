@@ -1,6 +1,6 @@
 {
  "model": {
-  "source": "fitted to 696 flop solves in 59 files, ridge 0, CV R^2 0.33 (2026-12-12)",
+  "source": "fitted to 926 flop solves in 81 files, ridge 0, CV R^2 0.33 (2026-12-12)",
   "terms": [
    "position",
    "initiative",
@@ -20,48 +20,48 @@
   ],
   "coef": [
    [
-    0.00432998,
-    0.0612972
+    0.0489091,
+    0.00858288
    ],
    [
-    -0.0784534,
-    0.158505
+    0.0979249,
+    -0.102413
    ],
    [
-    -0.344339,
-    0.561091
+    -0.343912,
+    0.542307
    ],
    [
-    0.00884148,
-    0.0617547
+    0.0302279,
+    0.0481527
    ],
    [
-    -0.0768408,
-    0.189114
+    0.020147,
+    0.0729949
    ],
    [
-    -0.190951,
-    0.182905
+    -0.199955,
+    0.311751
    ],
    [
-    0.389439,
-    -0.480449
+    0.133124,
+    -0.149615
    ],
    [
-    -4.19828,
-    5.37706
+    -1.878,
+    2.81046
    ],
    [
-    2.48815,
-    -1.4094
+    1.76231,
+    0.273111
    ],
    [
-    1.03255,
-    -1.13309
+    0.779949,
+    -1.15796
    ],
    [
-    0.892119,
-    -0.269602
+    0.143562,
+    0.9415
    ]
   ]
  },
@@ -69,27 +69,27 @@
  "cv": [
   {
    "ridge": 0,
-   "r2": 0.325335
+   "r2": 0.328452
   },
   {
    "ridge": 0.01,
-   "r2": 0.323009
+   "r2": 0.327772
   },
   {
    "ridge": 0.03,
-   "r2": 0.321079
+   "r2": 0.32679
   },
   {
    "ridge": 0.1,
-   "r2": 0.318407
+   "r2": 0.324877
   },
   {
    "ridge": 0.3,
-   "r2": 0.312782
+   "r2": 0.319612
   },
   {
    "ridge": 1,
-   "r2": 0.29146
+   "r2": 0.297374
   }
  ],
  "files": [
@@ -100,8 +100,8 @@
    "spr": 1.97531,
    "flops": 24,
    "worstExploitability": 0.00967675,
-   "r2": 0.644457,
-   "cvR2": 0.429863
+   "r2": 0.703397,
+   "cvR2": 0.474868
   },
   {
    "file": "100-3bp-btn-bb.s2.json",
@@ -110,8 +110,8 @@
    "spr": 1.97531,
    "flops": 24,
    "worstExploitability": 0.00860318,
-   "r2": 0.739372,
-   "cvR2": 0.503015
+   "r2": 0.749569,
+   "cvR2": 0.507783
   },
   {
    "file": "100-3bp-btn-bb.s4.json",
@@ -120,8 +120,18 @@
    "spr": 1.97531,
    "flops": 24,
    "worstExploitability": 0.00829092,
-   "r2": 0.398988,
-   "cvR2": 0.256925
+   "r2": 0.642788,
+   "cvR2": 0.415286
+  },
+  {
+   "file": "100-3bp-btn-bb.s6.json",
+   "depth": 100,
+   "line": "3bp-btn-bb",
+   "spr": 1.97531,
+   "flops": 24,
+   "worstExploitability": 0.00849059,
+   "r2": 0.473774,
+   "cvR2": 0.331766
   },
   {
    "file": "100-3bp-co-btn.json",
@@ -130,8 +140,8 @@
    "spr": 1.92771,
    "flops": 24,
    "worstExploitability": 0.00994242,
-   "r2": 0.808086,
-   "cvR2": 0.69699
+   "r2": 0.70676,
+   "cvR2": 0.610531
   },
   {
    "file": "100-3bp-co-btn.s2.json",
@@ -140,8 +150,8 @@
    "spr": 1.92771,
    "flops": 24,
    "worstExploitability": 0.0091972,
-   "r2": 0.927044,
-   "cvR2": 0.754834
+   "r2": 0.90943,
+   "cvR2": 0.743635
   },
   {
    "file": "100-3bp-co-btn.s4.json",
@@ -150,8 +160,18 @@
    "spr": 1.92771,
    "flops": 24,
    "worstExploitability": 0.00941157,
-   "r2": 0.81852,
-   "cvR2": 0.763148
+   "r2": 0.860166,
+   "cvR2": 0.799871
+  },
+  {
+   "file": "100-3bp-co-btn.s6.json",
+   "depth": 100,
+   "line": "3bp-co-btn",
+   "spr": 1.92771,
+   "flops": 24,
+   "worstExploitability": 0.00822782,
+   "r2": 0.889032,
+   "cvR2": 0.730606
   },
   {
    "file": "100-4bp-btn-sb.json",
@@ -160,8 +180,8 @@
    "spr": 0.49505,
    "flops": 24,
    "worstExploitability": 0.00941901,
-   "r2": 0.849747,
-   "cvR2": 0.649499
+   "r2": 0.847468,
+   "cvR2": 0.641458
   },
   {
    "file": "100-4bp-btn-sb.s2.json",
@@ -170,8 +190,8 @@
    "spr": 0.49505,
    "flops": 24,
    "worstExploitability": 0.0055264,
-   "r2": 0.803774,
-   "cvR2": 0.648319
+   "r2": 0.841537,
+   "cvR2": 0.680519
   },
   {
    "file": "100-4bp-btn-sb.s4.json",
@@ -180,8 +200,18 @@
    "spr": 0.49505,
    "flops": 24,
    "worstExploitability": 0.0087684,
-   "r2": 0.656565,
-   "cvR2": 0.550525
+   "r2": 0.869427,
+   "cvR2": 0.735311
+  },
+  {
+   "file": "100-4bp-btn-sb.s6.json",
+   "depth": 100,
+   "line": "4bp-btn-sb",
+   "spr": 0.49505,
+   "flops": 24,
+   "worstExploitability": 0.00813776,
+   "r2": 0.663418,
+   "cvR2": 0.541277
   },
   {
    "file": "100-limp-sb-bb.s2.p0.json",
@@ -190,8 +220,8 @@
    "spr": 49.5,
    "flops": 2,
    "worstExploitability": 0.00987513,
-   "r2": 0.0325596,
-   "cvR2": 0.0255828
+   "r2": 0.0394635,
+   "cvR2": 0.026798
   },
   {
    "file": "100-limp-sb-bb.s2.p1.json",
@@ -200,8 +230,8 @@
    "spr": 49.5,
    "flops": 2,
    "worstExploitability": 0.00916806,
-   "r2": 0.0543857,
-   "cvR2": 0.0257653
+   "r2": 0.0714424,
+   "cvR2": 0.0283486
   },
   {
    "file": "100-limp-sb-bb.s2.p2.json",
@@ -210,8 +240,8 @@
    "spr": 49.5,
    "flops": 2,
    "worstExploitability": 0.0091686,
-   "r2": 0.125135,
-   "cvR2": 0.0499718
+   "r2": 0.122668,
+   "cvR2": 0.0481774
   },
   {
    "file": "100-limp-sb-bb.s2.p3.json",
@@ -220,8 +250,8 @@
    "spr": 49.5,
    "flops": 2,
    "worstExploitability": 0.00989418,
-   "r2": 0.191343,
-   "cvR2": 0.10672
+   "r2": 0.209586,
+   "cvR2": 0.115268
   },
   {
    "file": "100-limp-sb-bb.s2.p4.json",
@@ -230,8 +260,8 @@
    "spr": 49.5,
    "flops": 2,
    "worstExploitability": 0.0095885,
-   "r2": 0.127512,
-   "cvR2": 0.0456806
+   "r2": 0.135931,
+   "cvR2": 0.0568283
   },
   {
    "file": "100-limp-sb-bb.s4.p0.json",
@@ -240,8 +270,8 @@
    "spr": 49.5,
    "flops": 2,
    "worstExploitability": 0.00784246,
-   "r2": 0.202147,
-   "cvR2": 0.0828838
+   "r2": 0.202379,
+   "cvR2": 0.0890455
   },
   {
    "file": "100-limp-sb-bb.s4.p1.json",
@@ -250,8 +280,8 @@
    "spr": 49.5,
    "flops": 2,
    "worstExploitability": 0.00841341,
-   "r2": 0.0939621,
-   "cvR2": 0.0504309
+   "r2": 0.0643797,
+   "cvR2": 0.0295496
   },
   {
    "file": "100-limp-sb-bb.s4.p2.json",
@@ -260,8 +290,8 @@
    "spr": 49.5,
    "flops": 2,
    "worstExploitability": 0.00856619,
-   "r2": 0.238527,
-   "cvR2": 0.0889468
+   "r2": 0.225343,
+   "cvR2": 0.0794104
   },
   {
    "file": "100-limp-sb-bb.s4.p3.json",
@@ -270,8 +300,8 @@
    "spr": 49.5,
    "flops": 2,
    "worstExploitability": 0.00990531,
-   "r2": 0.0685898,
-   "cvR2": 0.0368495
+   "r2": 0.0596425,
+   "cvR2": 0.0317398
   },
   {
    "file": "100-limp-sb-bb.s4.p4.json",
@@ -280,8 +310,58 @@
    "spr": 49.5,
    "flops": 2,
    "worstExploitability": 0.00885029,
-   "r2": 0.131463,
-   "cvR2": 0.0428065
+   "r2": 0.134124,
+   "cvR2": 0.0472958
+  },
+  {
+   "file": "100-limp-sb-bb.s6.p0.json",
+   "depth": 100,
+   "line": "limp-sb-bb",
+   "spr": 49.5,
+   "flops": 2,
+   "worstExploitability": 0.00809247,
+   "r2": 0.189784,
+   "cvR2": 0.0907178
+  },
+  {
+   "file": "100-limp-sb-bb.s6.p1.json",
+   "depth": 100,
+   "line": "limp-sb-bb",
+   "spr": 49.5,
+   "flops": 2,
+   "worstExploitability": 0.00905411,
+   "r2": 0.199273,
+   "cvR2": 0.0888101
+  },
+  {
+   "file": "100-limp-sb-bb.s6.p2.json",
+   "depth": 100,
+   "line": "limp-sb-bb",
+   "spr": 49.5,
+   "flops": 2,
+   "worstExploitability": 0.00958218,
+   "r2": 0.124551,
+   "cvR2": 0.0740904
+  },
+  {
+   "file": "100-limp-sb-bb.s6.p3.json",
+   "depth": 100,
+   "line": "limp-sb-bb",
+   "spr": 49.5,
+   "flops": 2,
+   "worstExploitability": 0.00855048,
+   "r2": 0.329786,
+   "cvR2": 0.171137
+  },
+  {
+   "file": "100-limp-sb-bb.s6.p4.json",
+   "depth": 100,
+   "line": "limp-sb-bb",
+   "spr": 49.5,
+   "flops": 2,
+   "worstExploitability": 0.00848105,
+   "r2": 0.147724,
+   "cvR2": 0.0748365
   },
   {
    "file": "100-srp-btn-bb.json",
@@ -290,8 +370,8 @@
    "spr": 9.04762,
    "flops": 12,
    "worstExploitability": 0.00981904,
-   "r2": 0.609384,
-   "cvR2": 0.324529
+   "r2": 0.603621,
+   "cvR2": 0.321952
   },
   {
    "file": "100-srp-btn-bb.s2.json",
@@ -300,8 +380,8 @@
    "spr": 9.04762,
    "flops": 12,
    "worstExploitability": 0.00884524,
-   "r2": 0.674739,
-   "cvR2": 0.427094
+   "r2": 0.68093,
+   "cvR2": 0.438729
   },
   {
    "file": "100-srp-btn-bb.s4.json",
@@ -310,8 +390,18 @@
    "spr": 9.04762,
    "flops": 12,
    "worstExploitability": 0.0089975,
-   "r2": 0.466482,
-   "cvR2": 0.329775
+   "r2": 0.623605,
+   "cvR2": 0.451412
+  },
+  {
+   "file": "100-srp-btn-bb.s6.json",
+   "depth": 100,
+   "line": "srp-btn-bb",
+   "spr": 9.04762,
+   "flops": 12,
+   "worstExploitability": 0.00880252,
+   "r2": 0.710871,
+   "cvR2": 0.349595
   },
   {
    "file": "100-srp-co-btn.json",
@@ -320,8 +410,8 @@
    "spr": 8.26087,
    "flops": 12,
    "worstExploitability": 0.00944287,
-   "r2": 0.617491,
-   "cvR2": 0.468004
+   "r2": 0.624873,
+   "cvR2": 0.476276
   },
   {
    "file": "100-srp-co-btn.s4.json",
@@ -330,8 +420,8 @@
    "spr": 8.26087,
    "flops": 12,
    "worstExploitability": 0.00997341,
-   "r2": 0.558421,
-   "cvR2": 0.485482
+   "r2": 0.525515,
+   "cvR2": 0.456309
   },
   {
    "file": "100-srp-sb-bb.json",
@@ -340,8 +430,8 @@
    "spr": 9.5,
    "flops": 12,
    "worstExploitability": 0.00992646,
-   "r2": 0.241894,
-   "cvR2": 0.0942667
+   "r2": 0.211572,
+   "cvR2": 0.0869026
   },
   {
    "file": "100-srp-sb-bb.s2.json",
@@ -350,8 +440,8 @@
    "spr": 9.5,
    "flops": 12,
    "worstExploitability": 0.00969097,
-   "r2": 0.410571,
-   "cvR2": 0.201925
+   "r2": 0.438869,
+   "cvR2": 0.217545
   },
   {
    "file": "100-srp-sb-bb.s4.json",
@@ -360,8 +450,18 @@
    "spr": 9.5,
    "flops": 12,
    "worstExploitability": 0.00997042,
-   "r2": 0.450567,
-   "cvR2": 0.192099
+   "r2": 0.420385,
+   "cvR2": 0.184068
+  },
+  {
+   "file": "100-srp-sb-bb.s6.json",
+   "depth": 100,
+   "line": "srp-sb-bb",
+   "spr": 9.5,
+   "flops": 12,
+   "worstExploitability": 0.00979678,
+   "r2": 0.210244,
+   "cvR2": 0.0745764
   },
   {
    "file": "100-srp-utg-bb.json",
@@ -370,8 +470,8 @@
    "spr": 9.04762,
    "flops": 12,
    "worstExploitability": 0.00967756,
-   "r2": 0.747858,
-   "cvR2": 0.501638
+   "r2": 0.646161,
+   "cvR2": 0.431817
   },
   {
    "file": "100-srp-utg-bb.s2.json",
@@ -380,8 +480,8 @@
    "spr": 9.04762,
    "flops": 12,
    "worstExploitability": 0.00965305,
-   "r2": 0.83075,
-   "cvR2": 0.748233
+   "r2": 0.811007,
+   "cvR2": 0.729923
   },
   {
    "file": "100-srp-utg-bb.s4.json",
@@ -390,8 +490,18 @@
    "spr": 9.04762,
    "flops": 12,
    "worstExploitability": 0.00918879,
-   "r2": 0.9155,
-   "cvR2": 0.611753
+   "r2": 0.895538,
+   "cvR2": 0.587358
+  },
+  {
+   "file": "100-srp-utg-bb.s6.json",
+   "depth": 100,
+   "line": "srp-utg-bb",
+   "spr": 9.04762,
+   "flops": 12,
+   "worstExploitability": 0.00983786,
+   "r2": 0.655127,
+   "cvR2": 0.619491
   },
   {
    "file": "200-3bp-btn-bb.json",
@@ -400,8 +510,8 @@
    "spr": 4.44444,
    "flops": 24,
    "worstExploitability": 0.0097802,
-   "r2": -0.0260865,
-   "cvR2": -0.0252998
+   "r2": -0.235376,
+   "cvR2": -0.151241
   },
   {
    "file": "200-3bp-btn-bb.s2.json",
@@ -410,8 +520,8 @@
    "spr": 4.44444,
    "flops": 24,
    "worstExploitability": 0.00987442,
-   "r2": 0.0397344,
-   "cvR2": -0.000436536
+   "r2": 0.126651,
+   "cvR2": 0.0615219
   },
   {
    "file": "200-3bp-btn-bb.s4.json",
@@ -420,8 +530,18 @@
    "spr": 4.44444,
    "flops": 24,
    "worstExploitability": 0.00859911,
-   "r2": 0.020628,
-   "cvR2": -0.0172873
+   "r2": 0.175071,
+   "cvR2": 0.0776993
+  },
+  {
+   "file": "200-3bp-btn-bb.s6.json",
+   "depth": 200,
+   "line": "3bp-btn-bb",
+   "spr": 4.44444,
+   "flops": 24,
+   "worstExploitability": 0.00967709,
+   "r2": 0.614999,
+   "cvR2": 0.348097
   },
   {
    "file": "200-3bp-co-btn.json",
@@ -430,8 +550,8 @@
    "spr": 4.33735,
    "flops": 24,
    "worstExploitability": 0.00964859,
-   "r2": 0.744426,
-   "cvR2": 0.613095
+   "r2": 0.589584,
+   "cvR2": 0.486496
   },
   {
    "file": "200-3bp-co-btn.s2.json",
@@ -440,8 +560,8 @@
    "spr": 4.33735,
    "flops": 24,
    "worstExploitability": 0.00964272,
-   "r2": 0.905217,
-   "cvR2": 0.825931
+   "r2": 0.877859,
+   "cvR2": 0.801228
   },
   {
    "file": "200-3bp-co-btn.s4.json",
@@ -450,8 +570,18 @@
    "spr": 4.33735,
    "flops": 24,
    "worstExploitability": 0.00931278,
-   "r2": 0.799966,
-   "cvR2": 0.691725
+   "r2": 0.802725,
+   "cvR2": 0.695493
+  },
+  {
+   "file": "200-3bp-co-btn.s6.json",
+   "depth": 200,
+   "line": "3bp-co-btn",
+   "spr": 4.33735,
+   "flops": 24,
+   "worstExploitability": 0.00977551,
+   "r2": 0.622523,
+   "cvR2": 0.583685
   },
   {
    "file": "200-4bp-btn-sb.json",
@@ -460,8 +590,8 @@
    "spr": 1.48515,
    "flops": 24,
    "worstExploitability": 0.00988067,
-   "r2": 0.388941,
-   "cvR2": 0.261749
+   "r2": 0.436136,
+   "cvR2": 0.30163
   },
   {
    "file": "200-4bp-btn-sb.s2.json",
@@ -470,8 +600,8 @@
    "spr": 1.48515,
    "flops": 24,
    "worstExploitability": 0.00966035,
-   "r2": 0.883893,
-   "cvR2": 0.736337
+   "r2": 0.854541,
+   "cvR2": 0.713061
   },
   {
    "file": "200-4bp-btn-sb.s4.json",
@@ -480,8 +610,18 @@
    "spr": 1.48515,
    "flops": 24,
    "worstExploitability": 0.00856202,
-   "r2": 0.814193,
-   "cvR2": 0.675228
+   "r2": 0.738943,
+   "cvR2": 0.616149
+  },
+  {
+   "file": "200-4bp-btn-sb.s6.json",
+   "depth": 200,
+   "line": "4bp-btn-sb",
+   "spr": 1.48515,
+   "flops": 24,
+   "worstExploitability": 0.0092254,
+   "r2": 0.86317,
+   "cvR2": 0.663141
   },
   {
    "file": "200-limp-sb-bb.s2.p0.json",
@@ -490,8 +630,8 @@
    "spr": 99.5,
    "flops": 2,
    "worstExploitability": 0.00848123,
-   "r2": 0.180308,
-   "cvR2": 0.0774755
+   "r2": 0.196598,
+   "cvR2": 0.0837287
   },
   {
    "file": "200-limp-sb-bb.s2.p1.json",
@@ -500,8 +640,8 @@
    "spr": 99.5,
    "flops": 2,
    "worstExploitability": 0.00892655,
-   "r2": 0.148329,
-   "cvR2": 0.0511494
+   "r2": 0.174516,
+   "cvR2": 0.058058
   },
   {
    "file": "200-limp-sb-bb.s2.p2.json",
@@ -510,8 +650,8 @@
    "spr": 99.5,
    "flops": 2,
    "worstExploitability": 0.00953828,
-   "r2": 0.126867,
-   "cvR2": 0.0633503
+   "r2": 0.096761,
+   "cvR2": 0.0417096
   },
   {
    "file": "200-limp-sb-bb.s2.p3.json",
@@ -520,8 +660,8 @@
    "spr": 99.5,
    "flops": 2,
    "worstExploitability": 0.00903658,
-   "r2": 0.147386,
-   "cvR2": 0.0611798
+   "r2": 0.132115,
+   "cvR2": 0.0535134
   },
   {
    "file": "200-limp-sb-bb.s4.p0.json",
@@ -530,8 +670,8 @@
    "spr": 99.5,
    "flops": 2,
    "worstExploitability": 0.0098985,
-   "r2": 0.143465,
-   "cvR2": 0.0726382
+   "r2": 0.133052,
+   "cvR2": 0.069856
   },
   {
    "file": "200-limp-sb-bb.s4.p1.json",
@@ -540,8 +680,8 @@
    "spr": 99.5,
    "flops": 2,
    "worstExploitability": 0.00907336,
-   "r2": 0.0706317,
-   "cvR2": 0.0225095
+   "r2": 0.134703,
+   "cvR2": 0.0421735
   },
   {
    "file": "200-limp-sb-bb.s4.p2.json",
@@ -550,8 +690,8 @@
    "spr": 99.5,
    "flops": 2,
    "worstExploitability": 0.00919441,
-   "r2": 0.145419,
-   "cvR2": 0.0608908
+   "r2": 0.109861,
+   "cvR2": 0.0484726
   },
   {
    "file": "200-limp-sb-bb.s4.p3.json",
@@ -560,8 +700,48 @@
    "spr": 99.5,
    "flops": 2,
    "worstExploitability": 0.00943398,
-   "r2": 0.110342,
-   "cvR2": 0.0365262
+   "r2": 0.0887732,
+   "cvR2": 0.0314494
+  },
+  {
+   "file": "200-limp-sb-bb.s6.p0.json",
+   "depth": 200,
+   "line": "limp-sb-bb",
+   "spr": 99.5,
+   "flops": 2,
+   "worstExploitability": 0.00996482,
+   "r2": 0.286451,
+   "cvR2": 0.208261
+  },
+  {
+   "file": "200-limp-sb-bb.s6.p1.json",
+   "depth": 200,
+   "line": "limp-sb-bb",
+   "spr": 99.5,
+   "flops": 2,
+   "worstExploitability": 0.00983457,
+   "r2": 0.199842,
+   "cvR2": 0.0881306
+  },
+  {
+   "file": "200-limp-sb-bb.s6.p2.json",
+   "depth": 200,
+   "line": "limp-sb-bb",
+   "spr": 99.5,
+   "flops": 2,
+   "worstExploitability": 0.00965195,
+   "r2": 0.224531,
+   "cvR2": 0.0924676
+  },
+  {
+   "file": "200-limp-sb-bb.s6.p3.json",
+   "depth": 200,
+   "line": "limp-sb-bb",
+   "spr": 99.5,
+   "flops": 2,
+   "worstExploitability": 0.00985467,
+   "r2": 0.330133,
+   "cvR2": 0.143134
   },
   {
    "file": "200-srp-btn-bb.json",
@@ -570,8 +750,8 @@
    "spr": 18.5714,
    "flops": 8,
    "worstExploitability": 0.00756316,
-   "r2": 0.448414,
-   "cvR2": 0.213251
+   "r2": 0.501408,
+   "cvR2": 0.239467
   },
   {
    "file": "200-srp-btn-bb.s2.json",
@@ -580,8 +760,8 @@
    "spr": 18.5714,
    "flops": 8,
    "worstExploitability": 0.00862469,
-   "r2": 0.768725,
-   "cvR2": 0.419791
+   "r2": 0.75854,
+   "cvR2": 0.414548
   },
   {
    "file": "200-srp-btn-bb.s4.json",
@@ -590,8 +770,18 @@
    "spr": 18.5714,
    "flops": 8,
    "worstExploitability": 0.0096999,
-   "r2": 0.555875,
-   "cvR2": 0.385859
+   "r2": 0.535968,
+   "cvR2": 0.369429
+  },
+  {
+   "file": "200-srp-btn-bb.s6.json",
+   "depth": 200,
+   "line": "srp-btn-bb",
+   "spr": 18.5714,
+   "flops": 8,
+   "worstExploitability": 0.00907852,
+   "r2": 0.537686,
+   "cvR2": 0.298583
   },
   {
    "file": "200-srp-co-btn.json",
@@ -600,8 +790,8 @@
    "spr": 16.9565,
    "flops": 8,
    "worstExploitability": 0.00981119,
-   "r2": 0.510587,
-   "cvR2": 0.266364
+   "r2": 0.492803,
+   "cvR2": 0.266086
   },
   {
    "file": "200-srp-co-btn.s2.json",
@@ -610,8 +800,8 @@
    "spr": 16.9565,
    "flops": 8,
    "worstExploitability": 0.00958612,
-   "r2": 0.250731,
-   "cvR2": 0.177169
+   "r2": 0.142174,
+   "cvR2": 0.107059
   },
   {
    "file": "200-srp-co-btn.s4.json",
@@ -620,8 +810,18 @@
    "spr": 16.9565,
    "flops": 8,
    "worstExploitability": 0.0091134,
-   "r2": -0.788601,
-   "cvR2": -0.369502
+   "r2": -1.03333,
+   "cvR2": -0.479882
+  },
+  {
+   "file": "200-srp-co-btn.s6.json",
+   "depth": 200,
+   "line": "srp-co-btn",
+   "spr": 16.9565,
+   "flops": 8,
+   "worstExploitability": 0.00966624,
+   "r2": 0.632244,
+   "cvR2": 0.485958
   },
   {
    "file": "200-srp-sb-bb.json",
@@ -630,8 +830,8 @@
    "spr": 19.5,
    "flops": 8,
    "worstExploitability": 0.00999508,
-   "r2": -0.189641,
-   "cvR2": -0.0793447
+   "r2": -0.10831,
+   "cvR2": -0.0466803
   },
   {
    "file": "200-srp-sb-bb.s2.json",
@@ -640,8 +840,8 @@
    "spr": 19.5,
    "flops": 8,
    "worstExploitability": 0.00865422,
-   "r2": 0.255195,
-   "cvR2": 0.102147
+   "r2": 0.32753,
+   "cvR2": 0.137988
   },
   {
    "file": "200-srp-sb-bb.s4.json",
@@ -650,8 +850,18 @@
    "spr": 19.5,
    "flops": 8,
    "worstExploitability": 0.00871046,
-   "r2": 0.153835,
-   "cvR2": 0.0646105
+   "r2": 0.224893,
+   "cvR2": 0.10145
+  },
+  {
+   "file": "200-srp-sb-bb.s6.json",
+   "depth": 200,
+   "line": "srp-sb-bb",
+   "spr": 19.5,
+   "flops": 8,
+   "worstExploitability": 0.0086928,
+   "r2": 0.370514,
+   "cvR2": 0.1744
   },
   {
    "file": "200-srp-utg-bb.json",
@@ -660,8 +870,8 @@
    "spr": 18.5714,
    "flops": 8,
    "worstExploitability": 0.00996833,
-   "r2": 0.524251,
-   "cvR2": 0.422035
+   "r2": 0.387832,
+   "cvR2": 0.312568
   },
   {
    "file": "200-srp-utg-bb.s2.json",
@@ -670,8 +880,8 @@
    "spr": 18.5714,
    "flops": 8,
    "worstExploitability": 0.00874191,
-   "r2": 0.809377,
-   "cvR2": 0.592338
+   "r2": 0.784879,
+   "cvR2": 0.578128
   },
   {
    "file": "200-srp-utg-bb.s4.json",
@@ -680,8 +890,18 @@
    "spr": 18.5714,
    "flops": 8,
    "worstExploitability": 0.00973384,
-   "r2": 0.740378,
-   "cvR2": 0.61731
+   "r2": 0.792211,
+   "cvR2": 0.658723
+  },
+  {
+   "file": "200-srp-utg-bb.s6.json",
+   "depth": 200,
+   "line": "srp-utg-bb",
+   "spr": 18.5714,
+   "flops": 8,
+   "worstExploitability": 0.0095099,
+   "r2": 0.800312,
+   "cvR2": 0.57335
   }
  ]
 }
