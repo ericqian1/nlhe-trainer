@@ -40,6 +40,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      # Rust backend: same solutions as the JS solver, several times faster (js/native.js).
+      - run: npm run build:native
       - run: node scripts/build-bank.mjs --rebuild --stale --shard ${{ matrix.shard }}/4 --parallel 2
       - uses: actions/upload-artifact@v4
         with:
@@ -56,6 +58,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - run: npm run build:native
       - name: Solve the plan, if any
         env:
           MSG: ${{ github.event.head_commit.message }}
@@ -79,6 +82,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - run: npm run build:native
       - uses: actions/download-artifact@v4
         with:
           path: solved

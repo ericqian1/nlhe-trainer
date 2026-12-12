@@ -66,12 +66,21 @@ Spec: `{ pot, heroIP, stackBB, profile, seed, texture?, flop?, require?, note? }
 
 ## Bank file metadata
 
-`meta: { builtAt, solver: { algorithm, target, maxIterations }, spec, plan }`. `spec` is null for files built before plans existed.
+`meta: { builtAt, solver: { algorithm, target, maxIterations, backend? }, spec, plan }`. `spec` is null for files built before plans existed; `backend` ('js' or 'rust') is missing on files built before the Rust backend (they were JS). The two backends give identical files.
 
 ## Drills
 
 - Full hands (`js/drill.js#Drill`): preflop graded vs the Pro chart, then flop/turn/river vs the solution; villain plays the solution skewed by profile (`js/tendencies.js`). Grades by EV loss share of pot: Best ≤1%, Good ≤3%, Inaccuracy ≤8%, else Mistake (`js/drill.js#GRADES`); a locked size is graded `js/drill.js#OFF_SOLUTION`.
 - Range reps (`js/reps.js`): `repNodes` lists hero flop nodes reached by ≥2% of the range, `dealHand` draws a hand from the hero's range narrowed by the line, `gradeRep` grades with that hand's EVs. `RepScheduler` is a Leitner scheduler counted in reps (`BOX_GAPS`), with missed hands re-dealt 4 reps later; state in localStorage `nlhe-trainer:reps:v1`.
+
+## Rust backend (`native/`, `js/native.js`)
+
+Node-only compute backend for long solves; the browser keeps running `js/solver.js`.
+
+- Split: JavaScript builds the tree (`Solver` with `allocate: false`), `js/native.js` serialises it (hands, weights, card-removal tables, suit-isomorphism maps, every node, river showdown orders, equity matrix for equity leaves, node locks, the DCFR discount schedule) to a temp file, `native/target/release/nlhe-solver` runs the iterations and exploitability checks, and the strategy sums (plus regrets for nodes without sums, or all regrets with `keepRegrets`) load back into the `Solver`. Queries, `exportSolution`, the vs-profile skews and `chooseSizes` stay in JS.
+- Exactness: the Rust code repeats `js/solver.js` operation for operation (f64 arithmetic, f32 storage, same summation order, no fused multiply-add; JS computes the `Math.pow` discounts), so results are bit-identical. Threads split chance nodes by card and add the cards' values in card order, so the thread count doesn't change results either. Guarded by `tests/native.test.js` (synthetic spots, resume, a bank file reproduced exactly, and `tests/fixtures/solves.jsonl`: solves recorded from the project's hand studies) and `scripts/native-verify.mjs` (re-solves bank files, diffs the exports).
+- Entry points: `js/native.js#nativeSolveFresh` (bank builds: drops the JS tree while Rust runs, then rebuilds it, so the two never sit in memory together), `js/native.js#nativeSolve` (an existing `Solver`), `js/native.js#nativeRun` (like `run(n)`, resumable), `js/native.js#solveTo` (the scripts' run-check-stop loop; JS fallback; `NLHE_RECORD=file.jsonl` records fixtures).
+- Binary format: little-endian, magic `NLHS`, version 1 in both `native/src/main.rs` and `js/native.js`; bump both together. The binary validates every index before its unchecked loops.
 
 ## Cost model
 

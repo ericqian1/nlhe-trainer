@@ -5,3 +5,5 @@ node_modules/
 !.trainer/README.md
 # Trainer eval runs (see .claude/skills/trainer-evals/SKILL.md)
 evals/runs/
+# Rust backend build output (npm run build:native)
+native/target/

@@ -16,7 +16,7 @@ Closed-form equilibria: Kuhn poker (value −1/18, call/bluff 1/3), AKQ half-str
 
 ## When you change the solver or the export
 
-1. `node tests/solver.test.js` and `node tests/reps.test.js`.
+1. `node tests/solver.test.js`, `node tests/reps.test.js` and `node tests/native.test.js`. The Rust backend (`native/src/main.rs`) mirrors the iteration math, strategies, terminals, chance nodes and best response of `js/solver.js` in the same floating-point order: change both together, then `npm run verify:native -- --max-seconds 120` (re-solves the faster bank spots in Rust; every export must be identical to the stored file). Tree-building and export changes need only the JS side (the tree is serialised). A change that alters results on purpose needs re-recorded fixtures (`NLHE_RECORD=tests/fixtures/solves.jsonl` with `js/native.js#solveTo`) and a bank rebuild.
 2. Cross-check against TexasSolver on the shared spots: `node scripts/compare-texassolver.mjs write <dir>`, run its `console_solver -i <id>.txt` per spot, then `node scripts/compare-texassolver.mjs compare <dir>`. Reference results (2026-12-01): river identical; turn values within 0.04% pot; frequencies within 0.5-2 points except the turn call/jam split. A regression beyond these needs an explanation before merge. TexasSolver weights river cards 1/46 vs our exact 1/44 (`TEXAS_DENOM=1` reproduces theirs).
 3. If the export or tree changed: `npm run bank -- --rebuild` (re-solves every bank file; hours for the wide SRPs), then `npm run check`.
 

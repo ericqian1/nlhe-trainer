@@ -34,29 +34,38 @@ export const DEFAULT_TARGET = 0.005; // exploitability, as a fraction of the pot
 //   heroP: 0|1, profile, heroCards, villainCards, nextCards: [turn] for a
 //   flop solve, sizes?: [oop, ip], flopSizes?: [oop, ip] (first street only),
 //   start?, nodeLocks? (see Solver) }
-// opts: { target, maxIterations, checkEvery, onProgress({ iterations, exploitability, ms, stats }) }
+// opts: { target, maxIterations, checkEvery, onProgress({ iterations, exploitability, ms, stats }),
+//   backend: js/native.js#nativeSolveFresh to run the iterations in Rust (Node only), label }
 export function solveSpot(spot, opts = {}) {
   const target = opts.target ?? DEFAULT_TARGET;
   const maxIterations = opts.maxIterations ?? 400;
   const checkEvery = opts.checkEvery ?? 25;
   const board = spot.board.map(cardToId);
   const sizes = spot.sizes || chooseSizes({ board, pot: spot.pot, stack: spot.stack, ranges: spot.ranges, start: spot.start }).sizes;
-  const solver = new Solver({
+  const make = (allocate) => new Solver({
     board, pot: spot.pot, stack: spot.stack, ranges: spot.ranges,
     sizes: [[sizes[0]], [sizes[1]]],
     firstStreetSizes: spot.flopSizes ? [[spot.flopSizes[0]], [spot.flopSizes[1]]] : undefined,
     locked: { player: spot.heroP, bets: BET_SIZES, raiseAllin: true },
     algorithm: 'dcfr', sumStreets: 3, start: spot.start,
-    nodeLocks: spot.nodeLocks,
+    nodeLocks: spot.nodeLocks, allocate,
   });
-  const stats = solver.stats();
-  if (opts.onBuilt) opts.onBuilt(stats);
+  let solver;
+  let stats;
   let exploitability = Infinity;
-  while (solver.iterations < maxIterations) {
-    solver.run(Math.min(checkEvery, maxIterations - solver.iterations));
-    exploitability = solver.exploitability();
-    if (opts.onProgress) opts.onProgress({ iterations: solver.iterations, exploitability, ms: solver.ms, stats });
-    if (exploitability <= target) break;
+  if (opts.backend) {
+    // A native backend (Node only, js/native.js#nativeSolveFresh) runs the same loop.
+    ({ solver, stats, exploitability } = opts.backend(() => make(false), { target, maxIterations, checkEvery, onBuilt: opts.onBuilt, onProgress: opts.onProgress, label: opts.label }));
+  } else {
+    solver = make(true);
+    stats = solver.stats();
+    if (opts.onBuilt) opts.onBuilt(stats);
+    while (solver.iterations < maxIterations) {
+      solver.run(Math.min(checkEvery, maxIterations - solver.iterations));
+      exploitability = solver.exploitability();
+      if (opts.onProgress) opts.onProgress({ iterations: solver.iterations, exploitability, ms: solver.ms, stats });
+      if (exploitability <= target) break;
+    }
   }
   const out = exportSolution(solver, spot, sizes);
   out.iterations = solver.iterations;

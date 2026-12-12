@@ -6,6 +6,7 @@ Static, no-build, dependency-free web app (vanilla ES modules) for 9-handed $1/$
 
 - `npm test`: all tests + `scripts/check-context.mjs` (~30 s). `npm run test:fast` skips the solver/engine suites.
 - `npm start`: serve on :8080 (ES modules need http, not file://).
+- `npm run build:native`: build the Rust backend (`native/`, needs cargo). Node scripts (bank builds, hand studies via `js/native.js#solveTo`) use it when built; `SOLVER_BACKEND=js` forces JS. `npm run bench:native -- data/bank/x.json` times both; `npm run verify:native -- --max-seconds 120` re-solves bank files in Rust and diffs them against the stored exports.
 - `npm run coverage`: regenerate `docs/coverage.md` and `data/bank/index.json`. `-- --suggest N --out plans/x.json` writes a gap-filling plan.
 - `npm run bank -- --plan plans/x.json [--dry-run]`: generate and solve scenarios into `data/bank/`. `-- --rebuild [--stale]` re-solves every bank file (or only those older than `js/bank.js#EXPORT_FORMAT`) from its stored scenario. Long builds: a commit message with `[bank-build plans/x.json]` runs `.github/workflows/bank.yml`.
 - `npm run eval -- build|run|score|add|spots`: trainer evals (does the coach steer correctly?).
@@ -14,7 +15,8 @@ Static, no-build, dependency-free web app (vanilla ES modules) for 9-handed $1/$
 ## Module map (js/)
 
 - Preflop: `js/engine.js` (9-handed hand sim), `js/profiles.js` (range CSV, chart lookup, 200bb DEEP_RULES), `js/sizing.js`, `js/grade.js`.
-- Solver: `js/solver.js` (DCFR flop→river, suit isomorphism, node locks), `js/bank.js` (solve + compact export/load, per-hand EVs), `js/solver-worker.js` / `js/solver-client.js` (Web Worker).
+- Solver: `js/solver.js` (DCFR flop→river, suit isomorphism, node locks), `js/bank.js` (solve + compact export/load, per-hand EVs), `js/solver-worker.js` / `js/solver-client.js` (Web Worker; the browser always runs JS).
+- Rust backend: `native/src/main.rs` runs the iterations and exploitability for a tree that `js/native.js` serialises from a JS `Solver`; results load back into it, so queries and export stay in JS.
 - Scenarios: `js/scenario.js` (seeded generator, ranges entering the flop), `js/taxonomy.js` (14 facet dimensions), `js/spec.js` (spec/plan schema), `js/coverage.js` (targets, gaps, suggestions).
 - Drills: `js/drill.js` (full-hand drill vs profile-skewed villain), `js/reps.js` (range reps + spaced repetition), `js/tendencies.js` (profile skews), UI in `js/drill-ui.js`, `js/solver-ui.js`, `js/grid.js`.
 - Trainee: `js/leaks.js` (decision records, leak profile, focus weights), `scripts/trainee-profile.mjs` (`npm run profile`).
@@ -27,6 +29,7 @@ Static, no-build, dependency-free web app (vanilla ES modules) for 9-handed $1/$
 ## Rules
 
 - **GTO accuracy is the product.** Bank solves must reach ≤0.5% pot exploitability (`scripts/bank-io.mjs#BANK_MAX_EXPLOITABILITY`). Any change to `js/solver.js`, `js/bank.js` or the tree shape needs the solver-accuracy skill's checks before merge.
+- **The Rust backend mirrors `js/solver.js` operation for operation and must stay bit-identical** (`tests/native.test.js`, `npm run verify:native`). A change to the iteration math, `current`/`strategy`, terminals, chance nodes or the `evaluate` best response goes into both files in the same change.
 - **Never hand-edit** `data/bank/*.json`, `data/bank/index.json` or `docs/coverage.md`; they are generated. Bank files must replay exactly from their seeds (checked).
 - **Determinism**: every random choice in generation takes a seeded RNG (`mulberry32`). A spec + seed always gives the same scenario; keep it that way (no `Math.random` in `js/scenario.js`).
 - Raises that would leave under 25% of the stack behind are made all-in (`js/sizing.js#SNAP_SHARE`); bank files with less behind fail validation.

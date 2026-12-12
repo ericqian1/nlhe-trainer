@@ -81,6 +81,7 @@ export class Solver {
   //   leaf: 'chance' (default, full runouts) | 'equity' (street only),
   //   firstStreetSizes: [[...], [...]] sizes on the first street only (else sizes),
   //   raiseMult, maxAggression, sumStreets (default 2), isomorphism (default true),
+  //   allocate (default true; false when js/native.js runs the iterations),
   //   nodeLocks: [{ path: [action indices from the root, first street only],
   //                 strat: { [globalCombo]: [prob per action] } }] }
   // A node lock fixes the acting player's strategy for the listed hands at
@@ -102,7 +103,9 @@ export class Solver {
     const st = cfg.start || { player: 0, c: [0, 0], aggr: 0, checked: false };
     this.root = this.act(st.player, st.c.slice(), st.aggr, st.checked, this.board, 0, Math.min(st.c[0], st.c[1]));
     if (this.leaf === 'equity') this.E = equityMatrix(this.board, this.hands[0], this.hands[1]);
-    this.allocate();
+    // allocate: false leaves regrets and sums to js/native.js (the Rust backend fills them).
+    if (cfg.allocate !== false) this.allocate();
+    else this.bytes = this.nodes.reduce((b, n) => b + (n.kind === ACT ? n.types.length * this.n[n.player] * 4 * (n.s < this.sumStreets ? 2 : 1) : 0), 0);
     this.setupBuffers();
     this.setupNodeLocks(cfg.nodeLocks || []);
   }

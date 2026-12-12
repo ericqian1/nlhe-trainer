@@ -1,0 +1,17 @@
+[package]
+name = "nlhe-solver"
+version = "0.1.0"
+edition = "2021"
+description = "Native compute backend for js/solver.js (DCFR / CFR+ iterations and exploitability)"
+publish = false
+
+[[bin]]
+name = "nlhe-solver"
+path = "src/main.rs"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
+debug = false
