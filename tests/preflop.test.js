@@ -1,6 +1,9 @@
 // Preflop solver: tree shape, sizing, payoffs and a small convergence check.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { dealFlops, targets, exploreCaller } from '../scripts/calibrate.mjs';
+import { mulberry32 } from '../js/scenario.js';
+import { comboCount } from '../js/cards.js';
 import { buildTree, PreflopSolver, POSITIONS, COMPAT, CLASSES, spotsFor, chartCells, realization, TERMS, termValues, handStrength, extractCharts, INDIFFERENT_BB } from '../js/preflop.js';
 
 const idx = (k) => CLASSES.indexOf(k);
@@ -140,6 +143,40 @@ test('zero-sum 3-way showdowns', () => {
   assert.ok(t.terminal);
   assert.equal(t.active, (1 << 5) | (1 << 6) | (1 << 8));
   assert.ok(Math.abs(total(t)) < 1e-4, `sum ${total(t)}`);
+});
+
+test('calibration flops balance ranks and replay from their seed', () => {
+  const flops = dealFlops(mulberry32(5), 24);
+  assert.deepEqual(flops, dealFlops(mulberry32(5), 24));
+  const deck = flops.slice(0, 17).flat();
+  assert.equal(new Set(deck).size, 51, 'one deck, no repeats');
+  const seen = deck.reduce((n, c) => ({ ...n, [c[0]]: (n[c[0]] || 0) + 1 }), {});
+  assert.ok(Object.values(seen).every((n) => n >= 3));
+});
+
+test('pair targets use the exact odds of flopping a set', () => {
+  const c = CLASSES.indexOf('55');
+  const flop = (board, gap) => {
+    const z = () => ({ W: new Float64Array(169), R: new Float64Array(169) });
+    const f = { board, players: [z(), z()] };
+    f.players[0].W[c] = 1;
+    f.players[0].R[c] = gap;
+    return f;
+  };
+  const hit = flop(['5c', 'Kd', '2h'], 2);
+  const miss = flop(['9c', 'Kd', '2h'], -0.2);
+  const rows = [{ p: 0, c }];
+  // Half the sampled flops are sets; the target still weights them at 11.8%.
+  assert.ok(Math.abs(targets(rows, [hit, miss]).y[0] - (0.11755 * 2 - 0.88245 * 0.2)) < 1e-4);
+  assert.equal(targets(rows, [miss]).w[0], 0, 'no target without both kinds');
+});
+
+test('calibration always measures a calling range', () => {
+  const none = new Array(169).fill(0);
+  const L = exploreCaller('srp-btn-bb', { players: ['BB', 'BTN'], ranges: [none, none] });
+  const width = (r) => r.reduce((s, x, h) => s + x * comboCount(CLASSES[h]), 0) / 1326;
+  assert.ok(width(L.ranges[0]) > 0.02, `caller ${width(L.ranges[0])}`);
+  assert.equal(width(L.ranges[1]), 0, 'the raiser is left alone');
 });
 
 test('charts carry action EVs and purify hands that are not indifferent', () => {

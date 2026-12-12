@@ -9,6 +9,7 @@ name: Preflop calibration
 #   3. fit: fit the model, re-solve both depths with it, test, and commit data/preflop.
 # Run it again for the next round; stop when the fitted model and charts stop moving.
 # Triggers: a push whose head commit message contains [calibrate], or a manual dispatch.
+# Limped pots (the slowest jobs) are only solved when the message also contains [limped].
 
 on:
   push:
@@ -53,7 +54,7 @@ jobs:
         with:
           node-version: 22
       - id: m
-        run: echo "matrix=$(node scripts/calibrate.mjs matrix)" >> "$GITHUB_OUTPUT"
+        run: echo "matrix=$(node scripts/calibrate.mjs matrix ${{ contains(github.event.head_commit.message, '[limped]') && '--limped' || '' }})" >> "$GITHUB_OUTPUT"
 
   flops:
     needs: [preflop, jobs]

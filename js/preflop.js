@@ -121,8 +121,9 @@ export function equityTable(rng, trials = 20000, onRow) {
 //               (handStrength): strong hands win more than their equity
 //   premium     the same with max(0, s - 0.7)
 //   pairRank    P(i) - P(j), P = rank / 12 for a pair, else 0
-//   initiativeStrong  initiative sign * (H(i) + H(j)): initiative is worth
-//               more when the hands are strong
+//   initiativeSuited ... initiativePairRank  initiative sign * (F(i) + F(j))
+//               for each hand feature F above: a hand is worth something
+//               different to the raiser than to the caller
 // The hand-level terms are hinges, 0 for hands weaker than about K9o, so hands
 // the calibration ranges rarely hold (trash) fall back to equity and
 // playability instead of an extrapolated curve. Single matchups stay near
@@ -132,7 +133,8 @@ export function equityTable(rng, trials = 20000, onRow) {
 //   c_k(spr) = sum_b coef[k][b] * spr / (spr + BASES[b]),
 // so all-in pots pay raw equity. The default is a guess; data/preflop/realization.json
 // (fitted to postflop solves by scripts/calibrate.mjs) replaces it.
-export const TERMS = ['position', 'initiative', 'sharpen', ...FEATURES, 'strong', 'premium', 'pairRank', 'initiativeStrong'];
+const HAND_TERMS = [...FEATURES, 'strong', 'premium', 'pairRank'];
+export const TERMS = ['position', 'initiative', 'sharpen', ...HAND_TERMS, ...HAND_TERMS.map((t) => `initiative${t[0].toUpperCase()}${t.slice(1)}`)];
 // Terms that flip with the position sign d or the initiative sign a.
 export const TERM_SIGN = TERMS.map((t) => (t === 'position' ? 'd' : t.startsWith('initiative') ? 'a' : null));
 export const BASES = [1, 8];
@@ -140,7 +142,7 @@ export const REALIZATION = {
   source: 'default (unfitted guess)',
   terms: TERMS,
   bases: BASES,
-  coef: [[0, 0.15], [0, 0.08], [0, 0.15], [0, 0.15], [0, 0.08], [0, 0.4], [0, 0.2], [0, 0], [0, 0], [0, 0], [0, 0]],
+  coef: [0.15, 0.08, 0.15, 0.15, 0.08, 0.4, 0.2, ...Array(10).fill(0)].map((c) => [0, c]),
 };
 const PAIR_RANK = CLASSES.map((k) => (k.length === 2 ? rankOf(k[0]) / 12 : 0));
 const STRONG = 0.55;
@@ -172,16 +174,10 @@ export function realization(spr, model = REALIZATION) {
 // The terms for classes i vs j: e = equity of i, d = position sign,
 // a = initiative sign, hs = handStrength(eq).
 export function termValues(e, i, j, d, a, hs) {
-  const Fi = FEAT[i];
-  const Fj = FEAT[j];
-  return [
-    d, a, 2 * e - 1,
-    ...Fi.map((f, k) => f - Fj[k]),
-    Math.max(0, hs[i] - STRONG) - Math.max(0, hs[j] - STRONG),
-    Math.max(0, hs[i] - PREMIUM) - Math.max(0, hs[j] - PREMIUM),
-    PAIR_RANK[i] - PAIR_RANK[j],
-    a * (Math.max(0, hs[i] - STRONG) + Math.max(0, hs[j] - STRONG)),
-  ];
+  const hand = (h) => [...FEAT[h], Math.max(0, hs[h] - STRONG), Math.max(0, hs[h] - PREMIUM), PAIR_RANK[h]];
+  const Fi = hand(i);
+  const Fj = hand(j);
+  return [d, a, 2 * e - 1, ...Fi.map((f, k) => f - Fj[k]), ...Fi.map((f, k) => a * (f + Fj[k]))];
 }
 
 // ---- tree --------------------------------------------------------------------------

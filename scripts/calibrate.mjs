@@ -11,8 +11,9 @@
 //   node scripts/calibrate.mjs fit
 //       One weighted regression of the realization terms (js/preflop.js#TERMS) over every
 //       calibration file. Writes data/preflop/realization.json (read by `preflop.mjs solve`).
-//   node scripts/calibrate.mjs matrix
+//   node scripts/calibrate.mjs matrix [--limped]
 //       Print the jobs (depth x line) as JSON, for .github/workflows/calibrate.yml.
+//       Limped pots (2-4.5 h per job) only with --limped.
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
@@ -20,8 +21,9 @@ import { fileURLToPath } from 'node:url';
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
 import { Solver, chooseSizes, equityMatrix, COMBOS, idToCard, cardToId } from '../js/solver.js';
 import { handKey } from '../js/cards.js';
+import { loadRanges, allCharts } from '../js/profiles.js';
 import { mulberry32 } from '../js/scenario.js';
-import { CLASSES, N_CLASSES, COMPAT, CALIBRATION_LINES, TERMS, BASES, termValues, realization, handStrength } from '../js/preflop.js';
+import { CLASSES, N_CLASSES, WEIGHTS, COMPAT, CALIBRATION_LINES, TERMS, BASES, termValues, realization, handStrength } from '../js/preflop.js';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const dir = path.join(root, 'data', 'preflop');
@@ -98,18 +100,52 @@ function solveFlop({ board, ranges, pot, stack, flopSizes, target, maxIterations
 export function jobSize(line, depth) {
   const kind = line.split('-')[0];
   if (kind === '4bp' || kind === '3bp') return { flops: 24, parallel: 3, parts: 1 };
-  if (kind === 'srp') return depth >= 200 ? { flops: 8, parallel: 2, parts: 1 } : { flops: 12, parallel: 2, parts: 1 };
+  if (kind === 'srp') return depth >= 200 ? { flops: 8, parallel: 2, parts: 2 } : { flops: 12, parallel: 2, parts: 2 };
   return depth >= 200 ? { flops: 2, parallel: 1, parts: 4 } : { flops: 2, parallel: 1, parts: 5 }; // limped
 }
 
-function dealFlops(rng, n) {
+// Flops dealt off shuffled decks, 17 per deck: every flop is uniform, and each
+// rank comes up almost equally often, so few flops still balance who hits.
+export function dealFlops(rng, n) {
   const flops = [];
   while (flops.length < n) {
-    const cards = new Set();
-    while (cards.size < 3) cards.add(Math.floor(rng() * 52));
-    flops.push([...cards].map(idToCard));
+    const deck = Array.from({ length: 52 }, (_, i) => i);
+    for (let i = 51; i > 0; i--) {
+      const j = Math.floor(rng() * (i + 1));
+      [deck[i], deck[j]] = [deck[j], deck[i]];
+    }
+    for (let k = 0; k + 3 <= 51 && flops.length < n; k += 3) flops.push(deck.slice(k, k + 3).map(idToCard));
   }
   return flops;
+}
+
+// The caller's chart decisions on each line (data/ranges.csv Pro). The caller's
+// solved range is widened to at least EXPLORE x this one: flops are otherwise
+// only solved with hands the current solution plays, so a hand it wrongly
+// folds would never be measured and the mistake could not correct itself.
+// (4-bet pots take the whole chart range: it is only about 2% of hands.)
+const EXPLORE = 0.5;
+const CALLER_CHARTS = {
+  'srp-btn-bb': [['vsOpen.BB.BTN', 'call']],
+  'srp-utg-bb': [['vsOpen.BB.UTG', 'call']],
+  'srp-co-btn': [['vsOpen.BTN.CO', 'call']],
+  'srp-sb-bb': [['vsOpen.BB.SB', 'call']],
+  '3bp-co-btn': [['rfi.CO', 'raise'], ['vs3bet.CO.BTN', 'call']],
+  '3bp-btn-bb': [['rfi.BTN', 'raise'], ['vs3bet.BTN.BB', 'call']],
+  '4bp-btn-sb': [['vsOpen.SB.BTN', 'raise'], ['vs4bet.invested', 'call']],
+};
+export function exploreCaller(line, L) {
+  const steps = CALLER_CHARTS[line];
+  if (!steps) return L;
+  loadRanges(fs.readFileSync(path.join(root, 'data', 'ranges.csv'), 'utf8'));
+  const charts = allCharts(1).pro;
+  const caller = CALIBRATION_LINES[line].at(-1)[0];
+  const floor = line.startsWith('4bp') ? 1 : EXPLORE;
+  const ranges = L.ranges.map((r, p) => (L.players[p] !== caller ? r : r.map((x, c) => {
+    const chart = steps.reduce((f, [spot, act]) => f * (charts[spot].freq.get(CLASSES[c])?.[act] || 0), 1);
+    return Math.max(x, floor * chart);
+  })));
+  return { ...L, ranges };
 }
 
 async function run() {
@@ -125,8 +161,8 @@ async function run() {
   const target = +arg('target', 0.01);
   const parallel = Math.max(1, +arg('parallel', Math.min(jobSize(line, depth).parallel, os.cpus().length)));
   const lines = JSON.parse(fs.readFileSync(path.join(dir, `lines-${depth}.json`), 'utf8'));
-  const L = lines.lines[line];
-  // A line the current preflop solution never takes (e.g. no flats) has nothing to measure.
+  const L = exploreCaller(line, lines.lines[line]);
+  // A line nobody takes has nothing to measure.
   if (L.ranges.some((r) => !r.some((x) => x > 0))) {
     console.log(`${depth}bb ${line}: ${L.players.join(' vs ')} never reach this flop in the current preflop solution; skipped`);
     return;
@@ -213,36 +249,63 @@ function design(cal, eq, hs) {
         termValues(eq[c * N + j], c, j, d, a, hs).forEach((t, k) => (T[k] += x * t));
         m += x;
       }
-      if (m > 0) rows.push({ p, c, x: [...T].flatMap((t) => basis.map((g) => (g * t) / m)) });
+      if (m > 0) rows.push({ p, c, a, x: [...T].flatMap((t) => basis.map((g) => (g * t) / m)) });
     }
   }
   return rows;
 }
 
+// Chance that a pocket pair flops a set or better.
+const SET_ODDS = 1 - (48 * 47 * 46) / (50 * 49 * 48);
 // Per row: mean gap over the given flops, weighted by how often the class
-// reaches the flop (each player's weights sum to 1).
-function targets(rows, flops) {
-  const W = [new Float64Array(N), new Float64Array(N)];
-  const R = [new Float64Array(N), new Float64Array(N)];
-  for (const f of flops) for (let p = 0; p < 2; p++) for (let c = 0; c < N; c++) {
-    W[p][c] += f.players[p].W[c];
-    R[p][c] += f.players[p].R[c];
+// reaches the flop (each player's weights sum to 1). Pairs earn most of their
+// gap on the 12% of flops that make a set, which a dozen flops over- or
+// under-sample: their set and no-set flops are averaged separately and combined
+// at the exact odds (a pair that saw only one kind has no target).
+export function targets(rows, flops) {
+  const zero = () => [0, 1].map(() => [new Float64Array(N), new Float64Array(N)]);
+  const W = zero(); // [player][set flopped][class]
+  const R = zero();
+  for (const f of flops) {
+    const ranks = new Set(f.board.map((card) => card[0]));
+    for (let p = 0; p < 2; p++) for (let c = 0; c < N; c++) {
+      const set = CLASSES[c].length === 2 && ranks.has(CLASSES[c][0]) ? 1 : 0;
+      W[p][set][c] += f.players[p].W[c];
+      R[p][set][c] += f.players[p].R[c];
+    }
   }
-  const tot = W.map((a) => a.reduce((s, x) => s + x, 0));
-  return {
-    y: rows.map(({ p, c }) => (W[p][c] > 0 ? R[p][c] / W[p][c] : 0)),
-    w: rows.map(({ p, c }) => (tot[p] > 0 ? W[p][c] / tot[p] : 0)),
-  };
+  const tot = W.map((kinds) => kinds.reduce((s, a) => s + a.reduce((x, y) => x + y, 0), 0));
+  const y = [];
+  const w = [];
+  for (const { p, c } of rows) {
+    const [miss, set] = [W[p][0][c], W[p][1][c]];
+    const pair = CLASSES[c].length === 2;
+    if (!(miss + set > 0) || (pair && !(miss > 0 && set > 0))) {
+      y.push(0);
+      w.push(0);
+      continue;
+    }
+    y.push(pair ? (1 - SET_ODDS) * R[p][0][c] / miss + SET_ODDS * R[p][1][c] / set : R[p][0][c] / miss);
+    w.push((miss + set) / tot[p]);
+  }
+  return { y, w };
 }
+
+// Weight of a file in the fit: its flops, or 0 when a player's range is under
+// MIN_WIDTH of all hands. Against a range that is nearly one hand (rounds 1-4
+// had callers holding only QQ) the opponent plays a different game.
+const MIN_WIDTH = 0.015;
+const width = (range) => range.reduce((s, x, c) => s + x * WEIGHTS[c], 0) / 1326;
+const fileWeight = (cal) => (cal.players.some((p) => width(p.range) < MIN_WIDTH) ? 0 : cal.flops.length / 12);
 
 // Weighted least squares over groups of rows; ridge shrinks each coefficient
 // in proportion to its column's scale.
 function wls(groups, ridge) {
   const k = groups[0].rows[0].x.length;
   const A = Array.from({ length: k }, () => new Float64Array(k + 1));
-  for (const { rows, t } of groups) {
+  for (const { rows, t, weight } of groups) {
     rows.forEach((r, n) => {
-      const w = t.w[n];
+      const w = t.w[n] * weight;
       if (!w) return;
       for (let i = 0; i < k; i++) {
         A[i][k] += w * r.x[i] * t.y[n];
@@ -266,23 +329,62 @@ function wls(groups, ridge) {
 
 const sse = (rows, beta, t) => rows.reduce((s, r, n) => s + t.w[n] * (t.y[n] - r.x.reduce((u, x, i) => u + x * beta[i], 0)) ** 2, 0);
 
-// 4-fold cross-validation, folds by flop within every file: R^2 per file and overall.
-const FOLDS = 4;
+// Cross-validation by round (files with one seed): fit on the other rounds,
+// predict this one. Each round has its own ranges, so this measures what the
+// preflop solve needs, predicting pots whose ranges were not fitted.
 function crossValidate(cals, ridge) {
   const err = cals.map(() => 0);
   const base = cals.map(() => 0);
-  for (let k = 0; k < FOLDS; k++) {
-    const beta = wls(cals.map((c) => ({ rows: c.rows, t: targets(c.rows, c.cal.flops.filter((_, i) => i % FOLDS !== k)) })), ridge);
+  for (const seed of new Set(cals.map((c) => c.cal.seed))) {
+    const beta = wls(cals.filter((c) => c.cal.seed !== seed), ridge);
     cals.forEach((c, n) => {
-      const test = c.cal.flops.filter((_, i) => i % FOLDS === k);
-      if (!test.length) return;
-      const t = targets(c.rows, test);
-      err[n] += sse(c.rows, beta, t);
-      base[n] += sse(c.rows, beta.map(() => 0), t);
+      if (c.cal.seed !== seed) return;
+      err[n] = c.weight * sse(c.rows, beta, c.t);
+      base[n] = c.weight * sse(c.rows, beta.map(() => 0), c.t);
     });
   }
   const sum = (a) => a.reduce((s, x) => s + x, 0);
   return { overall: 1 - sum(err) / sum(base), perFile: err.map((e, n) => (base[n] > 0 ? 1 - e / base[n] : null)) };
+}
+
+// Hand groups the model must get right on average, for raisers and callers
+// separately. R^2 alone hid a 0.1-0.3 pot error on callers' pairs for 3 rounds.
+const isPair = (k) => k.length === 2;
+const low = (k) => 'T98765432'.includes(k[1]) && k[1] !== 'T';
+export const HAND_GROUPS = {
+  '22-55': (k) => isPair(k) && '2345'.includes(k[0]),
+  '66-99': (k) => isPair(k) && '6789'.includes(k[0]),
+  'TT-QQ': (k) => isPair(k) && 'TJQ'.includes(k[0]),
+  'KK-AA': (k) => isPair(k) && 'KA'.includes(k[0]),
+  'A2s-A9s': (k) => k[0] === 'A' && k[2] === 's' && low(k),
+  'A2o-A9o': (k) => k[0] === 'A' && k[2] === 'o' && low(k),
+  'suited broadway': (k) => k[2] === 's' && 'KQJ'.includes(k[0]) && !low(k),
+  'offsuit broadway': (k) => k[2] === 'o' && 'KQJ'.includes(k[0]) && !low(k),
+  'suited connectors': (k) => ['T9s', '98s', '87s', '76s', '65s', '54s'].includes(k),
+};
+const MAX_BIAS = 0.05; // of the pot
+const MIN_REACH = 0.1; // classes barely in a range are measured too noisily
+
+// Mean of measured - fitted gap per group and role, weighted by combos and flops.
+function checkGroups(cals, beta) {
+  const out = [];
+  for (const [role, a] of [['raiser', 1], ['caller', -1]]) {
+    for (const [name, has] of Object.entries(HAND_GROUPS)) {
+      let W = 0;
+      let D = 0;
+      for (const c of cals) {
+        if (!c.weight) continue;
+        c.rows.forEach((r, n) => {
+          if (r.a !== a || !c.t.w[n] || !has(CLASSES[r.c]) || c.cal.players[r.p].range[r.c] < MIN_REACH) return;
+          const w = c.cal.flops.length * WEIGHTS[r.c];
+          W += w;
+          D += w * (c.t.y[n] - r.x.reduce((s, x, i) => s + x * beta[i], 0));
+        });
+      }
+      if (W) out.push({ role, group: name, bias: round(D / W), ok: Math.abs(D / W) <= MAX_BIAS });
+    }
+  }
+  return out;
 }
 
 export const RIDGES = [0, 0.01, 0.03, 0.1, 0.3, 1];
@@ -295,29 +397,38 @@ function fit() {
   const cals = files.map((file) => {
     const cal = JSON.parse(fs.readFileSync(path.join(calDir, file), 'utf8'));
     if (!cal.flops[0]?.players) throw new Error(`${file} has no per-flop data: re-run it`);
-    return { file, cal, rows: design(cal, eq, hs) };
+    const rows = design(cal, eq, hs);
+    return { file, cal, rows, t: targets(rows, cal.flops), weight: fileWeight(cal) };
   });
+  const used = cals.filter((c) => c.weight > 0);
+  console.log(`${used.length} of ${cals.length} files used (a range under ${MIN_WIDTH * 100}% of hands excludes a file)`);
   const scores = RIDGES.map((r) => crossValidate(cals, r));
-  const best = scores.reduce((b, s, i) => (s.overall > scores[b].overall ? i : b), 0);
+  // The lightest ridge within 0.005 of the best: ties go to less shrinkage,
+  // which otherwise pulls the strongest hands toward their equity.
+  const top = Math.max(...scores.map((s) => s.overall));
+  const best = scores.findIndex((s) => s.overall >= top - 0.005);
   const ridge = RIDGES[best];
   console.log(`cross-validated R^2 by ridge: ${RIDGES.map((r, i) => `${r}: ${scores[i].overall.toFixed(3)}`).join(', ')} -> ${ridge}`);
-  const beta = wls(cals.map((c) => ({ rows: c.rows, t: targets(c.rows, c.cal.flops) })), ridge);
+  const beta = wls(cals, ridge);
   const coef = TERMS.map((_, k) => BASES.map((__, b) => round(beta[k * BASES.length + b])));
-  const nFlops = cals.reduce((s, c) => s + c.cal.flops.length, 0);
-  const model = { source: `fitted to ${nFlops} flop solves in ${cals.length} files, ridge ${ridge}, CV R^2 ${scores[best].overall.toFixed(2)} (${new Date().toISOString().slice(0, 10)})`, terms: TERMS, bases: BASES, coef };
+  const nFlops = used.reduce((s, c) => s + c.cal.flops.length, 0);
+  const model = { source: `fitted to ${nFlops} flop solves in ${used.length} files, ridge ${ridge}, held-out-round R^2 ${scores[best].overall.toFixed(2)} (${new Date().toISOString().slice(0, 10)})`, terms: TERMS, bases: BASES, coef };
   const fileStats = cals.map((c, n) => {
-    const t = targets(c.rows, c.cal.flops);
+    const t = c.t;
     return {
-      file: c.file, depth: c.cal.depth, line: c.cal.line, spr: round(c.cal.spr), flops: c.cal.flops.length,
+      file: c.file, used: c.weight > 0, depth: c.cal.depth, line: c.cal.line, spr: round(c.cal.spr), flops: c.cal.flops.length,
       worstExploitability: Math.max(...c.cal.flops.map((f) => f.exploitability)),
       r2: round(1 - sse(c.rows, beta, t) / sse(c.rows, beta.map(() => 0), t)),
       cvR2: scores[best].perFile[n] === null ? null : round(scores[best].perFile[n]),
     };
   });
-  for (const f of fileStats) console.log(`  ${f.file.padEnd(26)} spr ${f.spr.toFixed(2).padStart(6)}  ${String(f.flops).padStart(2)} flops  R^2 ${f.r2.toFixed(2)}  CV R^2 ${f.cvR2 === null ? '-' : f.cvR2.toFixed(2)}`);
+  for (const f of fileStats.filter((x) => x.used)) console.log(`  ${f.file.padEnd(26)} spr ${f.spr.toFixed(2).padStart(6)}  ${String(f.flops).padStart(2)} flops  R^2 ${f.r2.toFixed(2)}  CV R^2 ${f.cvR2 === null ? '-' : f.cvR2.toFixed(2)}`);
   console.log('coefficients by SPR:');
   for (const spr of [0.5, 2, 9, 18, 50]) console.log(`  spr ${String(spr).padStart(4)}: ${realization(spr, model).map((c, k) => `${TERMS[k]} ${c.toFixed(3)}`).join('  ')}`);
-  fs.writeFileSync(path.join(dir, 'realization.json'), JSON.stringify({ model, ridge, cv: scores.map((s, i) => ({ ridge: RIDGES[i], r2: round(s.overall) })), files: fileStats }, null, 1) + '\n');
+  const checks = checkGroups(used, beta);
+  console.log(`hand-group bias (measured - fitted, pots; limit ${MAX_BIAS}):`);
+  for (const c of checks) console.log(`  ${c.ok ? 'ok  ' : 'FAIL'} ${c.role} ${c.group.padEnd(18)} ${c.bias.toFixed(3)}`);
+  fs.writeFileSync(path.join(dir, 'realization.json'), JSON.stringify({ model, ridge, cv: scores.map((s, i) => ({ ridge: RIDGES[i], r2: round(s.overall) })), checks, files: fileStats }, null, 1) + '\n');
   console.log('wrote data/preflop/realization.json');
 }
 
@@ -325,12 +436,13 @@ function fit() {
 
 if (!isMainThread) {
   parentPort.postMessage(solveFlop(workerData));
-} else {
+} else if (path.resolve(process.argv[1] || '') === fileURLToPath(import.meta.url)) {
   const cmd = process.argv[2];
   if (cmd === 'run') await run();
   else if (cmd === 'fit') fit();
   else if (cmd === 'matrix') {
-    console.log(JSON.stringify(DEPTHS.flatMap((depth) => Object.keys(CALIBRATION_LINES).flatMap((line) => {
+    const names = Object.keys(CALIBRATION_LINES).filter((line) => process.argv.includes('--limped') || !line.startsWith('limp'));
+    console.log(JSON.stringify(DEPTHS.flatMap((depth) => names.flatMap((line) => {
       const size = jobSize(line, depth);
       return Array.from({ length: size.parts }, (_, part) => ({ depth, line, ...size, part }));
     }))));
