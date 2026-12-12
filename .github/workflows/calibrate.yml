@@ -35,7 +35,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: node scripts/preflop.mjs solve --stack ${{ matrix.depth }} --iters 400 --report 100
+      - run: node scripts/preflop.mjs solve --stack ${{ matrix.depth }} --report 100
       - uses: actions/upload-artifact@v4
         with:
           name: lines-${{ matrix.depth }}
@@ -98,8 +98,8 @@ jobs:
       - run: node scripts/calibrate.mjs fit
       - name: Re-solve both depths with the fitted model
         run: |
-          node scripts/preflop.mjs solve --stack 100 --iters 400 --report 400 > solve-100.log &
-          node scripts/preflop.mjs solve --stack 200 --iters 400 --report 400 > solve-200.log &
+          node scripts/preflop.mjs solve --stack 100 --report 400 > solve-100.log &
+          node scripts/preflop.mjs solve --stack 200 --report 1000 > solve-200.log &
           wait
           grep -v '  it ' solve-100.log solve-200.log
       - run: npm test

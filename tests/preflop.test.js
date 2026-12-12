@@ -1,7 +1,7 @@
 // Preflop solver: tree shape, sizing, payoffs and a small convergence check.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { buildTree, PreflopSolver, POSITIONS, COMPAT, CLASSES, spotsFor, chartCells, realization, TERMS, termValues, handStrength } from '../js/preflop.js';
+import { buildTree, PreflopSolver, POSITIONS, COMPAT, CLASSES, spotsFor, chartCells, realization, TERMS, termValues, handStrength, extractCharts, INDIFFERENT_BB } from '../js/preflop.js';
 
 const idx = (k) => CLASSES.indexOf(k);
 let passed = 0;
@@ -140,6 +140,22 @@ test('zero-sum 3-way showdowns', () => {
   assert.ok(t.terminal);
   assert.equal(t.active, (1 << 5) | (1 << 6) | (1 << 8));
   assert.ok(Math.abs(total(t)) < 1e-4, `sum ${total(t)}`);
+});
+
+test('charts carry action EVs and purify hands that are not indifferent', () => {
+  solver.run(2);
+  const charts = extractCharts(solver);
+  const utg = charts['rfi.UTG'].hands;
+  assert.equal(utg.AA.ev.fold, 0, 'UTG folds for free');
+  assert.equal(utg.AA.ev.call, null, 'no limping outside the SB');
+  assert.ok(utg.AA.ev.raise > 1, `AA open EV ${utg.AA.ev.raise}`);
+  for (const [k, f] of Object.entries(utg)) {
+    if (f.mixed) {
+      assert.ok(Math.abs(f.ev.raise - f.ev.fold) <= INDIFFERENT_BB, k);
+    } else {
+      assert.equal(f.raise, f.ev.raise > f.ev.fold ? 1 : 0, k);
+    }
+  }
 });
 
 test('chart cells round and never exceed 1', () => {

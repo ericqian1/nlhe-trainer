@@ -515,14 +515,16 @@ export class PreflopSolver {
   }
 
   // Value of p's hands when p best-responds (br) or plays the average
-  // strategy, everyone else playing the average strategy.
-  evaluate(node, p, reach, br) {
+  // strategy, everyone else playing the average strategy. With a record map,
+  // stores at each of p's nodes the counterfactual value of every action.
+  evaluate(node, p, reach, br, record = null) {
     if (node.terminal) return this.terminal(node, p, reach);
     const A = node.actions.length;
     const sigma = this.average(node);
     const q = node.player;
     const v = new Float64Array(N);
     if (q === p) v.fill(br ? -Infinity : 0);
+    const cvs = q === p && record ? [] : null;
     for (let a = 0; a < A; a++) {
       const next = reach.slice();
       const r = new Float64Array(N);
@@ -530,14 +532,25 @@ export class PreflopSolver {
       for (let h = 0; h < N; h++) if ((r[h] = reach[q][h] * (q === p && br ? 1 : sigma[a * N + h])) > 0) any = true;
       if (q !== p && !any) continue;
       next[q] = r;
-      const cv = this.evaluate(node.children[a], p, next, br);
+      const cv = this.evaluate(node.children[a], p, next, br, record);
+      if (cvs) cvs.push(cv);
       for (let h = 0; h < N; h++) {
         if (q !== p) v[h] += cv[h];
         else if (br) v[h] = Math.max(v[h], cv[h]);
         else v[h] += sigma[a * N + h] * cv[h];
       }
     }
+    if (cvs) record.set(node, cvs);
     return v;
+  }
+
+  // Counterfactual value of every action at every node, for the player to
+  // act, everyone playing the average strategy: Map node -> [action] -> N.
+  actionValues() {
+    const start = Array.from({ length: 9 }, () => new Float64Array(N).fill(1));
+    const record = new Map();
+    for (let p = 0; p < 9; p++) this.evaluate(this.root, p, start, false, record);
+    return record;
   }
 
   // Per player: [value, best-response value, gain] in bb per hand dealt.
@@ -601,10 +614,21 @@ export function spotsFor(node) {
   return out;
 }
 
+// Hands whose best actions are within this many big blinds of each other are
+// treated as indifferent: they keep the solver's mix. Every other hand plays
+// its best action, so the charts do not carry noise from hands the solver
+// barely prefers one way (it mixes those freely, and the mix swings between
+// calibration rounds while the EVs do not).
+export const INDIFFERENT_BB = 0.1;
+const ACTION_KEYS = ['fold', 'call', 'raise'];
+
 // Walk the average strategy and collect, per chart spot, each class's
-// reach-weighted raise and call frequencies and its reach.
-export function extractCharts(solver, minReach = 0.01) {
-  const acc = new Map(); // id -> { exact, w: Float64Array, raise, call }
+// reach-weighted raise and call frequencies, its reach, and the EV of each
+// action (bb per hand from the start of the hand, average strategy everywhere
+// else). Hands not within INDIFFERENT_BB between actions are purified.
+export function extractCharts(solver, minReach = 0.01, margin = INDIFFERENT_BB) {
+  const acc = new Map(); // id -> { exact, w, raise, call, own, ev[3], evw[3] }
+  const values = solver.actionValues();
   const start = Array.from({ length: 9 }, () => new Float64Array(N).fill(1));
   const walk = (node, reach) => {
     if (node.terminal) return;
@@ -616,7 +640,11 @@ export function extractCharts(solver, minReach = 0.01) {
     if (others > 1e-7) {
       for (const spot of spotsFor(node)) {
         let e = acc.get(spot.id);
-        if (!e) acc.set(spot.id, (e = { exact: !!spot.exact, w: new Float64Array(N), raise: new Float64Array(N), call: new Float64Array(N), own: new Float64Array(N) }));
+        if (!e) {
+          const z = () => new Float64Array(N);
+          acc.set(spot.id, (e = { exact: !!spot.exact, w: z(), raise: z(), call: z(), own: z(), ev: [z(), z(), z()], evw: [z(), z(), z()] }));
+        }
+        const cvs = values.get(node);
         for (let h = 0; h < N; h++) {
           const w = reach[q][h] * others;
           e.w[h] += w;
@@ -624,6 +652,9 @@ export function extractCharts(solver, minReach = 0.01) {
           node.actions.forEach((a, k) => {
             if (a === RAISE) e.raise[h] += w * sigma[k * N + h];
             if (a === CALL) e.call[h] += w * sigma[k * N + h];
+            // cvs already carry the opponents' reach: EV = sum reach * cv / sum w.
+            e.ev[a][h] += reach[q][h] * cvs[k][h];
+            e.evw[a][h] += w;
           });
         }
       }
@@ -648,7 +679,17 @@ export function extractCharts(solver, minReach = 0.01) {
     for (let h = 0; h < N; h++) {
       const inRange = e.exact ? e.own[h] >= minReach : e.w[h] >= minReach * maxW;
       if (!inRange || e.w[h] <= 0) continue;
-      hands[CLASSES[h]] = { raise: e.raise[h] / e.w[h], call: e.call[h] / e.w[h], reach: e.exact ? e.own[h] : e.w[h] / maxW };
+      const ev = {};
+      ACTION_KEYS.forEach((key, a) => (ev[key] = e.evw[a][h] > 0 ? e.ev[a][h] / e.evw[a][h] : null));
+      const legal = ACTION_KEYS.filter((key) => ev[key] !== null);
+      const best = Math.max(...legal.map((key) => ev[key]));
+      const close = legal.filter((key) => ev[key] >= best - margin);
+      const f = { raise: e.raise[h] / e.w[h], call: e.call[h] / e.w[h], reach: e.exact ? e.own[h] : e.w[h] / maxW, ev, mixed: close.length > 1 };
+      if (!f.mixed) {
+        f.raise = close[0] === 'raise' ? 1 : 0;
+        f.call = close[0] === 'call' ? 1 : 0;
+      }
+      hands[CLASSES[h]] = f;
     }
     charts[id] = { exact: e.exact, hands };
   }
