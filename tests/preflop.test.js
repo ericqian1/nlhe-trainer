@@ -66,12 +66,26 @@ test('SB limp, BB iso to 6bb, SB 3-bet to 24bb', () => {
   assert.equal(child(sb2, RAISE).toCall, 18); // 24 - 6
 });
 
-test('pots are capped: 3 players in a single-raised pot, 2 in a 3-bet pot', () => {
+test('single-raised pots are capped at 3 players', () => {
   let n = child(tree100.root, RAISE); // UTG opens
   n = child(n, CALL); // UTG+1 calls
   n = child(n, CALL); // UTG+2 calls
   assert.ok(!n.actions.includes(CALL), 'a fourth player cannot call');
   assert.deepEqual(spotsFor(n).map((s) => s.id), ['vsOpen.IP_early']);
+});
+
+test('a player with money in can always call', () => {
+  for (const tree of [tree100, tree200]) {
+    for (const n of tree.nodes) {
+      if (n.vol && n.toCall > 0) assert.ok(n.actions.includes(CALL), JSON.stringify(n.hist));
+    }
+  }
+  // CO opens, BTN calls, SB squeezes, CO calls: the BTN still has a call.
+  let n = child(child(child(foldTo(tree100, 'CO'), RAISE), CALL), RAISE);
+  n = child(child(n, FOLD), CALL);
+  assert.equal(POSITIONS[n.player], 'BTN');
+  assert.deepEqual(n.actions, [FOLD, CALL, RAISE]);
+  assert.equal(terminalOf(child(n, CALL)).active.toString(2).replace(/0/g, '').length, 3);
 });
 
 test('cold players fold to a 4-bet', () => {
@@ -193,6 +207,36 @@ test('charts carry action EVs and purify hands that are not indifferent', () => 
       assert.equal(f.raise, f.ev.raise > f.ev.fold ? 1 : 0, k);
     }
   }
+});
+
+test('action EVs assume the hand is played well afterwards', () => {
+  // BTN flats a CO open, then (after a squeeze) its stored average strategy
+  // folds everything: the EV of the flat must not depend on that.
+  let node = solver.root;
+  const step = (a) => (node = node.children[node.actions.indexOf(a)]);
+  while (POSITIONS[node.player] !== 'CO') step(0);
+  step(2);
+  const btn = node;
+  assert.equal(POSITIONS[btn.player], 'BTN');
+  const call = btn.actions.indexOf(1);
+  const before = solver.actionValues().get(btn)[call].slice();
+  const saved = [];
+  let folds = 0;
+  const spoil = (n) => {
+    if (n.terminal) return;
+    if (n.player === btn.player) {
+      saved.push([n, n.sum]);
+      n.sum = new Float64Array(n.sum.length);
+      n.sum.fill(1, 0, 169); // action 0 is the fold
+      folds++;
+    }
+    n.children.forEach(spoil);
+  };
+  spoil(btn.children[call]);
+  assert.ok(folds > 0);
+  const after = solver.actionValues().get(btn)[call];
+  for (const [n, s] of saved) n.sum = s;
+  assert.deepEqual(after, before);
 });
 
 test('chart cells round and never exceed 1', () => {

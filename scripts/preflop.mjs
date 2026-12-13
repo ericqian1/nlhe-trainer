@@ -4,7 +4,7 @@
 //   node scripts/preflop.mjs solve --stack 100 [--iters N] [--out file]
 //       writes data/preflop/pro-<stack>.csv (charts), ev-<stack>.json (EV per action)
 //       and lines-<stack>.json (ranges entering the calibration flops); --iters
-//       defaults to DEFAULT_ITERS (400 at 100bb, 1000 at 200bb).
+//       defaults to DEFAULT_ITERS (1000).
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
@@ -19,7 +19,7 @@ const dir = path.join(root, 'data', 'preflop');
 const EQUITY_FILE = path.join(dir, 'equity.json');
 export const MODEL_FILE = path.join(dir, 'realization.json');
 // The fitted realization model if there is one, else the default guess.
-export const DEFAULT_ITERS = { 100: 400, 200: 1000 };
+export const DEFAULT_ITERS = { 100: 1000, 200: 1000 };
 export const loadModel = () => (fs.existsSync(MODEL_FILE) ? JSON.parse(fs.readFileSync(MODEL_FILE, 'utf8')).model : REALIZATION);
 export const EQUITY_SEED = 20261210;
 
@@ -55,8 +55,8 @@ if (!isMainThread) {
     console.log(`wrote ${path.relative(root, EQUITY_FILE)} in ${((Date.now() - t) / 1000).toFixed(0)} s`);
   } else if (cmd === 'solve') {
     const stack = +arg('stack', 100);
-    // 200bb converges more slowly (400 iterations left UTG 18 bb/100 exploitable).
-    const iters = +arg('iters', DEFAULT_ITERS[stack] || 400);
+    // 400 iterations left a seat 2 bb/100 exploitable at 100bb and 18 at 200bb.
+    const iters = +arg('iters', DEFAULT_ITERS[stack] || 1000);
     const eq = Float64Array.from(JSON.parse(fs.readFileSync(EQUITY_FILE, 'utf8')).equity);
     const t = Date.now();
     const model = loadModel();

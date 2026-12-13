@@ -187,7 +187,11 @@ const CALL = 1;
 const RAISE = 2;
 export const ACTION_NAMES = ['fold', 'call', 'raise'];
 
-const maxCallers = (level) => (level <= 1 ? +(process.env.PF_MAX3 || 3) : 2); // players allowed to match the bet
+// A single-raised pot is full at this many players: nobody new may call. Players
+// with money in may always call a raise. (3-bet pots were once capped at two, so
+// after a squeeze the opener's call forced the cold-caller to fold, even AA: the
+// others learned to squeeze and call behind it, and flat-calling looked losing.)
+const MAX_SINGLE_RAISED = 3;
 
 // State: inv[9] (bb in), folded mask, level (0 = blinds only, 1 = open or
 // limp-iso, 2 = 3-bet, 3 = 4-bet, 4+ = all-in), bet (current), toAct,
@@ -243,7 +247,7 @@ function legal(st, i) {
   if (toCall > 0) out.push(FOLD);
   const cold = !(st.vol >> i & 1);
   if (cold && st.level >= 2) return st.allin || st.bet >= st.stack ? [FOLD] : [FOLD, RAISE];
-  const canCall = toCall === 0 || matched(st) < maxCallers(st.level) || st.inv[i] === st.bet;
+  const canCall = !cold || matched(st) < MAX_SINGLE_RAISED;
   if (canCall) out.push(CALL);
   if (!st.allin && st.bet < st.stack) out.push(RAISE);
   if (!out.length) out.push(FOLD);
@@ -541,11 +545,14 @@ export class PreflopSolver {
   }
 
   // Counterfactual value of every action at every node, for the player to
-  // act, everyone playing the average strategy: Map node -> [action] -> N.
+  // act: Map node -> [action] -> N. Opponents play the average strategy and the
+  // player plays their best from there on: after an action they almost never
+  // take, their own average strategy is only noise from the first iterations
+  // (it once folded AA to a squeeze, so calling with AA showed a loss).
   actionValues() {
     const start = Array.from({ length: 9 }, () => new Float64Array(N).fill(1));
     const record = new Map();
-    for (let p = 0; p < 9; p++) this.evaluate(this.root, p, start, false, record);
+    for (let p = 0; p < 9; p++) this.evaluate(this.root, p, start, true, record);
     return record;
   }
 
@@ -620,8 +627,7 @@ const ACTION_KEYS = ['fold', 'call', 'raise'];
 
 // Walk the average strategy and collect, per chart spot, each class's
 // reach-weighted raise and call frequencies, its reach, and the EV of each
-// action (bb per hand from the start of the hand, average strategy everywhere
-// else). Hands not within INDIFFERENT_BB between actions are purified.
+// action (bb per hand from the start of the hand; see actionValues). Hands not within INDIFFERENT_BB between actions are purified.
 export function extractCharts(solver, minReach = 0.01, margin = INDIFFERENT_BB) {
   const acc = new Map(); // id -> { exact, w, raise, call, own, ev[3], evw[3] }
   const values = solver.actionValues();
