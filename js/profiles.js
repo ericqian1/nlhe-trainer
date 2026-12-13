@@ -146,6 +146,16 @@ export function loadCharts(read) {
 // rule charts of version 2 stay in use there.
 const MULTIWAY_SPOTS = new Set(['vsOpen.IP_early', 'vsOpen.IP_late', 'vsOpen.SB_early', 'vsOpen.SB_late', 'vsOpen.BB_early', 'vsOpen.BB_late', 'vs3bet.invested', 'vs3bet.cold']);
 
+// Those rule charts call early opens with offsuit broadways the solver folds
+// even without a caller in the pot, so version 3 takes them out.
+const TIGHTER_SPOTS = ['vsOpen.IP_early', 'vsOpen.BB_early'];
+function tighten(chart) {
+  const freq = new Map(chart.freq);
+  for (const key of ['AJo', 'ATo', 'KQo', 'KJo']) freq.delete(key);
+  if (freq.has('AQo')) freq.set('AQo', { raise: 0, call: 0.5, fold: 0.5 });
+  return { ...chart, freq, map: actionMap(freq) };
+}
+
 // The solved Pro charts at one depth. Heads-up and first-in spots also carry
 // `ev` ({ hand: [fold, call, raise] } in bb, null = not an action there) and
 // `margin` (bb within which actions count as equal); grouped spots don't,
@@ -175,10 +185,13 @@ export function loadRanges(csvText, solved = null) {
   };
   if (solved) {
     // Solved spots replace the version 2 Pro charts; the rest (facing
-    // limpers, multiway pots, cold 4-bets, other all-ins) keep version 2's.
+    // limpers, multiway pots, cold 4-bets, other all-ins) keep version 2's,
+    // some of them tightened.
+    const rules = { ...mixed.pro };
+    for (const id of TIGHTER_SPOTS) if (rules[id]) rules[id] = tighten(rules[id]);
     SETS[3] = {
-      charts: { ...mixed, pro: { ...mixed.pro, ...solvedCharts(solved[100], 100) } },
-      deep: { pro: { ...SETS[2].deep.pro, ...solvedCharts(solved[200], 200) } },
+      charts: { ...mixed, pro: { ...rules, ...solvedCharts(solved[100], 100) } },
+      deep: { pro: { ...deepAll({ pro: rules }).pro, ...solvedCharts(solved[200], 200) } },
     };
   }
   CHARTS = (SETS[CHART_VERSION] || SETS[2]).charts;
@@ -213,6 +226,7 @@ const MIX_PAIRS_IP_VS_3BET = ['JJ', 'TT', '99'];
 export const MIX_RULES = [
   'Approximate mixes, by rule: a hand the chart raises while a stronger hand of its kind only calls or folds (A5s 3-bets while A9s flats) raises 50%. The rest flats if a weaker hand of its kind flats, else folds; facing a 3-bet or 4-bet it folds.',
   'In position facing a 3-bet, JJ-99 4-bet or flat 50/50.',
+  'Facing an early open and a caller, AJo, ATo, KQo and KJo fold and AQo calls half the time: the solver folds most of them even without the caller.',
 ];
 
 // Ladders of the same kind of hand: stronger (up, nearest first) and weaker

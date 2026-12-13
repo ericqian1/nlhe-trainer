@@ -32,10 +32,11 @@ export function gradeDecision(ctx, key, action, raiseTo) {
     best: proActs[0],
     target: ctx.canRaise ? targetRaise(ctx) : null,
     sizing: null,
-    fine: proActs.filter((a) => freqs[a] >= MIX_MIN - 1e-9), // every action graded correct
+    fine: proActs.filter((a) => freqs[a] >= MIX_MIN - 1e-9), // the actions that make up the mix
     ev: null, // { fold, call, raise } in bb, null = not an action here (solved charts)
     loss: null, // bb lost vs the best action, null when there is no EV
     margin: null,
+    close: false, // within the margin, but Pro almost never does it
     offRange: false, // the solved Pro never gets here with this hand
     sizeFaced: null, // { bb, assumed } when the raise faced is not the solved size
   };
@@ -52,10 +53,12 @@ export function gradeDecision(ctx, key, action, raiseTo) {
       res.ev = ev;
       res.margin = chart.margin;
       res.best = legal[0];
-      res.fine = legal.filter((a) => loss(a) <= chart.margin + 1e-9);
+      const even = legal.filter((a) => loss(a) <= chart.margin + 1e-9);
+      res.fine = even.filter((a) => freqs[a] >= MIX_MIN - 1e-9);
       res.mixed = res.fine.length > 1;
       res.loss = ev[action] === null || ev[action] === undefined ? null : loss(action);
-      res.correct = res.fine.includes(action);
+      res.correct = even.includes(action);
+      res.close = res.correct && !res.fine.includes(action);
     }
   }
   if (action === 'raise' && res.target) {
@@ -67,7 +70,10 @@ export function gradeDecision(ctx, key, action, raiseTo) {
   return res;
 }
 
+const DID = { fold: 'folds', call: 'calls', raise: 'raises' };
+
 function verdict(g) {
+  if (g.close) return `Close — Pro ${DID[g.proActs[0]]}`;
   if (g.correct) return g.mixed ? 'Correct — mixed' : 'Correct';
   if (g.loss !== null && g.loss <= SMALL_MISTAKE_BB) return 'Small mistake';
   return g.ev === null && g.freq > 0 ? 'Mistake — rare mix-in' : 'Mistake';
@@ -79,15 +85,20 @@ const dollars = (bb) => `$${(bb * BB).toFixed(2)}`;
 export function evText(g, name = (a) => a) {
   if (g.offRange) return 'Pro never gets here with this hand, so there is no EV to compare.';
   if (!g.ev) return null;
-  let text;
-  if (g.loss === null) text = `Not part of the solved strategy. Best: ${name(g.best)}.`;
-  else if (!g.correct) text = `Costs ${g.loss.toFixed(2)}bb (${dollars(g.loss)}) vs ${name(g.best)}.`;
-  else if (g.fine.length > 1) text = `${g.fine.map(name).join(' and ')} are within ${g.margin}bb (${dollars(g.margin)}): either is fine${g.fine.includes('fold') ? '; fold if the game is raked' : ''}.`;
-  else return null;
+  const out = [];
+  if (g.loss === null) return `Not part of the solved strategy. Best: ${name(g.best)}.`;
+  if (g.close && g.proActs[0] === 'fold') out.push('Break-even at best, and only against perfect opponents. Fold: rake makes this a loser.');
+  else if (g.close) out.push(`Within ${g.margin}bb (${dollars(g.margin)}) of ${name(g.proActs[0])}, so it hardly matters.`);
+  else if (!g.correct) out.push(`Costs ${g.loss.toFixed(2)}bb (${dollars(g.loss)}) vs ${name(g.best)}.`);
+  else if (g.fine.length > 1) {
+    const last = g.fine.length - 1;
+    const list = `${g.fine.slice(0, last).map(name).join(', ')} and ${name(g.fine[last])}`;
+    out.push(`${list} are within ${g.margin}bb (${dollars(g.margin)}): ${g.fine.length > 2 ? 'all three are' : 'either is'} fine${g.fine.includes('fold') ? '; fold if the game is raked' : ''}.`);
+  }
   // The EV of a raise is for the standard size, whatever was entered.
-  if (g.loss !== null && g.sizing?.grade === 'off') text += ` (EV at the $${g.target.to} size; yours was $${g.sizing.entered}.)`;
-  if (g.loss !== null && g.sizeFaced) text += ` Rough: solved against ${g.sizeFaced.assumed}bb, not ${g.sizeFaced.bb}bb.`;
-  return text;
+  if (g.sizing?.grade === 'off') out.push(`EV is for the $${g.target.to} size; yours was $${g.sizing.entered}.`);
+  if (g.sizeFaced) out.push(`Rough: solved against ${g.sizeFaced.assumed}bb, not ${g.sizeFaced.bb}bb${g.sizeFaced.bb > g.sizeFaced.assumed ? ', so play tighter' : ''}.`);
+  return out.join(' ') || null;
 }
 
 // "Raise 60% · Call 40%" for display, with an action-name function for the spot.

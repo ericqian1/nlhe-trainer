@@ -140,13 +140,18 @@ test('solved spots grade by EV loss', () => {
     assert.equal(open.correct, gap >= -0.05 - 1e-9, k);
     if (fold.correct && open.correct) {
       ties++;
-      assert.match(evText(fold), /either is fine/);
+      for (const g of [fold, open]) {
+        const text = evText(g) || '';
+        assert.match(text, g.close ? (g.proActs[0] === 'fold' ? /^Break-even at best/ : /^Within 0\.05bb/) : g.mixed ? /either is fine/ : /^$/);
+        assert.equal(g.mixed, Math.min(g.freqs.fold, g.freqs.raise) >= MIX_MIN - 1e-9, 'mixed means Pro plays both');
+      }
+      assert.equal(open.close, open.freq < MIX_MIN - 1e-9);
     } else {
       assert.equal((fold.correct ? open : fold).verdict, Math.abs(gap) <= SMALL_MISTAKE_BB + 1e-9 ? 'Small mistake' : 'Mistake', k);
     }
   }
   assert.ok(ties > 0);
-  assert.match(evText(gradeDecision(c, 'K5o', 'raise', 60)), /\(EV at the \$10 size; yours was \$60\.\)/);
+  assert.match(evText(gradeDecision(c, 'K5o', 'raise', 60)), /EV is for the \$10 size; yours was \$60\./);
   const g = gradeDecision({ ...c, chartVersion: 1 }, 'AA', 'fold');
   assert.ok(g.ev, 'grading uses the current charts even for a v1 replay');
 });
@@ -156,7 +161,8 @@ test('EVs against an unusual size, or with a hand Pro never holds here, are flag
   assert.equal(gradeDecision(c, 'AA', 'fold').sizeFaced, null);
   const big = gradeDecision({ ...c, lastRaiseTo: 15, currentBet: 15, toCall: 15 }, 'AA', 'fold');
   assert.deepEqual(big.sizeFaced, { bb: 7.5, assumed: 5 });
-  assert.match(evText(big), /Rough: solved against 5bb, not 7\.5bb/);
+  assert.match(evText(big), /Rough: solved against 5bb, not 7\.5bb, so play tighter/);
+  assert.match(evText(gradeDecision({ ...c, lastRaiseTo: 15, currentBet: 15, toCall: 15 }, 'AA', 'raise', 60)), /^Rough/, 'also when the choice is right');
   const g = gradeDecision(ctx({ ...base, kind: 'vs3bet', level: 3, pos: 'UTG', raiserPos: 'BTN', wasOpener: true, cleanHeadsUp: true, invested: true, lastRaiseTo: 40, currentBet: 40, toCall: 30, minRaiseTo: 70, pot: 53 }), '72o', 'fold');
   assert.ok(g.offRange && g.correct && g.loss === null);
 });

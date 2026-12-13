@@ -173,11 +173,57 @@ export function realization(spr, model = REALIZATION) {
 }
 // The terms for classes i vs j: e = equity of i, d = position sign,
 // a = initiative sign, hs = handStrength(eq).
+const handFeatures = (h, hs) => [...FEAT[h], Math.max(0, hs[h] - STRONG), Math.max(0, hs[h] - PREMIUM), PAIR_RANK[h]];
 export function termValues(e, i, j, d, a, hs) {
-  const hand = (h) => [...FEAT[h], Math.max(0, hs[h] - STRONG), Math.max(0, hs[h] - PREMIUM), PAIR_RANK[h]];
-  const Fi = hand(i);
-  const Fj = hand(j);
+  const Fi = handFeatures(i, hs);
+  const Fj = handFeatures(j, hs);
   return [d, a, 2 * e - 1, ...Fi.map((f, k) => f - Fj[k]), ...Fi.map((f, k) => a * (f + Fj[k]))];
+}
+
+// Matchup corrections. One formula cannot fit every matchup (it had the BB fold
+// 22-99 to an UTG open the flop solves say to call), so heads-up single-raised
+// pots add what the solves measured on top of it, per matchup, depth and hand:
+//   caller's share += caller[i] - raiser[j], raiser's -= the same.
+// scripts/calibrate.mjs#fitMatchups fits one number per hand, where similar hands
+// share evidence, so hands nobody measured get little or none. MATCHUP_GROUPS
+// are only for reporting errors.
+const isPair = (k) => k.length === 2;
+const facesLow = (k) => '98765432'.includes(k[1]);
+export const MATCHUP_GROUPS = {
+  '22-55': (k) => isPair(k) && '2345'.includes(k[0]),
+  '66-99': (k) => isPair(k) && '6789'.includes(k[0]),
+  'TT-QQ': (k) => isPair(k) && 'TJQ'.includes(k[0]),
+  'KK-AA': (k) => isPair(k) && 'KA'.includes(k[0]),
+  'A2s-A9s': (k) => k[0] === 'A' && k[2] === 's' && facesLow(k),
+  'ATs-AKs': (k) => k[0] === 'A' && k[2] === 's' && !facesLow(k),
+  'A2o-A9o': (k) => k[0] === 'A' && k[2] === 'o' && facesLow(k),
+  'ATo-AKo': (k) => k[0] === 'A' && k[2] === 'o' && !facesLow(k),
+  'suited broadway': (k) => k[2] === 's' && 'KQJ'.includes(k[0]) && !facesLow(k),
+  'offsuit broadway': (k) => k[2] === 'o' && 'KQJ'.includes(k[0]) && !facesLow(k),
+  'suited connectors': (k) => ['T9s', '98s', '87s', '76s', '65s', '54s'].includes(k),
+};
+export const GROUP_OF = CLASSES.map((k) => Object.values(MATCHUP_GROUPS).findIndex((has) => has(k)));
+// The measured matchups and how much of each applies to an opener and caller
+// (position indices): seats in between mix the early and the late one.
+export const MATCHUPS = ['oopEarly', 'oopLate', 'ipEarly', 'ipLate', 'sb'];
+export function matchupWeights(opener, caller) {
+  if (opener === SB) return { sb: 1 };
+  if (opener > 6) return {}; // the BB raising a limp
+  if (caller >= SB) return { oopEarly: 1 - opener / 6, oopLate: opener / 6 }; // UTG ... BTN vs a blind
+  return { ipEarly: 1 - opener / 5, ipLate: opener / 5 }; // UTG ... CO vs a later seat
+}
+// [caller, raiser] corrections per class at a stack depth, or null.
+export function matchupShift(model, opener, caller, stack) {
+  const byDepth = model.matchups?.[stack >= 150 ? 200 : 100];
+  const out = [new Float64Array(N_CLASSES), new Float64Array(N_CLASSES)];
+  let any = false;
+  for (const [m, w] of Object.entries(matchupWeights(opener, caller))) {
+    const fitted = byDepth?.[m];
+    if (!fitted || !w) continue;
+    any = true;
+    [fitted.caller, fitted.raiser].forEach((v, r) => v.forEach((x, h) => { out[r][h] += w * x; }));
+  }
+  return any ? out : null;
 }
 
 // ---- tree --------------------------------------------------------------------------
@@ -286,7 +332,7 @@ function apply(st, i, a) {
 }
 
 // Build the tree. Node: { player, actions, children, id } or terminal
-// { terminal: true, inv, active (mask), pot, spr }.
+// { terminal: true, inv, active (mask), pot, spr, aggr, level }.
 export function buildTree(stack) {
   const nodes = [];
   let terminals = 0;
@@ -296,7 +342,7 @@ export function buildTree(stack) {
       terminals++;
       const pot = st.inv.reduce((x, y) => x + y, 0);
       const behind = st.stack - st.bet;
-      return { terminal: true, inv: st.inv, active: alive, pot, spr: behind / pot, aggr: st.aggr };
+      return { terminal: true, inv: st.inv, active: alive, pot, spr: behind / pot, aggr: st.aggr, level: st.level };
     }
     const i = nextToAct(st, from);
     // Facing no bet with nothing to decide (e.g. pending but all matched by a check).
@@ -319,62 +365,155 @@ const NN = N * N;
 // scale-invariant); otherwise a best response exploits stale off-path nodes.
 const TREMBLE = 1e-6;
 
+// out[h] = sum over j of x[j] * COMPAT[h, j] / 1225: every combo, less those
+// holding either of h's cards, plus h's own combo (taken off twice). Suits are
+// symmetric, so a quarter of a rank's combos hold any one of its cards.
+const RANK_HI = Int32Array.from(CLASSES, (k) => rankOf(k[0]));
+const RANK_LO = Int32Array.from(CLASSES, (k) => rankOf(k[1]));
+export function mass(x, out = new Float64Array(N)) {
+  let all = 0;
+  const held = new Float64Array(13); // combos per rank, counting a pair's twice
+  for (let j = 0; j < N; j++) {
+    const w = x[j] * WEIGHTS[j];
+    all += w;
+    held[RANK_HI[j]] += w;
+    held[RANK_LO[j]] += w;
+  }
+  for (let h = 0; h < N; h++) out[h] = (all - (held[RANK_HI[h]] + held[RANK_LO[h]]) / 4 + x[h]) / 1225;
+  return out;
+}
+
+// Subtrees of at most CUT_SIZE decision nodes, the units of parallel work,
+// largest first. Sets node.cut on their roots.
+const CUT_SIZE = 300;
+function cutTree(root) {
+  const size = (node) => (node.terminal ? 0 : (node.size = 1 + node.children.reduce((n, c) => n + size(c), 0)));
+  size(root);
+  const cuts = [];
+  const walk = (node) => {
+    if (node.terminal) return;
+    if (node.size <= CUT_SIZE) cuts.push(node);
+    else node.children.forEach(walk);
+  };
+  walk(root);
+  cuts.sort((a, b) => b.size - a.size).forEach((node, i) => (node.cut = i));
+  return cuts;
+}
+
 // Discounted CFR (alpha 1.5, beta 0, gamma 2), alternating updates, vectorised
 // over the 169 classes. Showdown values use the equity table `eq` (169 x 169).
+//
+// The share of hand h vs j is linear in e plus a part for h and a part for j
+// (shareParts), so a showdown needs only three products with the opponent's
+// range r: its mass CN r, its equity CE r (both kept with r, which many
+// terminals share) and CN (part of j * r), and `mass` multiplies by CN in a few hundred steps.
 export class PreflopSolver {
-  constructor({ stack, eq, model = REALIZATION }) {
+  // buffer: a SharedArrayBuffer from bufferSize(stack) to solve on several
+  // threads (scripts/preflop.mjs), which all build this solver on it.
+  constructor({ stack, eq, model = REALIZATION, buffer = null }) {
     this.stack = stack;
     this.model = model;
     const tree = buildTree(stack);
     this.root = tree.root;
     this.nodes = tree.nodes;
     this.iterations = 0;
+    let at = 0;
+    const array = (n) => (buffer ? new Float64Array(buffer, (at += n * 8) - n * 8, n) : new Float64Array(n));
     for (const node of this.nodes) {
       const A = node.actions.length;
-      node.regret = new Float64Array(A * N);
-      node.sum = new Float64Array(A * N);
+      node.regret = array(A * N);
+      node.sum = array(A * N);
     }
-    // Matrices with card removal folded in, normalised so a full range has
-    // mass 1: CN (mass), CE (equity) and CT[k] (term k without its sign).
-    this.CN = new Float64Array(NN);
+    this.cuts = cutTree(this.root);
+    this.slots = this.cuts.map(() => array(N));
+    this.useSlots = false;
+    // Equity with card removal folded in, normalised so a full range has mass 1.
     this.CE = new Float64Array(NN);
-    this.CT = TERMS.map(() => new Float64Array(NN));
+    for (let k = 0; k < NN; k++) this.CE[k] = (COMPAT[k] / 1225) * eq[k];
     const hs = handStrength(eq);
-    for (let h = 0; h < N; h++) {
-      for (let j = 0; j < N; j++) {
-        const k = h * N + j;
-        const c = COMPAT[k] / 1225;
-        this.CN[k] = c;
-        this.CE[k] = c * eq[k];
-        termValues(eq[k], h, j, 1, 1, hs).forEach((x, t) => (this.CT[t][k] = c * x));
-      }
-    }
-    this.shares = new Map();
+    this.features = CLASSES.map((_, h) => handFeatures(h, hs));
+    this.parts = new Map();
   }
 
-  // Card-removal-weighted pot shares at one terminal for one opponent:
-  // d = position sign, a = initiative sign (see realization).
-  shareMatrix(spr, d, a) {
-    const key = `${spr}|${d}|${a}`;
-    let Q = this.shares.get(key);
-    if (!Q) {
+  static bufferSize(stack) {
+    const { root, nodes } = buildTree(stack);
+    return 8 * N * (nodes.reduce((n, node) => n + 2 * node.actions.length, 0) + cutTree(root).length);
+  }
+
+  // Share of hand h vs j at one terminal for one opponent, as
+  // ce * e + own[h] + opp[j]: d = position sign, a = initiative sign (see
+  // realization); p and o are set for heads-up single-raised pots, which get
+  // their matchup correction.
+  shareParts(spr, d, a, p = -1, o = -1) {
+    const key = `${spr}|${d}|${a}|${p}|${o}`;
+    let parts = this.parts.get(key);
+    if (!parts) {
       const c = realization(spr, this.model);
-      TERM_SIGN.forEach((s, t) => (c[t] *= s === 'd' ? d : s === 'a' ? a : 1));
-      Q = this.CE.slice();
-      c.forEach((ck, t) => {
-        if (!ck) return;
-        const T = this.CT[t];
-        for (let k = 0; k < NN; k++) Q[k] += ck * T[k];
-      });
-      this.shares.set(key, Q);
+      const F = HAND_TERMS.length;
+      const own = new Float64Array(N);
+      const opp = new Float64Array(N);
+      const shift = p < 0 ? null : matchupShift(this.model, a > 0 ? p : o, a > 0 ? o : p, this.stack);
+      const [mine, theirs] = !shift ? [null, null] : a > 0 ? [shift[1], shift[0]] : shift;
+      for (let h = 0; h < N; h++) {
+        own[h] = c[0] * d + c[1] * a - c[2] + (mine ? mine[h] : 0);
+        opp[h] = theirs ? -theirs[h] : 0;
+        this.features[h].forEach((f, k) => {
+          own[h] += f * (c[3 + k] + a * c[3 + F + k]);
+          opp[h] += f * (a * c[3 + F + k] - c[3 + k]);
+        });
+      }
+      parts = { ce: 1 + 2 * c[2], own, opp };
+      this.parts.set(key, parts);
     }
-    return Q;
+    return parts;
+  }
+
+  // Mass and equity of range r against each hand, kept on r: reach arrays are
+  // never changed once made.
+  products(r) {
+    if (r.of !== this.CE) {
+      r.of = this.CE;
+      r.mass = mass(r);
+      r.equity = null;
+    }
+    return r;
+  }
+
+  equityOf(r) {
+    if (this.products(r).equity) return r.equity;
+    const CE = this.CE;
+    const out = new Float64Array(N);
+    // Four rows at a time: one long sum per row keeps the CPU waiting on itself.
+    let h = 0;
+    for (; h + 4 <= N; h += 4) {
+      const [k0, k1, k2, k3] = [h * N, (h + 1) * N, (h + 2) * N, (h + 3) * N];
+      let x0 = 0;
+      let x1 = 0;
+      let x2 = 0;
+      let x3 = 0;
+      for (let j = 0; j < N; j++) {
+        const w = r[j];
+        x0 += w * CE[k0 + j];
+        x1 += w * CE[k1 + j];
+        x2 += w * CE[k2 + j];
+        x3 += w * CE[k3 + j];
+      }
+      out[h] = x0;
+      out[h + 1] = x1;
+      out[h + 2] = x2;
+      out[h + 3] = x3;
+    }
+    for (; h < N; h++) for (let j = 0; j < N; j++) out[h] += r[j] * CE[h * N + j];
+    return (r.equity = out);
   }
 
   static scalarMass(r) {
-    let m = 0;
-    for (let j = 0; j < N; j++) m += r[j] * WEIGHTS[j];
-    return m / 1326;
+    if (r.scalar === undefined) {
+      let m = 0;
+      for (let j = 0; j < N; j++) m += r[j] * WEIGHTS[j];
+      r.scalar = m / 1326;
+    }
+    return r.scalar;
   }
 
   // Regret-matched current strategy (A x N, action-major).
@@ -420,28 +559,20 @@ export class PreflopSolver {
     // n-way: share = 1/n + (2/n) * sum over opponents of (pairwise share - 1/2);
     // heads-up this is the pairwise share, and it is zero-sum for any n.
     const n = opps.length + 1;
+    const srp = n === 2 && t.level === 1 && t.aggr >= 0 && t.spr > 0;
     const S = [];
     const Mo = [];
     for (const o of opps) {
       const r = reach[o];
       const d = POSTFLOP_RANK[p] > POSTFLOP_RANK[o] ? 1 : -1;
       const a = t.aggr === p ? 1 : t.aggr === o ? -1 : 0;
-      const Q = this.shareMatrix(t.spr, d, a);
-      const CN = this.CN;
-      const s = new Float64Array(N);
-      const m = new Float64Array(N);
-      for (let h = 0; h < N; h++) {
-        let x = 0;
-        let y = 0;
-        const row = h * N;
-        for (let j = 0; j < N; j++) {
-          const w = r[j];
-          x += w * Q[row + j];
-          y += w * CN[row + j];
-        }
-        s[h] = x;
-        m[h] = y;
-      }
+      const { ce, own, opp } = srp ? this.shareParts(t.spr, d, a, p, o) : this.shareParts(t.spr, d, a);
+      const e = this.equityOf(r);
+      const m = r.mass;
+      const x = new Float64Array(N);
+      for (let j = 0; j < N; j++) x[j] = r[j] * opp[j];
+      const s = mass(x);
+      for (let h = 0; h < N; h++) s[h] += ce * e[h] + own[h] * m[h];
       S.push(s);
       Mo.push(m);
     }
@@ -461,6 +592,7 @@ export class PreflopSolver {
 
   cfr(node, p, reach) {
     if (node.terminal) return this.terminal(node, p, reach);
+    if (this.useSlots && node.cut !== undefined) return this.slots[node.cut];
     const A = node.actions.length;
     const sigma = this.current(node);
     const q = node.player;
@@ -505,10 +637,35 @@ export class PreflopSolver {
     return v;
   }
 
-  run(iterations, onIteration) {
-    const start = Array.from({ length: 9 }, () => new Float64Array(N).fill(1));
+  // Parallel pass for player p: solveCuts on every thread solves the subtrees
+  // that `next` hands out into this.slots, then one thread calls finishPass to
+  // update the nodes above them. Exactly the serial pass, whatever the threads.
+  solveCuts(p, next) {
+    const at = new Array(this.cuts.length);
+    const walk = (node, reach) => {
+      if (node.terminal) return;
+      if (node.cut !== undefined) { at[node.cut] = reach; return; }
+      const sigma = this.current(node);
+      node.actions.forEach((_, a) => {
+        const to = reach.slice();
+        to[node.player] = reach[node.player].map((x, h) => x * Math.max(sigma[a * N + h], TREMBLE));
+        walk(node.children[a], to);
+      });
+    };
+    walk(this.root, Array.from({ length: 9 }, () => new Float64Array(N).fill(1)));
+    for (let i = next(); i < this.cuts.length; i = next()) this.slots[i].set(this.cfr(this.cuts[i], p, at[i]));
+  }
+
+  finishPass(p) {
+    this.useSlots = true;
+    this.cfr(this.root, p, Array.from({ length: 9 }, () => new Float64Array(N).fill(1)));
+    this.useSlots = false;
+  }
+
+  // pass(p): one player's update, serial by default.
+  run(iterations, onIteration, pass = (p) => this.cfr(this.root, p, Array.from({ length: 9 }, () => new Float64Array(N).fill(1)))) {
     for (let k = 0; k < iterations; k++) {
-      for (let p = 0; p < 9; p++) this.cfr(this.root, p, start);
+      for (let p = 0; p < 9; p++) pass(p);
       this.iterations++;
       if (onIteration) onIteration(this.iterations);
     }
@@ -574,6 +731,24 @@ export class PreflopSolver {
 
 const EARLY = new Set(['UTG', 'UTG+1', 'UTG+2', 'LJ']);
 const group = (pos) => (pos === 'SB' || pos === 'BB' ? pos : 'IP');
+
+// Pairs out of order: spots where a pair's best action gains over folding at
+// least `slack` bb less than a smaller pair's. Small steps are real (blockers)
+// or noise; big ones mean the postflop model is wrong there.
+export function pairOrder(spots, slack = 0.25) {
+  const out = [];
+  for (const [id, hands] of Object.entries(spots)) {
+    let top = null;
+    for (const r of '23456789TJQKA') {
+      const ev = hands[r + r];
+      if (!ev || ev[0] === null) continue;
+      const gain = Math.max(...ev.filter((x) => x !== null)) - ev[0];
+      if (top && top.gain - gain > slack) out.push({ id, hand: r + r, than: top.hand, by: top.gain - gain });
+      if (!top || gain > top.gain) top = { hand: r + r, gain };
+    }
+  }
+  return out;
+}
 
 // Chart spot ids (js/profiles.js) a node's strategy feeds: an exact spot, or
 // a grouped fallback that averages every node of its kind by reach.
@@ -731,6 +906,7 @@ export const CALIBRATION_LINES = {
   'srp-btn-bb': [['BTN', 'raise'], ['BB', 'call']],
   'srp-utg-bb': [['UTG', 'raise'], ['BB', 'call']],
   'srp-co-btn': [['CO', 'raise'], ['BTN', 'call']],
+  'srp-utg-btn': [['UTG', 'raise'], ['BTN', 'call']],
   'srp-sb-bb': [['SB', 'raise'], ['BB', 'call']],
   'limp-sb-bb': [['SB', 'call'], ['BB', 'call']],
   '3bp-co-btn': [['CO', 'raise'], ['BTN', 'raise'], ['CO', 'call']],

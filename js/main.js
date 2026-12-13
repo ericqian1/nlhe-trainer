@@ -294,6 +294,9 @@ function renderFeedback() {
   fill(list, ...app.feedback.map((f) => feedbackCard(f)).reverse());
 }
 
+// Where a Pro chart comes from.
+const chartBadge = (c) => h('span', { class: `badge ${c.solved ? 'solved' : 'rules'}`, title: c.solved ? 'From our preflop solver' : 'Approximate, by rule: not solved' }, c.solved ? `Solved ${c.solved}bb` : 'Rule-based');
+
 function feedbackCard(f) {
   const { g, ctx, action, raiseTo } = f;
   const you = action === 'raise' ? `${actionName('raise', ctx)} to $${raiseTo}` : actionName(action, ctx);
@@ -312,10 +315,10 @@ function feedbackCard(f) {
     sizing = h('div', { class: 'sizing info' }, `If raising: $${g.target.to} — ${g.target.formula}`);
   }
 
-  return h('div', { class: `card fb ${g.correct ? 'ok' : 'bad'}` },
+  return h('div', { class: `card fb ${g.close ? 'warn' : g.correct ? 'ok' : 'bad'}` },
     h('div', { class: 'fb-head' },
       h('span', { class: 'verdict' }, g.verdict),
-      h('span', { class: 'muted' }, `${ctx.pos} · ${f.key}`)),
+      h('span', { class: 'muted' }, `${ctx.pos} · ${f.key} `, chartBadge(g.chart))),
     h('p', null, 'You: ', h('strong', null, you), ' · Pro: ', h('strong', null, pro)),
     cost ? h('p', { class: 'small' }, cost) : null,
     rolled ? h('p', { class: 'muted small' }, g.correct && !cost ? `Either is fine; RNG ${f.roll} said ${rolled}.` : `RNG ${f.roll} said ${rolled}.`) : null,
@@ -395,7 +398,7 @@ function renderRanges() {
   fill($('#range-charts'), ...charts.map((c) =>
     h('div', { class: 'card range-card' },
       h('h3', null, c.label),
-      pro ? h('span', { class: `badge ${c.solved ? 'solved' : 'rules'}` }, c.solved ? `Solved ${c.solved}bb` : 'Rule-based') : null,
+      pro ? chartBadge(c) : null,
       h('code', { class: 'spot-id' }, `${c.profile},${c.spot}`),
       chartGrid(c),
       h('details', null, h('summary', null, 'CSV row'),

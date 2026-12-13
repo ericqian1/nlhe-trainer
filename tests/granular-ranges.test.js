@@ -40,3 +40,9 @@ applyAction(s,7,'call');applyAction(s,8,'raise',10);
 ctx=getContext(s,7);assert.equal(ctx.selfLimped,true);
 assert.equal(lookup('pro',ctx).spot,'vsLimpRaise.SB.BB');
 console.log(`PASS: ${exact.length} exact position-pair charts; engine and fallback routing.`);
+// Version 3 folds offsuit broadways to an early open with a caller in; version 2 keeps replaying.
+for (const deep of [false, true]) for (const spot of ['vsOpen.IP_early', 'vsOpen.BB_early']) {
+  const [now, old] = [3, 2].map((v) => allCharts(v, deep).pro[spot]);
+  for (const k of ['AJo', 'KQo']) { assert.ok(!now.freq.has(k)); assert.ok(old.freq.get(k).call > 0); }
+  assert.equal(now.freq.get('AQo').call, 0.5); assert.equal(old.freq.get('AQo').call, 1);
+}

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Preflop solver CLI.
 //   node scripts/preflop.mjs equity [--trials N]      build data/preflop/equity.json (seeded)
-//   node scripts/preflop.mjs solve --stack 100 [--iters N] [--out file]
+//   node scripts/preflop.mjs solve --stack 100 [--iters N] [--threads N] [--out file]
 //       writes data/preflop/pro-<stack>.csv (charts), ev-<stack>.json (EV per action)
 //       and lines-<stack>.json (ranges entering the calibration flops); --iters
 //       defaults to DEFAULT_ITERS (1000).
@@ -12,8 +12,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
-import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
-import { equityTable, PreflopSolver, N_CLASSES, CLASSES, extractCharts, chartCells, purify, INDIFFERENT_BB, REALIZATION, CALIBRATION_LINES, rangesAlong } from '../js/preflop.js';
+import { Worker, parentPort, workerData } from 'node:worker_threads';
+import { equityTable, PreflopSolver, N_CLASSES, CLASSES, extractCharts, chartCells, purify, INDIFFERENT_BB, REALIZATION, CALIBRATION_LINES, rangesAlong, pairOrder } from '../js/preflop.js';
 import { comboCount } from '../js/cards.js';
 import { mulberry32 } from '../js/scenario.js';
 import { parseWeightedRange } from '../js/cards.js';
@@ -34,12 +34,54 @@ const arg = (name, def) => {
   return i > 0 ? process.argv[i + 1] : def;
 };
 
-// Each worker builds the table for its own seed; rows are averaged so the
+// Solver threads share the regrets and take turns at the subtrees of one
+// player's pass (PreflopSolver.solveCuts); Atomics keep them in step. ctl:
+const [GO, NEXT, DONE, PLAYER] = [0, 1, 2, 3]; // pass number, next subtree, threads finished, player (-1 = stop)
+const takeNext = (ctl) => () => Atomics.add(ctl, NEXT, 1);
+
+// Runs `iters` iterations of solver `s` (built on `buffer`) on `threads` threads.
+// The result does not depend on the number of threads.
+export function runThreads(s, init, threads, iters, onIteration) {
+  const ctl = new Int32Array(new SharedArrayBuffer(16));
+  const workers = Array.from({ length: threads - 1 }, () => new Worker(fileURLToPath(import.meta.url), { workerData: { solve: init, ctl } }));
+  s.run(iters, onIteration, (p) => {
+    Atomics.store(ctl, PLAYER, p);
+    Atomics.store(ctl, NEXT, 0);
+    Atomics.store(ctl, DONE, 0);
+    Atomics.add(ctl, GO, 1);
+    Atomics.notify(ctl, GO);
+    s.solveCuts(p, takeNext(ctl));
+    for (let n = Atomics.load(ctl, DONE); n < workers.length; n = Atomics.load(ctl, DONE)) {
+      if (Atomics.wait(ctl, DONE, n, 600000) === 'timed-out') throw new Error('a solver thread stopped');
+    }
+    s.finishPass(p);
+  });
+  Atomics.store(ctl, PLAYER, -1);
+  Atomics.add(ctl, GO, 1);
+  Atomics.notify(ctl, GO);
+}
+
+function solverThread({ solve, ctl }) {
+  const s = new PreflopSolver(solve);
+  for (let pass = 1; ; pass++) {
+    while (Atomics.load(ctl, GO) < pass) Atomics.wait(ctl, GO, pass - 1);
+    const p = Atomics.load(ctl, PLAYER);
+    if (p < 0) return;
+    s.iterations = Math.floor((pass - 1) / 9); // sets the discounts; one pass per player
+    s.solveCuts(p, takeNext(ctl));
+    Atomics.add(ctl, DONE, 1);
+    Atomics.notify(ctl, DONE);
+  }
+}
+
+// Each equity worker builds the table for its own seed; rows are averaged so the
 // result depends only on the seed and the worker count, both stored.
-if (!isMainThread) {
+if (workerData?.solve) {
+  solverThread(workerData);
+} else if (workerData?.trials) {
   const eq = equityTable(mulberry32(workerData.seed), workerData.trials);
   parentPort.postMessage(eq);
-} else {
+} else if (path.resolve(process.argv[1] || '') === fileURLToPath(import.meta.url)) {
   const cmd = process.argv[2];
   if (cmd === 'equity') {
     const trials = +arg('trials', 20000);
@@ -66,10 +108,12 @@ if (!isMainThread) {
     const eq = Float64Array.from(JSON.parse(fs.readFileSync(EQUITY_FILE, 'utf8')).equity);
     const t = Date.now();
     const model = loadModel();
-    const s = new PreflopSolver({ stack, eq, model });
-    console.log(`${stack}bb: ${s.nodes.length} decision nodes; realization model: ${model.source}`);
+    const threads = Math.max(1, +arg('threads', os.cpus().length));
+    const init = { stack, eq, model, buffer: new SharedArrayBuffer(PreflopSolver.bufferSize(stack)) };
+    const s = new PreflopSolver(init);
+    console.log(`${stack}bb: ${s.nodes.length} decision nodes, ${threads} threads; realization model: ${model.source}`);
     const every = +arg('report', 50);
-    s.run(iters, (i) => {
+    runThreads(s, init, threads, iters, (i) => {
       if (i % 10 === 0) console.log(`  it ${i} (${((Date.now() - t) / 1000).toFixed(0)} s)`);
       if (i % every === 0) {
         const ex = s.exploitability();
@@ -96,6 +140,7 @@ if (!isMainThread) {
     // EV of each action per spot and hand (bb per hand dealt, from the start of
     // the hand), for grading by EV loss and for judging calibration rounds.
     const evs = Object.fromEntries(rows.map(([id, c]) => [id, Object.fromEntries(Object.entries(c.hands).map(([k, f]) => [k, ['fold', 'call', 'raise'].map((a) => f.ev[a])]))]));
+    for (const x of pairOrder(evs)) console.log(`  OUT OF ORDER ${x.id}: ${x.hand} is worth ${x.by.toFixed(2)}bb less than ${x.than}`);
     const evFile = out.replace(/pro-(\d+)\.csv$/, 'ev-$1.json');
     if (evFile !== out) {
       fs.writeFileSync(evFile, JSON.stringify({ format: 1, stack, model: model.source, iterations: s.iterations, indifferentBb: INDIFFERENT_BB, actions: ['fold', 'call', 'raise'], spots: evs }) + '\n');

@@ -2,11 +2,13 @@ name: Preflop calibration
 
 # One round of fitting the preflop solver's realization model to postflop solves
 # (scripts/calibrate.mjs; see docs/architecture.md, "Preflop solver"):
-#   1. preflop: solve 100bb and 200bb with the current model (data/preflop/realization.json,
-#      or the default guess), writing the charts and the ranges entering each calibration line;
-#   2. flops: one job per depth x line (limped pots: several jobs, one flop at a time)
-#      solves sampled flops with those ranges;
-#   3. fit: fit the model, re-solve both depths with it, test, and commit data/preflop.
+#   1. flops: jobs per depth x line solve sampled flops with the ranges in
+#      data/preflop/lines-<depth>.json, which every preflop solve writes: after a change
+#      to js/preflop.js, run `node scripts/preflop.mjs solve` and commit it before a round;
+#   2. fit: fit the model to all rounds;
+#   3. resolve: one job per depth solves the charts with the fitted model;
+#   4. commit: test and commit data/preflop.
+# A round takes about 3 hours.
 # Run it again for the next round; stop when the fitted model and charts stop moving.
 # Triggers: a push whose head commit message contains [calibrate], or a manual dispatch.
 # Limped pots (the slowest jobs) are only solved when the message also contains [limped].
@@ -24,25 +26,6 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  preflop:
-    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[calibrate]')
-    runs-on: ubuntu-latest
-    timeout-minutes: 340
-    strategy:
-      matrix:
-        depth: [100, 200]
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - run: node scripts/preflop.mjs solve --stack ${{ matrix.depth }} --report 100
-      - uses: actions/upload-artifact@v4
-        with:
-          name: lines-${{ matrix.depth }}
-          path: data/preflop/lines-${{ matrix.depth }}.json
-          retention-days: 3
-
   jobs:
     if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[calibrate]')
     runs-on: ubuntu-latest
@@ -57,7 +40,7 @@ jobs:
         run: echo "matrix=$(node scripts/calibrate.mjs matrix ${{ contains(github.event.head_commit.message, '[limped]') && '--limped' || '' }})" >> "$GITHUB_OUTPUT"
 
   flops:
-    needs: [preflop, jobs]
+    needs: jobs
     runs-on: ubuntu-latest
     timeout-minutes: 350
     strategy:
@@ -69,10 +52,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - uses: actions/download-artifact@v4
-        with:
-          name: lines-${{ matrix.depth }}
-          path: data/preflop
       - run: node scripts/calibrate.mjs run --depth ${{ matrix.depth }} --line ${{ matrix.line }} --flops ${{ matrix.flops }} --parallel ${{ matrix.parallel }} --part ${{ matrix.part }} --parts ${{ matrix.parts }} --seed ${{ github.run_number }}
       - uses: actions/upload-artifact@v4
         with:
@@ -97,12 +76,56 @@ jobs:
           path: data/preflop/calibration
           merge-multiple: true
       - run: node scripts/calibrate.mjs fit
-      - name: Re-solve both depths with the fitted model
-        run: |
-          node scripts/preflop.mjs solve --stack 100 --report 400 > solve-100.log &
-          node scripts/preflop.mjs solve --stack 200 --report 1000 > solve-200.log &
-          wait
-          grep -v '  it ' solve-100.log solve-200.log
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fitted
+          path: |
+            data/preflop/realization.json
+            data/preflop/calibration/*.s${{ github.run_number }}*.json
+          retention-days: 3
+
+  resolve:
+    needs: fit
+    if: always() && needs.fit.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      matrix:
+        depth: [100, 200]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          name: fitted
+          path: data/preflop
+      - run: node scripts/preflop.mjs solve --stack ${{ matrix.depth }} --report 100
+      - uses: actions/upload-artifact@v4
+        with:
+          name: solved-${{ matrix.depth }}
+          path: data/preflop/*-${{ matrix.depth }}.*
+          retention-days: 3
+
+  commit:
+    needs: resolve
+    if: always() && needs.resolve.result == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          name: fitted
+          path: data/preflop
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: solved-*
+          path: data/preflop
+          merge-multiple: true
       - run: npm test
       - name: Commit and push
         run: |

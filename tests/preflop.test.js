@@ -1,10 +1,11 @@
 // Preflop solver: tree shape, sizing, payoffs and a small convergence check.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { dealFlops, targets, exploreCaller } from '../scripts/calibrate.mjs';
+import { runThreads } from '../scripts/preflop.mjs';
+import { dealFlops, mergeParts, targets, exploreCaller, exploreRanges, fitMatchups } from '../scripts/calibrate.mjs';
 import { mulberry32 } from '../js/scenario.js';
 import { comboCount } from '../js/cards.js';
-import { buildTree, PreflopSolver, POSITIONS, COMPAT, CLASSES, spotsFor, chartCells, realization, TERMS, termValues, handStrength, extractCharts, purify, INDIFFERENT_BB } from '../js/preflop.js';
+import { buildTree, PreflopSolver, POSITIONS, COMPAT, CLASSES, spotsFor, chartCells, realization, TERMS, termValues, handStrength, extractCharts, purify, INDIFFERENT_BB, pairOrder, REALIZATION } from '../js/preflop.js';
 
 const idx = (k) => CLASSES.indexOf(k);
 let passed = 0;
@@ -130,11 +131,11 @@ const eqFile = new URL('../data/preflop/equity.json', import.meta.url);
 const eq = Float64Array.from(JSON.parse(fs.readFileSync(eqFile, 'utf8')).equity);
 const solver = new PreflopSolver({ stack: 100, eq });
 const mean = (v) => v.reduce((x, y, h) => x + y * [6, 4, 12][CLASSES[h].length === 2 ? 0 : CLASSES[h][2] === 's' ? 1 : 2], 0) / 1326;
-// Sum of every seat's value at a terminal, with uneven ranges for the players in it.
-const total = (t) => {
-  const reach = Array.from({ length: 9 }, (_, p) => Float64Array.from({ length: 169 }, (_, h) => ((h * 7 + p * 13) % 10) / 10));
-  return [...Array(9).keys()].reduce((x, p) => x + mean(solver.terminal(t, p, reach)), 0);
-};
+// Sum of every seat's value at a terminal in bb, with uneven ranges: each seat's
+// value weighted by its own range, per deal that gets there.
+const uneven = Array.from({ length: 9 }, (_, p) => Float64Array.from({ length: 169 }, (_, h) => ((h * 7 + p * 13) % 10) / 10));
+const total = (t, s = solver) => uneven.reduce((x, r, p) => x + mean(s.terminal(t, p, uneven).map((v, h) => v * r[h])), 0)
+  / uneven.reduce((x, r) => x * mean(r), 1);
 
 test('zero-sum heads-up showdowns', () => {
   // BTN opens, SB folds, BB calls: a heads-up showdown terminal.
@@ -156,7 +157,70 @@ test('zero-sum 3-way showdowns', () => {
   t = child(t, CALL);
   assert.ok(t.terminal);
   assert.equal(t.active, (1 << 5) | (1 << 6) | (1 << 8));
-  assert.ok(Math.abs(total(t)) < 1e-4, `sum ${total(t)}`);
+  // Card removal is applied pair by pair, so 3-way sums are only nearly zero (bb).
+  assert.ok(Math.abs(total(t)) < 0.01, `sum ${total(t)}`);
+});
+
+test('matchup corrections stay zero-sum and only touch heads-up single-raised pots', () => {
+  const up = (g) => CLASSES.map((x) => (g.includes(x) ? 0.1 : 0));
+  const model = { ...REALIZATION, matchups: { 100: { oopEarly: { caller: up(['66', '77']), raiser: up(['KK', 'AA']) } }, 200: {} } };
+  const s2 = new PreflopSolver({ stack: 100, eq, model });
+  const flop = (root, opener, caller, extra) => {
+    let t = child(foldTo({ root }, opener), RAISE);
+    while (!t.terminal) t = child(t, [caller, extra].includes(POSITIONS[t.player]) ? CALL : FOLD);
+    return t;
+  };
+  const reach = Array.from({ length: 9 }, () => new Float64Array(169).fill(1));
+  const gain = (opener, caller, h, extra) => {
+    const p = POSITIONS.indexOf(caller);
+    const [a, b] = [s2, solver].map((s) => s.terminal(flop(s.root, opener, caller, extra), p, reach)[CLASSES.indexOf(h)]);
+    return a - b;
+  };
+  const pot = 10.5;
+  const full = gain('UTG', 'BB', '66');
+  // +0.1 pot, less what it meets in KK-AA, scaled by the mass of the opponent's range.
+  assert.ok(full > 0.09 * pot * 0.9 && full < 0.1 * pot, `66 gains ${full}`);
+  assert.ok(Math.abs(gain('HJ', 'BB', '66') - full / 3) < 0.02, 'the HJ is two thirds of the way to the BTN');
+  assert.ok(gain('UTG', 'BB', 'K8o') < 0 && gain('UTG', 'BB', 'K8o') > -0.03, 'trash only loses to the big pairs');
+  assert.equal(gain('UTG', 'BTN', '77'), 0, 'no correction where nothing was fitted');
+  assert.equal(gain('UTG', 'BB', '77', 'BTN'), 0, '3-way pots are left alone');
+  const [sum, base] = [s2, solver].map((s) => total(flop(s.root, 'UTG', 'BB'), s));
+  assert.ok(Math.abs(sum - base) < 1e-9, `sum ${sum}, without corrections ${base}`);
+});
+
+test('corrections share evidence between similar hands only', () => {
+  // One 24-flop file where the BB's 88 and 66 win 0.1 pot more than the formula, 77 is not measured.
+  const range = (ks) => CLASSES.map((k) => (ks.includes(k) ? 1 : 0));
+  const players = [{ range: range(['66', '88', 'K9s']) }, { range: range(['AA', 'AKs', 'QQ']) }];
+  const rows = [['66', 0.1], ['88', 0.1], ['K9s', 0]].map(([k, y]) => ({ p: 0, a: -1, c: CLASSES.indexOf(k), x: [0], y }));
+  const cal = { file: 'x', weight: 1, cal: { line: 'srp-utg-bb', depth: 100, players, flops: new Array(200) }, rows, t: { y: rows.map((r) => r.y), w: rows.map(() => 1) } };
+  const m = fitMatchups([cal], [0]);
+  const at = (k) => m[100].oopEarly.caller[CLASSES.indexOf(k)];
+  assert.ok(at('77') > 0.8 * at('66') && at('77') > 0.8 * at('88'), 'an unmeasured pair follows its neighbours');
+  assert.ok(at('22') < at('66') && at('AA') < 0.5 * at('88'), 'distant pairs less');
+  assert.equal(at('72o') === 0 || Math.abs(at('72o')) < 0.02, true, 'trash stays put');
+  assert.deepEqual(Object.keys(m[200]), ['oopEarly']);
+});
+
+test('pairs out of order are reported', () => {
+  const spots = { a: { 22: [0, 0.2, null], 33: [0, 0.6, null], 99: [0, -0.1, 0.1], AA: [0, 5, 6] }, b: { 22: [-1, 0, null], 33: [-1, -0.1, null] } };
+  assert.deepEqual(pairOrder(spots).map((x) => [x.id, x.hand, x.than]), [['a', '99', '33']]);
+});
+
+test('calibration joins the parts of one deal', () => {
+  const cal = (x, flop) => ({ players: [{ range: [x] }, { range: [1] }], flops: [flop] });
+  const got = mergeParts([{ file: '100-a.s9.p0.json', cal: cal(1, 'x') }, { file: '100-a.s9.p1.json', cal: cal(1, 'y') }, { file: '100-a.s9.p2.json', cal: cal(0.5, 'z') }, { file: '100-b.s9.json', cal: cal(1, 'w') }]);
+  assert.deepEqual(got.map((c) => [c.file, c.cal.flops.join('')]), [['100-a.s9.json', 'xy'], ['100-a.s9.p2.json', 'z'], ['100-b.s9.json', 'w']]);
+});
+
+test('calibration also measures borderline opens', () => {
+  const L = { players: ['BB', 'UTG'], ranges: [new Array(169).fill(0), CLASSES.map((k) => (k === 'AA' ? 1 : 0))] };
+  const { ranges } = exploreRanges('srp-utg-bb', L);
+  const at = (p, k) => ranges[p][CLASSES.indexOf(k)];
+  assert.equal(at(1, 'AA'), 1);
+  for (const k of ['99', '77', 'ATs', 'AJo']) assert.equal(at(1, k), 0.25, k);
+  assert.equal(at(1, '72o'), 0);
+  assert.ok(at(0, '77') >= 0.5);
 });
 
 test('calibration flops balance ranks and replay from their seed', () => {
@@ -194,7 +258,15 @@ test('calibration always measures a calling range', () => {
 });
 
 test('charts carry action EVs and purify hands that are not indifferent', () => {
+  // Solved on 3 threads: the result must be the serial one, to the last bit.
+  const init = { stack: 100, eq, model: REALIZATION, buffer: new SharedArrayBuffer(PreflopSolver.bufferSize(100)) };
+  const threaded = new PreflopSolver(init);
+  runThreads(threaded, init, 3, 2);
   solver.run(2);
+  solver.nodes.forEach((n, i) => {
+    assert.deepEqual(threaded.nodes[i].regret, n.regret);
+    assert.deepEqual(threaded.nodes[i].sum, n.sum);
+  });
   const charts = extractCharts(solver);
   const utg = charts['rfi.UTG'].hands;
   assert.equal(utg.AA.ev.fold, 0, 'UTG folds for free');

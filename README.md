@@ -23,6 +23,7 @@ A static, no-build web app for drilling preflop decisions and raise sizing in a 
 When you are first in, or facing one opponent's open, 3-bet or limp-raise (or a lone SB limp in the BB), the Pro chart comes from our 9-handed preflop solver, which stores the EV of folding, calling and raising for every hand:
 
 - **Correct** — within 0.05bb ($0.10) of the best action. When several actions are that close, either is fine.
+- **Close** — within 0.05bb too, but Pro almost never does it (a weak open, a break-even 4-bet bluff). It counts as correct; the card tells you what Pro does.
 - **Small mistake** — costs up to 0.15bb ($0.30).
 - **Mistake** — costs more, or isn't part of the strategy (open-limping outside the small blind).
 
@@ -32,7 +33,7 @@ What the solved charts assume:
 
 - **No rake.** In a raked $1/$2 game play a little tighter than they do, above all with calls and borderline opens.
 - **Fixed sizes**: 5bb opens, 4x 3-bets, 2.5x 4-bets, then all-in. Against another size the EV is marked as rough.
-- **Estimated postflop play**: the value of seeing a flop is a model fitted to about 1,300 flops solved with our postflop solver, not a full solve of every board.
+- **Estimated postflop play**: the value of seeing a flop is a model fitted to about 1,300 flops solved with our postflop solver, not a full solve of every board. Differences under about 0.15bb are within its error, so don't read much into the order of borderline hands.
 
 On the **Pre-Flop** tab, keyboard: `F` fold, `C` call/check, `R` jump to the raise box (Enter submits), `Enter` next hand.
 

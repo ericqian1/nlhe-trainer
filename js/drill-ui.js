@@ -863,12 +863,12 @@ function preCard(f) {
   const cost = evText(g, (a) => names[a]);
   const diverged = line.action !== choice.action;
   const lineOk = gradeDecision(f.ctx, f.key, line.action, line.raiseTo).correct;
-  return h('div', { class: `card fb ${g.correct ? 'ok' : 'bad'}` },
-    h('div', { class: 'fb-head' }, h('span', { class: 'verdict' }, g.verdict), h('span', { class: 'muted' }, `Preflop · ${f.ctx.pos} · ${f.key}`)),
+  return h('div', { class: `card fb ${g.close ? 'warn' : g.correct ? 'ok' : 'bad'}` },
+    h('div', { class: 'fb-head' }, h('span', { class: 'verdict' }, g.verdict), h('span', { class: 'muted' }, `Preflop · ${f.ctx.pos} · ${f.key} · ${g.chart.solved ? 'solved' : 'rule-based'} chart`)),
     h('p', null, 'You: ', h('strong', null, names[choice.action]), ' · Pro: ', h('strong', null, mixText(g.freqs, (a) => names[a]))),
     cost ? h('p', { class: 'small' }, cost) : null,
-    diverged ? h('p', { class: 'small muted' }, lineOk ? `The scenario continues on its line (${names[line.action]}).`
-      : `This spot was built on the older charts: it continues with ${names[line.action]}, which Pro no longer plays here.`) : null);
+    !lineOk ? h('p', { class: 'small muted' }, `This spot was built on the older charts: it continues with ${names[line.action]}, which Pro no longer plays here.`)
+      : diverged ? h('p', { class: 'small muted' }, `The scenario continues on its line (${names[line.action]}).`) : null);
 }
 
 const GRADE_CLASS = { Best: 'ok', Good: 'ok', Inaccuracy: 'warn', Mistake: 'bad', 'Off-solution': 'warn' };
