@@ -2,7 +2,7 @@
 import assert from 'assert';
 import fs from 'fs';
 import { parseRange, ALL_HANDS, comboCount } from '../js/cards.js';
-import { loadRanges, allCharts, PROFILE_ORDER, lookup } from '../js/profiles.js';
+import { loadCharts, allCharts, PROFILE_ORDER, lookup } from '../js/profiles.js';
 import { createHand, advance, applyAction, getContext, POSITIONS } from '../js/engine.js';
 import { targetRaise, STACK } from '../js/sizing.js';
 import { gradeDecision } from '../js/grade.js';
@@ -28,7 +28,7 @@ function mulberry32(a) {
   };
 }
 
-loadRanges(fs.readFileSync(new URL('../data/ranges.csv', import.meta.url), 'utf8'));
+loadCharts((f) => fs.readFileSync(new URL(`../${f}`, import.meta.url), 'utf8'));
 
 test('range parser', () => {
   assert.strictEqual(parseRange('22+').size, 13);

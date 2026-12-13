@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import { dealFlops, targets, exploreCaller } from '../scripts/calibrate.mjs';
 import { mulberry32 } from '../js/scenario.js';
 import { comboCount } from '../js/cards.js';
-import { buildTree, PreflopSolver, POSITIONS, COMPAT, CLASSES, spotsFor, chartCells, realization, TERMS, termValues, handStrength, extractCharts, INDIFFERENT_BB } from '../js/preflop.js';
+import { buildTree, PreflopSolver, POSITIONS, COMPAT, CLASSES, spotsFor, chartCells, realization, TERMS, termValues, handStrength, extractCharts, purify, INDIFFERENT_BB } from '../js/preflop.js';
 
 const idx = (k) => CLASSES.indexOf(k);
 let passed = 0;
@@ -237,6 +237,14 @@ test('action EVs assume the hand is played well afterwards', () => {
   const after = solver.actionValues().get(btn)[call];
   for (const [n, s] of saved) n.sum = s;
   assert.deepEqual(after, before);
+});
+
+test('purify keeps only actions within the margin', () => {
+  const p = (ev, mix) => { const { raise, call, fold, mixed } = purify(ev, mix, 0.05); return [raise, call, fold, mixed].map((x) => (typeof x === 'number' ? +x.toFixed(6) : x)); };
+  assert.deepEqual(p({ fold: 0, call: null, raise: 0.05 }, { raise: 0.3, call: 0, fold: 0.7 }), [0.3, 0, 0.7, true]);
+  assert.deepEqual(p({ fold: 0, call: null, raise: 0.06 }, { raise: 0.3, call: 0, fold: 0.7 }), [1, 0, 0, false]);
+  assert.deepEqual(p({ fold: 0, call: 0.5, raise: 0.52 }, { raise: 0.2, call: 0.6, fold: 0.2 }), [0.25, 0.75, 0, true]);
+  assert.deepEqual(p({ fold: 0, call: 0.5, raise: 0.9 }, { raise: 0, call: 1, fold: 0 }), [1, 0, 0, false]);
 });
 
 test('chart cells round and never exceed 1', () => {

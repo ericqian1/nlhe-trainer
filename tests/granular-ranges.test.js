@@ -1,14 +1,15 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { loadRanges, lookup, allCharts } from '../js/profiles.js';
+import { loadCharts, lookup, allCharts } from '../js/profiles.js';
 import { ALL_HANDS } from '../js/cards.js';
 import { createHand, applyAction, getContext } from '../js/engine.js';
-loadRanges(fs.readFileSync(new URL('../data/ranges.csv', import.meta.url), 'utf8'));
+loadCharts((f) => fs.readFileSync(new URL(`../${f}`, import.meta.url), 'utf8'));
 const exact = Object.keys(allCharts().pro).filter(s => s.split('.').length === 3);
-assert.equal(exact.length, 72);
+assert.equal(exact.length, 74); // ranges.csv's 72 plus vs3bet.UTG.LJ and limped.BB.SB from the preflop solve
 for (const spot of exact) {
   const [kind,pos,raiserPos]=spot.split('.');
   const ctx={kind:kind==='vsLimpRaise'?'vsOpen':kind,pos,raiserPos,limpers:0,callers:0,wasOpener:true,invested:true,cleanHeadsUp:true};
+  if(kind==='limped'){ctx.limpers=1;ctx.limperPos=raiserPos;}
   if(kind==='vsLimpRaise'){ctx.selfLimped=true;ctx.limpers=1;ctx.wasOpener=false;}
   assert.equal(lookup('pro',ctx).spot,spot);
   assert.equal(new Set([...allCharts().pro[spot].map.keys()]).size,allCharts().pro[spot].map.size);

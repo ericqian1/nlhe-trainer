@@ -1,6 +1,7 @@
 // Villain profiles and their range charts. The ranges themselves live in
-// data/ranges.csv so they are easy to read and edit; this module parses that
-// file and picks the right chart for a given spot.
+// data/ranges.csv so they are easy to read and edit, except the solved Pro
+// charts (data/preflop/, generated); this module parses the files and picks
+// the right chart for a given spot.
 
 import { parseRange, parseWeightedRange, RANKS, rankIndex } from './cards.js';
 
@@ -61,7 +62,7 @@ const QUALIFIER_LABEL = {
   IP_early: 'not in the blinds, vs UTG–LJ open', IP_late: 'not in the blinds, vs HJ–SB open',
   SB_early: 'small blind vs UTG–LJ open', SB_late: 'small blind vs HJ–SB open',
   BB_early: 'big blind vs UTG–LJ open', BB_late: 'big blind vs HJ–SB open',
-  invested: 'already in the pot', cold: 'cold',
+  invested: 'already in the pot', cold: 'cold', vs5bet: 'after your 4-bet',
 };
 
 export function spotLabel(spot) {
@@ -132,9 +133,38 @@ function parseCharts(csvText, source) {
   return charts;
 }
 
-// csvText: data/ranges.csv. solved: { 100: data/preflop/pro-100.csv, 200:
-// data/preflop/pro-200.csv }, the solved Pro charts of version 3; without
-// them only versions 1 and 2 load.
+// Everything the charts are read from. loadCharts(read) gets each file's text
+// from read(path), a path relative to the repo root.
+export const CHART_FILES = ['data/ranges.csv', 'data/preflop/pro-100.csv', 'data/preflop/ev-100.json', 'data/preflop/pro-200.csv', 'data/preflop/ev-200.json'];
+export function loadCharts(read) {
+  const at = (d) => ({ csv: read(`data/preflop/pro-${d}.csv`), ev: JSON.parse(read(`data/preflop/ev-${d}.json`)) });
+  return loadRanges(read('data/ranges.csv'), { 100: at(100), 200: at(200) });
+}
+
+// Solver charts that average many multiway pots. Nothing calibrates 3-way
+// pots and some of these lines are barely reached (200bb squeezed Q3s), so the
+// rule charts of version 2 stay in use there.
+const MULTIWAY_SPOTS = new Set(['vsOpen.IP_early', 'vsOpen.IP_late', 'vsOpen.SB_early', 'vsOpen.SB_late', 'vsOpen.BB_early', 'vsOpen.BB_late', 'vs3bet.invested', 'vs3bet.cold']);
+
+// The solved Pro charts at one depth. Heads-up and first-in spots also carry
+// `ev` ({ hand: [fold, call, raise] } in bb, null = not an action there) and
+// `margin` (bb within which actions count as equal); grouped spots don't,
+// because their EVs average different positions and sizes.
+function solvedCharts({ csv, ev }, depth) {
+  const out = {};
+  for (const [id, chart] of Object.entries(parseCharts(csv, `pro-${depth}.csv`).pro)) {
+    if (MULTIWAY_SPOTS.has(id)) continue;
+    // The solver only faces an all-in with a 4-bet already in: never use that
+    // chart against an earlier shove, where calling needs a far better hand.
+    const spot = id === 'vsAllin.invested' ? 'vsAllin.vs5bet' : id;
+    const grouped = /\.(invested|vs5bet)$/.test(spot);
+    out[spot] = { ...chart, spot, label: spotLabel(spot), solved: depth, ...(grouped ? {} : { ev: ev.spots[id], margin: ev.indifferentBb }) };
+  }
+  return out;
+}
+
+// csvText: data/ranges.csv. solved: { 100: { csv, ev }, 200: { csv, ev } }, the
+// solved Pro charts and EVs of version 3; without them only versions 1 and 2 load.
 export function loadRanges(csvText, solved = null) {
   const charts = parseCharts(csvText, 'ranges.csv');
   const deepAll = (set) => ({ pro: Object.fromEntries(Object.entries(set.pro || {}).map(([id, c]) => [id, deepen(c)])) });
@@ -144,31 +174,25 @@ export function loadRanges(csvText, solved = null) {
     2: { charts: mixed, deep: deepAll(mixed) },
   };
   if (solved) {
-    // Solved spots replace the version 2 Pro charts; spots the solver doesn't
-    // model (facing recreational limpers, cold 4-bets) keep version 2's.
-    const at100 = parseCharts(solved[100], 'pro-100.csv').pro;
-    const at200 = parseCharts(solved[200], 'pro-200.csv').pro;
+    // Solved spots replace the version 2 Pro charts; the rest (facing
+    // limpers, multiway pots, cold 4-bets, other all-ins) keep version 2's.
     SETS[3] = {
-      charts: { ...mixed, pro: { ...mixed.pro, ...at100 } },
-      deep: { pro: { ...SETS[2].deep.pro, ...at200 } },
-      solved: { 100: new Set(Object.keys(at100)), 200: new Set(Object.keys(at200)) },
+      charts: { ...mixed, pro: { ...mixed.pro, ...solvedCharts(solved[100], 100) } },
+      deep: { pro: { ...SETS[2].deep.pro, ...solvedCharts(solved[200], 200) } },
     };
   }
   CHARTS = (SETS[CHART_VERSION] || SETS[2]).charts;
   return CHARTS;
 }
 
-// Which Pro spots at a depth (100 or 200) come from the preflop solve.
-export const solvedSpots = (depth) => SETS?.[3]?.solved?.[depth] || new Set();
-
 // ---- chart versions --------------------------------------------------------------
 // Version 1 is the CSV as written (two-way cells split 50/50). Version 2 adds
-// MIX_RULES to the Pro charts. Version 3 replaces the Pro charts with the
-// preflop solve (js/preflop.js) at 100bb and 200bb. Seeded scenarios store the version they were
-// generated with and replay with it (scenario.chartVersion, missing = 1), so
+// MIX_RULES to the Pro charts. Version 3 replaces the Pro charts of first-in
+// and heads-up spots with the preflop solve (js/preflop.js) at 100bb and
+// 200bb. Seeded scenarios store the version they were generated with and replay with it (scenario.chartVersion, missing = 1), so
 // bank files keep reproducing until they are rebuilt. Grading, the trainer
 // and new scenarios use CHART_VERSION.
-export const CHART_VERSION = 2;
+export const CHART_VERSION = 3;
 let SETS = null;
 
 // ---- raise mix-ins ----------------------------------------------------------------
@@ -294,9 +318,12 @@ function deepen(chart) {
   return { ...chart, freq, map: actionMap(freq), label: `${chart.label} (200bb adjusted)`, deep: true };
 }
 
-// Every chart at a version (default: the current one), by profile then spot id.
-export function allCharts(version = CHART_VERSION) {
-  return version === CHART_VERSION ? CHARTS : SETS[version].charts;
+// Every chart at a version (default: the current one), by profile then spot
+// id; deep: the 200bb charts.
+export function allCharts(version = CHART_VERSION, deep = false) {
+  if (!deep) return version === CHART_VERSION ? CHARTS : SETS[version].charts;
+  const set = SETS[version] || SETS[2];
+  return { ...set.charts, ...set.deep };
 }
 
 // Candidate spot ids for a context, most specific first. A profile can define
@@ -321,6 +348,9 @@ function spotCandidates(ctx) {
         ? [`vs3bet.${ctx.pos}.${ctx.raiserPos}`] : [];
       return [...exact, `vs3bet.${ctx.invested ? 'invested' : 'cold'}`, 'vs3bet'];
     }
+    case 'vsAllin':
+      // Level 5: the shove came over our 4-bet (chart version 3 only).
+      return [...(ctx.invested && ctx.level === 5 ? ['vsAllin.vs5bet'] : []), `vsAllin.${ctx.invested ? 'invested' : 'cold'}`, 'vsAllin'];
     default:
       return [`${ctx.kind}.${ctx.invested ? 'invested' : 'cold'}`, ctx.kind];
   }

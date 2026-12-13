@@ -19,16 +19,15 @@ import path from 'path';
 import os from 'os';
 import { fork } from 'child_process';
 import { fileURLToPath } from 'url';
-import { loadRanges } from '../js/profiles.js';
 import { generateScenario, playPreflop, headsUpVillain, flopRanges, flopSizesFor } from '../js/scenario.js';
 import { solveSpot, EXPORT_FORMAT } from '../js/bank.js';
 import { scenarioFacets } from '../js/taxonomy.js';
-import { writeIndex, verifyReplay } from './bank-io.mjs';
+import { writeIndex, verifyReplay, ensureRanges } from './bank-io.mjs';
 import { expandPlan, validateSpec } from '../js/spec.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const bankDir = path.join(root, 'data', 'bank');
-loadRanges(fs.readFileSync(path.join(root, 'data', 'ranges.csv'), 'utf8'));
+ensureRanges();
 
 const args = process.argv.slice(2);
 const flag = (name) => args.includes(`--${name}`);

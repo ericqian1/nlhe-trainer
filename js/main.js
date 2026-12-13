@@ -1,6 +1,6 @@
-import { PROFILES, PROFILE_ORDER, loadRanges, allCharts, chartFreqs, normalizeFreqs, pickAction, ACTIONS, CHART_VERSION, MIX_RULES } from './profiles.js';
+import { PROFILES, PROFILE_ORDER, CHART_FILES, loadCharts, allCharts, chartFreqs, normalizeFreqs, pickAction, ACTIONS, CHART_VERSION, MIX_RULES, DEEP_RULES } from './profiles.js';
 import { createHand, advance, applyAction } from './engine.js';
-import { gradeDecision, mixText } from './grade.js';
+import { gradeDecision, mixText, evText } from './grade.js';
 import { gridKey, comboCount } from './cards.js';
 import { $, h, fill, cardEl } from './dom.js';
 import { initEquity, renderEquity } from './equity-ui.js';
@@ -22,6 +22,7 @@ const app = {
   feedback: [],
   stats: { decisions: 0, correct: 0, raises: 0, exact: 0, close: 0 },
   rangeProfile: 'pro',
+  rangeDeep: false, // Ranges tab: 200bb Pro charts
 };
 
 const money = (n) => `$${n}`;
@@ -295,10 +296,10 @@ function renderFeedback() {
 
 function feedbackCard(f) {
   const { g, ctx, action, raiseTo } = f;
-  const verdict = g.correct ? (g.mixed ? 'Correct — mixed' : 'Correct') : g.freq > 0 ? 'Mistake — rare mix-in' : 'Mistake';
   const you = action === 'raise' ? `${actionName('raise', ctx)} to $${raiseTo}` : actionName(action, ctx);
   const pro = mixText(g.freqs, (a) => actionName(a, ctx));
-  const rolled = g.mixed ? actionName(pickAction(g.freqs, f.roll / 100), ctx) : null;
+  const cost = evText(g, (a) => actionName(a, ctx));
+  const rolled = g.proActs.length > 1 ? actionName(pickAction(g.freqs, f.roll / 100), ctx) : null;
 
   let sizing = null;
   if (g.sizing) {
@@ -313,10 +314,11 @@ function feedbackCard(f) {
 
   return h('div', { class: `card fb ${g.correct ? 'ok' : 'bad'}` },
     h('div', { class: 'fb-head' },
-      h('span', { class: 'verdict' }, verdict),
+      h('span', { class: 'verdict' }, g.verdict),
       h('span', { class: 'muted' }, `${ctx.pos} · ${f.key}`)),
     h('p', null, 'You: ', h('strong', null, you), ' · Pro: ', h('strong', null, pro)),
-    rolled ? h('p', { class: 'muted small' }, g.correct ? `Either is fine; RNG ${f.roll} said ${rolled}.` : `RNG ${f.roll} said ${rolled}.`) : null,
+    cost ? h('p', { class: 'small' }, cost) : null,
+    rolled ? h('p', { class: 'muted small' }, g.correct && !cost ? `Either is fine; RNG ${f.roll} said ${rolled}.` : `RNG ${f.roll} said ${rolled}.`) : null,
     sizing,
     h('details', { open: !g.correct },
       h('summary', null, `Pro chart: ${g.chart.label}`),
@@ -337,7 +339,9 @@ function chartGrid(chart, highlightKey, ctx) {
       const f = ctx ? normalizeFreqs(chartFreqs(chart, key), ctx) : chartFreqs(chart, key);
       const acts = ACTIONS.filter((a) => f[a] > 0.005);
       const me = key === highlightKey ? 'me' : '';
-      const title = `${key}: ${mixText(f, (a) => ACT_LABEL[a])}`;
+      const ev = chart.ev && chart.ev[key];
+      const evs = ev ? `\nEV ${['fold', 'call', 'raise'].map((a, n) => (ev[n] === null ? null : `${ACT_LABEL[a].toLowerCase()} ${ev[n].toFixed(2)}bb`)).filter(Boolean).join(' · ')}` : '';
+      const title = `${key}: ${mixText(f, (a) => ACT_LABEL[a])}${evs}`;
       if (acts.length === 1) {
         cells.push(h('div', { class: `cell a-${acts[0]} ${me}`, title }, key));
         continue;
@@ -378,12 +382,20 @@ function renderRanges() {
       app.rangeProfile = p;
       renderRanges();
     } }, PROFILES[p].label)));
+  const pro = app.rangeProfile === 'pro';
+  const depth = (deep) => h('button', { class: app.rangeDeep === deep ? 'active' : '', onclick: () => {
+    app.rangeDeep = deep;
+    renderRanges();
+  } }, deep ? '200bb' : '100bb');
   fill($('#range-desc'), PROFILES[app.rangeProfile].desc,
-    app.rangeProfile === 'pro' ? h('span', { class: 'muted small' }, ' Mixed cells split by frequency (hover for %). ', ...MIX_RULES) : null);
-  const charts = Object.values(allCharts()[app.rangeProfile]);
+    pro ? h('span', { class: 'tabs unit-toggle', role: 'group', 'aria-label': 'Stack depth' }, depth(false), depth(true)) : null,
+    pro ? h('span', { class: 'small' }, 'Solved charts come from our preflop solver: 9-handed, 5bb opens, no rake. In a raked game play a little tighter, above all with calls and borderline opens. Hover a hand for its mix and EVs (bb, from the start of the hand).') : null,
+    pro ? h('details', { class: 'small' }, h('summary', null, 'Rule-based charts (limpers, multiway pots, other all-ins)'), ...MIX_RULES.map((r) => h('p', null, r)), ...(app.rangeDeep ? DEEP_RULES.map((r) => h('p', null, `200bb: ${r}`)) : [])) : null);
+  const charts = Object.values(allCharts(CHART_VERSION, pro && app.rangeDeep)[app.rangeProfile]);
   fill($('#range-charts'), ...charts.map((c) =>
     h('div', { class: 'card range-card' },
       h('h3', null, c.label),
+      pro ? h('span', { class: `badge ${c.solved ? 'solved' : 'rules'}` }, c.solved ? `Solved ${c.solved}bb` : 'Rule-based') : null,
       h('code', { class: 'spot-id' }, `${c.profile},${c.spot}`),
       chartGrid(c),
       h('details', null, h('summary', null, 'CSV row'),
@@ -485,12 +497,15 @@ async function boot() {
   });
 
   try {
-    const res = await fetch('data/ranges.csv', { cache: 'no-cache' });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    loadRanges(await res.text());
+    const texts = Object.fromEntries(await Promise.all(CHART_FILES.map(async (f) => {
+      const res = await fetch(f, { cache: 'no-cache' });
+      if (!res.ok) throw new Error(`${f}: HTTP ${res.status}`);
+      return [f, await res.text()];
+    })));
+    loadCharts((f) => texts[f]);
   } catch (err) {
     const el = $('#load-error');
-    el.textContent = `Could not load data/ranges.csv (${err.message}). If you opened index.html directly from disk, serve the folder instead: npm start.`;
+    el.textContent = `Could not load the range charts (${err.message}). If you opened index.html directly from disk, serve the folder instead: npm start.`;
     el.hidden = false;
     return;
   }

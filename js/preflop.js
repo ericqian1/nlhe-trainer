@@ -617,17 +617,31 @@ export function spotsFor(node) {
   return out;
 }
 
-// Hands whose best actions are within this many big blinds of each other are
-// treated as indifferent: they keep the solver's mix. Every other hand plays
-// its best action, so the charts do not carry noise from hands the solver
-// barely prefers one way (it mixes those freely, and the mix swings between
-// calibration rounds while the EVs do not).
-export const INDIFFERENT_BB = 0.1;
+// Actions within this many big blinds of a hand's best action are treated as
+// equally good: the hand keeps the solver's mix of them. Anything worse is
+// dropped, so the charts do not carry noise from actions the solver barely
+// dislikes (mixes swing between calibration rounds while the EVs do not).
+// Trainer grading uses the same margin (js/grade.js).
+export const INDIFFERENT_BB = 0.05;
 const ACTION_KEYS = ['fold', 'call', 'raise'];
+const round2 = (x) => (x === null ? null : Math.round(x * 100) / 100);
+
+// Keep the part of a mix within `margin` of the best action. ev and mix are
+// { fold, call, raise }, ev in bb to 0.01 (as stored) and null when illegal.
+export function purify(ev, mix, margin = INDIFFERENT_BB) {
+  const legal = ACTION_KEYS.filter((k) => ev[k] !== null);
+  const best = Math.max(...legal.map((k) => ev[k]));
+  const close = legal.filter((k) => ev[k] >= best - margin - 1e-9);
+  const total = close.reduce((s, k) => s + mix[k], 0);
+  const out = { fold: 0, call: 0, raise: 0 };
+  if (total > 1e-6) for (const k of close) out[k] = mix[k] / total;
+  else out[close.find((k) => ev[k] === best)] = 1;
+  return { ...out, mixed: close.length > 1 };
+}
 
 // Walk the average strategy and collect, per chart spot, each class's
 // reach-weighted raise and call frequencies, its reach, and the EV of each
-// action (bb per hand from the start of the hand; see actionValues). Hands not within INDIFFERENT_BB between actions are purified.
+// action (bb per hand from the start of the hand; see actionValues). Actions worse than the best by more than the margin are dropped.
 export function extractCharts(solver, minReach = 0.01, margin = INDIFFERENT_BB) {
   const acc = new Map(); // id -> { exact, w, raise, call, own, ev[3], evw[3] }
   const values = solver.actionValues();
@@ -682,16 +696,11 @@ export function extractCharts(solver, minReach = 0.01, margin = INDIFFERENT_BB) 
       const inRange = e.exact ? e.own[h] >= minReach : e.w[h] >= minReach * maxW;
       if (!inRange || e.w[h] <= 0) continue;
       const ev = {};
-      ACTION_KEYS.forEach((key, a) => (ev[key] = e.evw[a][h] > 0 ? e.ev[a][h] / e.evw[a][h] : null));
-      const legal = ACTION_KEYS.filter((key) => ev[key] !== null);
-      const best = Math.max(...legal.map((key) => ev[key]));
-      const close = legal.filter((key) => ev[key] >= best - margin);
-      const f = { raise: e.raise[h] / e.w[h], call: e.call[h] / e.w[h], reach: e.exact ? e.own[h] : e.w[h] / maxW, ev, mixed: close.length > 1 };
-      if (!f.mixed) {
-        f.raise = close[0] === 'raise' ? 1 : 0;
-        f.call = close[0] === 'call' ? 1 : 0;
-      }
-      hands[CLASSES[h]] = f;
+      ACTION_KEYS.forEach((key, a) => (ev[key] = round2(e.evw[a][h] > 0 ? e.ev[a][h] / e.evw[a][h] : null)));
+      const raise = e.raise[h] / e.w[h];
+      const call = e.call[h] / e.w[h];
+      const f = purify(ev, { raise, call, fold: Math.max(0, 1 - raise - call) }, margin);
+      hands[CLASSES[h]] = { raise: f.raise, call: f.call, reach: e.exact ? e.own[h] : e.w[h] / maxW, ev, mixed: f.mixed };
     }
     charts[id] = { exact: e.exact, hands };
   }

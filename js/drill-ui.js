@@ -5,7 +5,7 @@
 import { $, h, fill, cardEl } from './dom.js';
 import { PROFILES } from './profiles.js';
 import { createHand, advance, applyAction } from './engine.js';
-import { gradeDecision } from './grade.js';
+import { gradeDecision, mixText, evText } from './grade.js';
 import { targetRaise, BB } from './sizing.js';
 import { mulberry32, POT_LABELS, TEXTURES } from './scenario.js';
 import { COMBOS, idToCard } from './solver.js';
@@ -859,12 +859,16 @@ function renderFeedback() {
 
 function preCard(f) {
   const { g, choice, line } = f;
-  const names = { fold: 'Fold', call: 'Call', raise: 'Raise' };
+  const names = { fold: 'Fold', call: f.ctx.checkOption ? 'Check' : 'Call', raise: 'Raise' };
+  const cost = evText(g, (a) => names[a]);
   const diverged = line.action !== choice.action;
+  const lineOk = gradeDecision(f.ctx, f.key, line.action, line.raiseTo).correct;
   return h('div', { class: `card fb ${g.correct ? 'ok' : 'bad'}` },
-    h('div', { class: 'fb-head' }, h('span', { class: 'verdict' }, g.correct ? 'Correct' : 'Mistake'), h('span', { class: 'muted' }, `Preflop · ${f.ctx.pos} · ${f.key}`)),
-    h('p', null, 'You: ', h('strong', null, names[choice.action]), ' · Pro: ', h('strong', null, g.proActs.map((a) => names[a]).join(' or '))),
-    diverged ? h('p', { class: 'small muted' }, `The scenario continues on its line (${names[line.action]}).`) : null);
+    h('div', { class: 'fb-head' }, h('span', { class: 'verdict' }, g.verdict), h('span', { class: 'muted' }, `Preflop · ${f.ctx.pos} · ${f.key}`)),
+    h('p', null, 'You: ', h('strong', null, names[choice.action]), ' · Pro: ', h('strong', null, mixText(g.freqs, (a) => names[a]))),
+    cost ? h('p', { class: 'small' }, cost) : null,
+    diverged ? h('p', { class: 'small muted' }, lineOk ? `The scenario continues on its line (${names[line.action]}).`
+      : `This spot was built on the older charts: it continues with ${names[line.action]}, which Pro no longer plays here.`) : null);
 }
 
 const GRADE_CLASS = { Best: 'ok', Good: 'ok', Inaccuracy: 'warn', Mistake: 'bad', 'Off-solution': 'warn' };

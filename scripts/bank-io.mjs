@@ -5,7 +5,7 @@
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { loadRanges } from '../js/profiles.js';
+import { loadCharts } from '../js/profiles.js';
 import { playPreflop, headsUpVillain, textureTags } from '../js/scenario.js';
 import { loadSolution } from '../js/bank.js';
 import { scenarioFacets, validateFacets } from '../js/taxonomy.js';
@@ -20,7 +20,7 @@ export const BANK_MAX_EXPLOITABILITY = 0.005;
 
 let rangesLoaded = false;
 export function ensureRanges() {
-  if (!rangesLoaded) loadRanges(fs.readFileSync(path.join(root, 'data', 'ranges.csv'), 'utf8'));
+  if (!rangesLoaded) loadCharts((f) => fs.readFileSync(path.join(root, f), 'utf8'));
   rangesLoaded = true;
 }
 

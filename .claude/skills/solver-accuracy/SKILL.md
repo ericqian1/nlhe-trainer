@@ -23,7 +23,7 @@ Closed-form equilibria: Kuhn poker (value −1/18, call/bluff 1/3), AKQ half-str
 ## Known approximations (state them in the UI, don't hide them)
 
 - One solved size per player per street (a pre-solve picks the most-used), raises 3×, third raise all-in, bets over 60% of the remaining stack become all-in. 3BP/4BP flops use 30%.
-- Ranges entering the flop are chart-derived (`js/scenario.js#flopRanges`), not a preflop solve; 200bb ranges are rule-adjusted 100bb charts.
+- Ranges entering the flop are chart-derived (`js/scenario.js#flopRanges`), which for chart version 3 come from our preflop solve (`js/preflop.js`, no rake, modelled postflop value) and for older bank files from hand-written charts.
 - "vs profile" answers are a best response to heuristic skews of the solution (`js/tendencies.js`), not a model fitted to real players.
 
 ## Debugging a suspicious spot
