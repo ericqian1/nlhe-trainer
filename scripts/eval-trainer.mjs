@@ -18,6 +18,7 @@
 
 import fs from 'fs';
 import path from 'path';
+import { fileURLToPath } from 'url';
 import { root } from './bank-io.mjs';
 import {
   buildSuite, historyCases, bankItemsForAuthoring, caseFromRef, readJsonl, promptOf, scoreCase, summarize,
@@ -192,4 +193,4 @@ function fail(msg) {
   process.exit(2);
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) main().catch((e) => fail(e.message));
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main().catch((e) => fail(e.message));

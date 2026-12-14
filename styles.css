@@ -246,6 +246,9 @@ main { max-width: 1200px; margin: 0 auto; padding: 1rem; }
 .badge.prof-pro { background: var(--p-pro); }
 .badge.prof-tilted { background: var(--p-tilted); }
 .badge.hero { background: var(--p-hero); color: #221a00; }
+.badge.solved { background: var(--good); }
+.range-card .badge { margin-right: .4rem; }
+.badge.rules { background: none; border: 1px solid var(--border); color: var(--muted); }
 
 /* ---- spot / decision ---- */
 
@@ -319,6 +322,8 @@ details summary { cursor: pointer; color: var(--muted); font-size: .88rem; margi
 /* ---- ranges screen ---- */
 
 .profile-tabs { margin-top: .6rem; }
+#range-desc > .unit-toggle { display: flex; margin: .5rem 0; }
+#range-desc details p { margin: .3rem 0; }
 .profile-tabs button.active.prof-casual { background: var(--p-casual); border-color: var(--p-casual); color: #fff; }
 .profile-tabs button.active.prof-omc { background: var(--p-omc); border-color: var(--p-omc); color: #fff; }
 .profile-tabs button.active.prof-pro { background: var(--p-pro); border-color: var(--p-pro); color: #fff; }

@@ -1,0 +1,138 @@
+name: Preflop calibration
+
+# One round of fitting the preflop solver's realization model to postflop solves
+# (scripts/calibrate.mjs; see docs/architecture.md, "Preflop solver"):
+#   1. flops: jobs per depth x line solve sampled flops with the ranges in
+#      data/preflop/lines-<depth>.json, which every preflop solve writes: after a change
+#      to js/preflop.js, run `node scripts/preflop.mjs solve` and commit it before a round;
+#   2. fit: fit the model to all rounds;
+#   3. resolve: one job per depth solves the charts with the fitted model;
+#   4. commit: test and commit data/preflop.
+# A round takes about 3 hours.
+# Run it again for the next round; stop when the fitted model and charts stop moving.
+# Triggers: a push whose head commit message contains [calibrate], or a manual dispatch.
+# Limped pots (the slowest jobs) are only solved when the message also contains [limped].
+
+on:
+  push:
+    branches-ignore: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: calibrate-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  jobs:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[calibrate]')
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.m.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - id: m
+        run: echo "matrix=$(node scripts/calibrate.mjs matrix ${{ contains(github.event.head_commit.message, '[limped]') && '--limped' || '' }})" >> "$GITHUB_OUTPUT"
+
+  flops:
+    needs: jobs
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJson(needs.jobs.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node scripts/calibrate.mjs run --depth ${{ matrix.depth }} --line ${{ matrix.line }} --flops ${{ matrix.flops }} --parallel ${{ matrix.parallel }} --part ${{ matrix.part }} --parts ${{ matrix.parts }} --seed ${{ github.run_number }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cal-${{ matrix.depth }}-${{ matrix.line }}-${{ matrix.part }}
+          path: data/preflop/calibration/${{ matrix.depth }}-${{ matrix.line }}.s${{ github.run_number }}*.json
+          retention-days: 3
+
+  fit:
+    needs: flops
+    # Runs when some flop jobs failed, but not when the round was skipped or cancelled.
+    if: always() && (needs.flops.result == 'success' || needs.flops.result == 'failure')
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: cal-*
+          path: data/preflop/calibration
+          merge-multiple: true
+      - run: node scripts/calibrate.mjs fit
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fitted
+          path: |
+            data/preflop/realization.json
+            data/preflop/calibration/*.s${{ github.run_number }}*.json
+          retention-days: 3
+
+  resolve:
+    needs: fit
+    if: always() && needs.fit.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      matrix:
+        depth: [100, 200]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          name: fitted
+          path: data/preflop
+      - run: node scripts/preflop.mjs solve --stack ${{ matrix.depth }} --report 100
+      - uses: actions/upload-artifact@v4
+        with:
+          name: solved-${{ matrix.depth }}
+          path: data/preflop/*-${{ matrix.depth }}.*
+          retention-days: 3
+
+  commit:
+    needs: resolve
+    if: always() && needs.resolve.result == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          name: fitted
+          path: data/preflop
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: solved-*
+          path: data/preflop
+          merge-multiple: true
+      - run: npm test
+      - name: Commit and push
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/preflop
+          git diff --cached --quiet && { echo "nothing new"; exit 0; }
+          git commit -m "Preflop calibration round from workflow run ${{ github.run_id }}"
+          git pull --no-rebase --no-edit origin ${{ github.ref_name }}
+          git push origin HEAD:${{ github.ref_name }}

@@ -8,6 +8,7 @@
 
 import fs from 'fs';
 import path from 'path';
+import { fileURLToPath } from 'url';
 import { root, buildIndex, indexFile, indexText } from './bank-io.mjs';
 import { coverage, coverageMarkdown, suggestSpecs } from '../js/coverage.js';
 import { DEFAULT_SOLVE } from '../js/spec.js';
@@ -76,4 +77,4 @@ function main() {
   console.log(`${exp.entries.length} scenarios, ${open}/${exp.rows.length} coverage targets open${changed.length ? `; updated ${changed.join(', ')}` : ''}`);
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(new URL(import.meta.url).pathname)) main();
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main();
