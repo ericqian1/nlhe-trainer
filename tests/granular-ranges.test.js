@@ -1,14 +1,15 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { loadRanges, lookup, allCharts } from '../js/profiles.js';
+import { loadCharts, lookup, allCharts } from '../js/profiles.js';
 import { ALL_HANDS } from '../js/cards.js';
 import { createHand, applyAction, getContext } from '../js/engine.js';
-loadRanges(fs.readFileSync(new URL('../data/ranges.csv', import.meta.url), 'utf8'));
+loadCharts((f) => fs.readFileSync(new URL(`../${f}`, import.meta.url), 'utf8'));
 const exact = Object.keys(allCharts().pro).filter(s => s.split('.').length === 3);
-assert.equal(exact.length, 72);
+assert.equal(exact.length, 74); // ranges.csv's 72 plus vs3bet.UTG.LJ and limped.BB.SB from the preflop solve
 for (const spot of exact) {
   const [kind,pos,raiserPos]=spot.split('.');
   const ctx={kind:kind==='vsLimpRaise'?'vsOpen':kind,pos,raiserPos,limpers:0,callers:0,wasOpener:true,invested:true,cleanHeadsUp:true};
+  if(kind==='limped'){ctx.limpers=1;ctx.limperPos=raiserPos;}
   if(kind==='vsLimpRaise'){ctx.selfLimped=true;ctx.limpers=1;ctx.wasOpener=false;}
   assert.equal(lookup('pro',ctx).spot,spot);
   assert.equal(new Set([...allCharts().pro[spot].map.keys()]).size,allCharts().pro[spot].map.size);
@@ -39,3 +40,9 @@ applyAction(s,7,'call');applyAction(s,8,'raise',10);
 ctx=getContext(s,7);assert.equal(ctx.selfLimped,true);
 assert.equal(lookup('pro',ctx).spot,'vsLimpRaise.SB.BB');
 console.log(`PASS: ${exact.length} exact position-pair charts; engine and fallback routing.`);
+// Version 3 folds offsuit broadways to an early open with a caller in; version 2 keeps replaying.
+for (const deep of [false, true]) for (const spot of ['vsOpen.IP_early', 'vsOpen.BB_early']) {
+  const [now, old] = [3, 2].map((v) => allCharts(v, deep).pro[spot]);
+  for (const k of ['AJo', 'KQo']) { assert.ok(!now.freq.has(k)); assert.ok(old.freq.get(k).call > 0); }
+  assert.equal(now.freq.get('AQo').call, 0.5); assert.equal(old.freq.get('AQo').call, 1);
+}

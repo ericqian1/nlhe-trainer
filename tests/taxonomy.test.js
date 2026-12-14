@@ -1,13 +1,13 @@
 // Taxonomy, spec/plan validation and coverage checks (plain Node): `npm test`.
 import assert from 'assert';
 import fs from 'fs';
-import { loadRanges } from '../js/profiles.js';
+import { loadCharts } from '../js/profiles.js';
 import { flopFacets, heroHandFacets, turnFacet, scenarioFacets, validateFacets, DIMENSIONS } from '../js/taxonomy.js';
 import { generateScenario } from '../js/scenario.js';
 import { validateSpec, expandPlan } from '../js/spec.js';
 import { coverage, suggestSpecs, targets } from '../js/coverage.js';
 
-loadRanges(fs.readFileSync(new URL('../data/ranges.csv', import.meta.url), 'utf8'));
+loadCharts((f) => fs.readFileSync(new URL(`../${f}`, import.meta.url), 'utf8'));
 
 let passed = 0;
 function test(name, fn) {

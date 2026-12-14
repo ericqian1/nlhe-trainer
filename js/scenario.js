@@ -6,6 +6,7 @@
 import { createHand, advance, applyAction, POSITIONS } from './engine.js';
 import { lookup, normalize, normalizeFreqs, chartFreqs, PROFILE_ORDER, CHART_VERSION } from './profiles.js';
 import { targetRaise, BB } from './sizing.js';
+import { MIX_MIN } from './grade.js';
 import { handKey, newDeck, shuffle } from './cards.js';
 import { COMBOS, idToCard, comboOf } from './solver.js';
 import { preflopFacets, flopFacets, heroHandFacets, turnFacet, satisfies, PREFLOP_DIMS } from './taxonomy.js';
@@ -38,7 +39,10 @@ export const postflopOrder = (idx) => (idx >= 7 ? idx - 7 : idx + 2);
 function heroChooser(rng, aggressive) {
   return (ctx, s) => {
     const hero = s.players[s.heroIdx];
-    const acts = normalize(lookup('pro', ctx).map.get(hero.key) || ['fold'], ctx);
+    const chart = lookup('pro', ctx);
+    // Skip rare mix-ins: solved charts carry some at 1-2%.
+    const played = (chart.map.get(hero.key) || ['fold']).filter((a) => chartFreqs(chart, hero.key)[a] >= MIX_MIN - 1e-9);
+    const acts = normalize(played, ctx);
     const cont = acts.filter((a) => a !== 'fold');
     let action;
     if (!cont.length) action = acts[0];

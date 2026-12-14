@@ -1,7 +1,7 @@
 // Scenario generator and postflop drill checks (plain Node): `npm test`.
 import assert from 'assert';
 import fs from 'fs';
-import { loadRanges, lookup } from '../js/profiles.js';
+import { loadCharts, lookup } from '../js/profiles.js';
 import { createHand, advance, getContext } from '../js/engine.js';
 import { generateScenario, textureTags, playPreflop, headsUpVillain, flopRanges, mulberry32 } from '../js/scenario.js';
 import { comboOf } from '../js/solver.js';
@@ -9,7 +9,7 @@ import { solveSpot } from '../js/bank.js';
 import { Drill, gradeFor } from '../js/drill.js';
 import { BB } from '../js/sizing.js';
 
-loadRanges(fs.readFileSync(new URL('../data/ranges.csv', import.meta.url), 'utf8'));
+loadCharts((f) => fs.readFileSync(new URL(`../${f}`, import.meta.url), 'utf8'));
 
 let passed = 0;
 const pending = [];
@@ -68,11 +68,11 @@ test('the villain hand is inside the range the solver gets', () => {
   }
 });
 
-test('200bb charts flat more hands than 100bb', () => {
+test('rule-adjusted 200bb charts (version 2) flat more hands than 100bb', () => {
   // A deep and a 100bb hand facing the same open give the same context apart from `deep`.
   const s = createHand({ button: 0, heroSeat: 5, seatProfiles: Array(9).fill('pro'), rng: mulberry32(3), stack: 400 });
   advance(s);
-  const ctx = getContext(s, s.toAct);
+  const ctx = { ...getContext(s, s.toAct), chartVersion: 2 };
   assert.ok(ctx.deep);
   const deep = lookup('pro', ctx);
   const shallow = lookup('pro', { ...ctx, deep: false });
@@ -81,8 +81,8 @@ test('200bb charts flat more hands than 100bb', () => {
   if (calls(shallow) > 0) assert.ok(deep.map.get('22')?.includes('call'), 'small pairs flat deep');
 });
 
-test('200bb: bluff 4-bets stay raise-or-fold, no OOP gapper flats vs a 3-bet', () => {
-  const ctx = (pos, raiserPos) => ({ kind: 'vs3bet', pos, raiserPos, wasOpener: true, limpers: 0, cleanHeadsUp: true, deep: true });
+test('rule-adjusted 200bb (version 2): bluff 4-bets stay raise-or-fold, no OOP gapper flats vs a 3-bet', () => {
+  const ctx = (pos, raiserPos) => ({ kind: 'vs3bet', pos, raiserPos, wasOpener: true, limpers: 0, cleanHeadsUp: true, deep: true, chartVersion: 2 });
   const btn = lookup('pro', ctx('BTN', 'SB'));
   for (const k of ['Q7s', 'J7s', 'K9o', 'QTo']) if (btn.map.has(k)) assert.ok(!btn.map.get(k).includes('call'), `${k} vs SB 3-bet`);
   assert.ok(btn.map.get('QQ').includes('call'), 'QQ may flat deep');

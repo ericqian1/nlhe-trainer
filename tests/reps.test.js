@@ -1,12 +1,12 @@
 // Range reps and spaced repetition (plain Node): `npm test`.
 import assert from 'assert';
 import fs from 'fs';
-import { loadRanges } from '../js/profiles.js';
+import { loadCharts } from '../js/profiles.js';
 import { generateScenario, playPreflop, headsUpVillain, flopRanges, flopSizesFor, mulberry32 } from '../js/scenario.js';
 import { solveSpot, loadSolution, comboEVs, handCombo } from '../js/bank.js';
 import { repNodes, dealHand, gradeRep, RepScheduler, BOX_GAPS, pickRepEntry, DealCycle, AGAIN_GAPS } from '../js/reps.js';
 
-loadRanges(fs.readFileSync(new URL('../data/ranges.csv', import.meta.url), 'utf8'));
+loadCharts((f) => fs.readFileSync(new URL(`../${f}`, import.meta.url), 'utf8'));
 
 let passed = 0;
 function test(name, fn) {
