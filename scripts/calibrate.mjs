@@ -338,13 +338,13 @@ const sse = (rows, beta, t) => rows.reduce((s, r, n) => s + t.w[n] * (t.y[n] - r
 const predict = (r, beta) => r.x.reduce((u, x, i) => u + x * beta[i], 0);
 
 // ---- matchup corrections (js/preflop.js#matchupShift): what the regression
-// misses on each single-raised line, one number per hand and role. A Gaussian
+// misses on each single-raised and 3-bet line, one number per hand and role. A Gaussian
 // process: corrections are 0 give or take a little, and alike for similar hands
 // (similarity), so a noisy hand leans on its neighbours and an unmeasured one
 // falls back to them, or to 0 when none are near. Fitted on both depths, then
 // per depth starting from that.
 
-const LINE_MATCHUP = { 'srp-utg-bb': 'oopEarly', 'srp-btn-bb': 'oopLate', 'srp-utg-btn': 'ipEarly', 'srp-co-btn': 'ipLate', 'srp-sb-bb': 'sb' };
+const LINE_MATCHUP = { 'srp-utg-bb': 'oopEarly', 'srp-btn-bb': 'oopLate', 'srp-utg-btn': 'ipEarly', 'srp-co-btn': 'ipLate', 'srp-sb-bb': 'sb', '3bp-btn-bb': 'threeBetIp', '3bp-co-btn': 'threeBetOop' };
 const GROUPS = Object.keys(MATCHUP_GROUPS);
 // Chosen by held-out rounds (hand-by-hand R^2 0.757; 0.745-0.757 over the ranges tried).
 const SHRINK = 300; // combos x flops of evidence a hand needs to count half on its own
@@ -457,12 +457,12 @@ function correction(c, n, matchups) {
 // Cross-validation by round (files with one seed): fit on the other rounds,
 // predict this one. Each round has its own ranges, so this measures what the
 // preflop solve needs, predicting pots whose ranges were not fitted. Also
-// scores single-raised pots hand by hand (every combo counts the same), with
+// scores corrected pots hand by hand (every combo counts the same), with
 // and without the matchup corrections.
 function crossValidate(cals, ridge) {
   const err = cals.map(() => 0);
   const base = cals.map(() => 0);
-  const srp = [0, 0, 0]; // squared error without and with corrections, total
+  const pots = { srp: [0, 0, 0], '3bp': [0, 0, 0] }; // squared error without and with corrections, total
   for (const seed of new Set(cals.map((c) => c.cal.seed))) {
     const train = cals.filter((c) => c.cal.seed !== seed);
     const beta = wls(train, ridge);
@@ -472,6 +472,7 @@ function crossValidate(cals, ridge) {
       err[n] = c.weight * sse(c.rows, beta, c.t);
       base[n] = c.weight * sse(c.rows, beta.map(() => 0), c.t);
       if (!c.weight || !LINE_MATCHUP[c.cal.line]) return;
+      const srp = pots[c.cal.line.slice(0, 3)];
       c.rows.forEach((r, k) => {
         if (!measured(c, r, k)) return;
         const w = c.cal.flops.length * WEIGHTS[r.c];
@@ -483,7 +484,7 @@ function crossValidate(cals, ridge) {
     });
   }
   const sum = (a) => a.reduce((s, x) => s + x, 0);
-  return { overall: 1 - sum(err) / sum(base), srp: [1 - srp[0] / srp[2], 1 - srp[1] / srp[2]], perFile: err.map((e, n) => (base[n] > 0 ? 1 - e / base[n] : null)) };
+  return { overall: 1 - sum(err) / sum(base), pots: Object.entries(pots).map(([name, s]) => [name, 1 - s[0] / s[2], 1 - s[1] / s[2]]), perFile: err.map((e, n) => (base[n] > 0 ? 1 - e / base[n] : null)) };
 }
 
 // Hand groups the model must get right on average, for raisers and callers
@@ -563,7 +564,7 @@ function fit() {
   console.log(`cross-validated R^2 by ridge: ${RIDGES.map((r, i) => `${r}: ${scores[i].overall.toFixed(3)}`).join(', ')} -> ${ridge}`);
   const beta = wls(cals, ridge);
   const matchups = fitMatchups(used, beta);
-  console.log(`single-raised pots, held-out R^2 hand by hand: ${scores[best].srp[0].toFixed(3)}, with matchup corrections ${scores[best].srp[1].toFixed(3)}`);
+  for (const [name, without, with_] of scores[best].pots) console.log(`${name} pots, held-out R^2 hand by hand: ${without.toFixed(3)}, with matchup corrections ${with_.toFixed(3)}`);
   const coef = TERMS.map((_, k) => BASES.map((__, b) => round(beta[k * BASES.length + b])));
   const nFlops = used.reduce((s, c) => s + c.cal.flops.length, 0);
   const model = { source: `fitted to ${nFlops} flop solves in ${used.length} files, ridge ${ridge}, held-out-round R^2 ${scores[best].overall.toFixed(2)} (${new Date().toISOString().slice(0, 10)})`, terms: TERMS, bases: BASES, coef, matchups };

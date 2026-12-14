@@ -33,7 +33,7 @@ What the solved charts assume:
 
 - **No rake.** In a raked $1/$2 game play a little tighter than they do, above all with calls and borderline opens.
 - **Fixed sizes**: 5bb opens, 4x 3-bets, 2.5x 4-bets, then all-in. Against another size the EV is marked as rough.
-- **Estimated postflop play**: the value of seeing a flop is a model fitted to about 1,300 flops solved with our postflop solver, not a full solve of every board. Differences under about 0.15bb are within its error, so don't read much into the order of borderline hands.
+- **Estimated postflop play**: the value of seeing a flop is a model fitted to about 1,700 flops solved with our postflop solver, not a full solve of every board. Its error is usually a few tenths of a bb for a hand that calls a raise, and more in 3-bet pots, so don't read much into small EV differences or the order of borderline hands.
 
 On the **Pre-Flop** tab, keyboard: `F` fold, `C` call/check, `R` jump to the raise box (Enter submits), `Enter` next hand.
 

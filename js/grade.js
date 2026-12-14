@@ -10,7 +10,7 @@ export const SIZE_TOLERANCE = 0.1; // within 10% of target counts as "close"
 export const SMALL_MISTAKE_BB = 0.15;
 // The raise size each solved spot assumes the hero faces, in bb. EVs are only
 // rough against a size more than SIZE_TOLERANCE away.
-const ASSUMED_BB = { vsOpen: 5, vs3bet: 20, vsLimpRaise: 6 };
+const ASSUMED_BB = { vsOpen: 5, vs3bet: 20, vs4bet: 50, vsLimpRaise: 6 };
 // Rule-based charts: an action taken at least this often is a correct part of the mix;
 // rarer ones are graded as mistakes (you would be over-playing a tiny mix-in).
 export const MIX_MIN = 0.1;
@@ -40,12 +40,14 @@ export function gradeDecision(ctx, key, action, raiseTo) {
     offRange: false, // the solved Pro never gets here with this hand
     sizeFaced: null, // { bb, assumed } when the raise faced is not the solved size
   };
-  if (chart.ev) {
-    const row = chart.ev[key];
-    res.offRange = !row;
+  if (chart.solved) {
     const assumed = ASSUMED_BB[chart.spot.split('.')[0]];
     const faced = ctx.lastRaiseTo / BB;
     if (assumed && Math.abs(faced - assumed) / assumed > SIZE_TOLERANCE) res.sizeFaced = { bb: faced, assumed };
+  }
+  if (chart.ev) {
+    const row = chart.ev[key];
+    res.offRange = !row;
     if (row) {
       const ev = { fold: row[0], call: row[1], raise: ctx.canRaise ? row[2] : null };
       const legal = ACTIONS.filter((a) => ev[a] !== null).sort((a, b) => ev[b] - ev[a]);
@@ -82,9 +84,10 @@ function verdict(g) {
 const dollars = (bb) => `$${(bb * BB).toFixed(2)}`;
 
 // One line on what the choice costs (solved charts), or null. `name` names an action.
+const roughText = (g) => (g.sizeFaced ? `Rough: solved against ${g.sizeFaced.assumed}bb, not ${g.sizeFaced.bb}bb${g.sizeFaced.bb > g.sizeFaced.assumed ? ', so play tighter' : ''}.` : null);
 export function evText(g, name = (a) => a) {
   if (g.offRange) return 'Pro never gets here with this hand, so there is no EV to compare.';
-  if (!g.ev) return null;
+  if (!g.ev) return roughText(g); // grouped solved spots have no EVs
   const out = [];
   if (g.loss === null) return `Not part of the solved strategy. Best: ${name(g.best)}.`;
   if (g.close && g.proActs[0] === 'fold') out.push('Break-even at best, and only against perfect opponents. Fold: rake makes this a loser.');
@@ -97,7 +100,7 @@ export function evText(g, name = (a) => a) {
   }
   // The EV of a raise is for the standard size, whatever was entered.
   if (g.sizing?.grade === 'off') out.push(`EV is for the $${g.target.to} size; yours was $${g.sizing.entered}.`);
-  if (g.sizeFaced) out.push(`Rough: solved against ${g.sizeFaced.assumed}bb, not ${g.sizeFaced.bb}bb${g.sizeFaced.bb > g.sizeFaced.assumed ? ', so play tighter' : ''}.`);
+  if (g.sizeFaced) out.push(roughText(g));
   return out.join(' ') || null;
 }
 

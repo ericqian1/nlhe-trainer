@@ -392,7 +392,7 @@ function renderRanges() {
   } }, deep ? '200bb' : '100bb');
   fill($('#range-desc'), PROFILES[app.rangeProfile].desc,
     pro ? h('span', { class: 'tabs unit-toggle', role: 'group', 'aria-label': 'Stack depth' }, depth(false), depth(true)) : null,
-    pro ? h('span', { class: 'small' }, 'Solved charts come from our preflop solver: 9-handed, 5bb opens, no rake. In a raked game play a little tighter, above all with calls and borderline opens. Hover a hand for its mix and EVs (bb, from the start of the hand).') : null,
+    pro ? h('span', { class: 'small' }, 'Solved charts come from our preflop solver: 9-handed, 5bb opens, no rake. In a raked game play a little tighter, above all with calls and borderline opens. EVs are estimates: differences of a few tenths of a bb can be model error. Hover a hand for its mix and EVs (bb, from the start of the hand).') : null,
     pro ? h('details', { class: 'small' }, h('summary', null, 'Rule-based charts (limpers, multiway pots, other all-ins)'), ...MIX_RULES.map((r) => h('p', null, r)), ...(app.rangeDeep ? DEEP_RULES.map((r) => h('p', null, `200bb: ${r}`)) : [])) : null);
   const charts = Object.values(allCharts(CHART_VERSION, pro && app.rangeDeep)[app.rangeProfile]);
   fill($('#range-charts'), ...charts.map((c) =>

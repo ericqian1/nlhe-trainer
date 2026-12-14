@@ -161,9 +161,9 @@ test('zero-sum 3-way showdowns', () => {
   assert.ok(Math.abs(total(t)) < 0.01, `sum ${total(t)}`);
 });
 
-test('matchup corrections stay zero-sum and only touch heads-up single-raised pots', () => {
+test('matchup corrections stay zero-sum and only touch heads-up single-raised and 3-bet pots', () => {
   const up = (g) => CLASSES.map((x) => (g.includes(x) ? 0.1 : 0));
-  const model = { ...REALIZATION, matchups: { 100: { oopEarly: { caller: up(['66', '77']), raiser: up(['KK', 'AA']) } }, 200: {} } };
+  const model = { ...REALIZATION, matchups: { 100: { oopEarly: { caller: up(['66', '77']), raiser: up(['KK', 'AA']) }, threeBetIp: { caller: up(['TT']), raiser: up(['AA']) } }, 200: {} } };
   const s2 = new PreflopSolver({ stack: 100, eq, model });
   const flop = (root, opener, caller, extra) => {
     let t = child(foldTo({ root }, opener), RAISE);
@@ -186,6 +186,24 @@ test('matchup corrections stay zero-sum and only touch heads-up single-raised po
   assert.equal(gain('UTG', 'BB', '77', 'BTN'), 0, '3-way pots are left alone');
   const [sum, base] = [s2, solver].map((s) => total(flop(s.root, 'UTG', 'BB'), s));
   assert.ok(Math.abs(sum - base) < 1e-9, `sum ${sum}, without corrections ${base}`);
+  // 3-bet pots: the opener calls the BB's 3-bet.
+  const threeBet = (root, opener, raiser) => {
+    let t = child(foldTo({ root }, opener), RAISE);
+    while (POSITIONS[t.player] !== raiser) t = child(t, FOLD);
+    t = child(t, RAISE);
+    while (!t.terminal) t = child(t, POSITIONS[t.player] === opener ? CALL : FOLD);
+    return t;
+  };
+  const gain3 = (opener, raiser, h) => {
+    const [a, b] = [s2, solver].map((s) => s.terminal(threeBet(s.root, opener, raiser), POSITIONS.indexOf(opener), reach)[CLASSES.indexOf(h)]);
+    return a - b;
+  };
+  assert.ok(gain3('BTN', 'BB', 'TT') > 3.5 && gain3('BTN', 'BB', 'TT') < 4.1, `TT gains ${gain3('BTN', 'BB', 'TT')}`);
+  assert.ok(Math.abs(gain3('LJ', 'BB', 'TT') - gain3('BTN', 'BB', 'TT') / 2) < 0.05, 'half for the LJ');
+  assert.equal(gain3('UTG', 'BB', 'TT'), 0, 'none for an UTG open, which was not measured');
+  assert.equal(gain3('CO', 'BTN', 'TT'), 0, 'none out of position, where nothing was fitted');
+  const [sum3, base3] = [s2, solver].map((s) => total(threeBet(s.root, 'BTN', 'BB'), s));
+  assert.ok(Math.abs(sum3 - base3) < 1e-9, `3-bet pots: sum ${sum3}, without corrections ${base3}`);
 });
 
 test('corrections share evidence between similar hands only', () => {

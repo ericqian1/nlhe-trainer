@@ -181,8 +181,9 @@ export function termValues(e, i, j, d, a, hs) {
 }
 
 // Matchup corrections. One formula cannot fit every matchup (it had the BB fold
-// 22-99 to an UTG open the flop solves say to call), so heads-up single-raised
-// pots add what the solves measured on top of it, per matchup, depth and hand:
+// 22-99 to an UTG open the flop solves say to call, and the BTN call a BB 3-bet
+// with 44-66 they say to fold), so heads-up single-raised and 3-bet pots add what
+// the solves measured on top of it, per matchup, depth and hand:
 //   caller's share += caller[i] - raiser[j], raiser's -= the same.
 // scripts/calibrate.mjs#fitMatchups fits one number per hand, where similar hands
 // share evidence, so hands nobody measured get little or none. MATCHUP_GROUPS
@@ -203,21 +204,28 @@ export const MATCHUP_GROUPS = {
   'suited connectors': (k) => ['T9s', '98s', '87s', '76s', '65s', '54s'].includes(k),
 };
 export const GROUP_OF = CLASSES.map((k) => Object.values(MATCHUP_GROUPS).findIndex((has) => has(k)));
-// The measured matchups and how much of each applies to an opener and caller
+// The measured matchups and how much of each applies to a raiser and caller
 // (position indices): seats in between mix the early and the late one.
-export const MATCHUPS = ['oopEarly', 'oopLate', 'ipEarly', 'ipLate', 'sb'];
-export function matchupWeights(opener, caller) {
+// 3-bet pots: the opener calls in (ip) or out of position (oop). Only BTN and CO
+// opens were measured, so the correction fades to none for an UTG open.
+export const MATCHUPS = ['oopEarly', 'oopLate', 'ipEarly', 'ipLate', 'sb', 'threeBetIp', 'threeBetOop'];
+export function matchupWeights(raiser, caller, level = 1) {
+  if (level === 2) {
+    if (caller > 6 || caller > raiser) return {}; // a blind's open or a cold-caller: not measured
+    return raiser >= SB ? { threeBetIp: caller / 6 } : { threeBetOop: caller / 5 };
+  }
+  const opener = raiser;
   if (opener === SB) return { sb: 1 };
   if (opener > 6) return {}; // the BB raising a limp
   if (caller >= SB) return { oopEarly: 1 - opener / 6, oopLate: opener / 6 }; // UTG ... BTN vs a blind
   return { ipEarly: 1 - opener / 5, ipLate: opener / 5 }; // UTG ... CO vs a later seat
 }
 // [caller, raiser] corrections per class at a stack depth, or null.
-export function matchupShift(model, opener, caller, stack) {
+export function matchupShift(model, raiser, caller, stack, level = 1) {
   const byDepth = model.matchups?.[stack >= 150 ? 200 : 100];
   const out = [new Float64Array(N_CLASSES), new Float64Array(N_CLASSES)];
   let any = false;
-  for (const [m, w] of Object.entries(matchupWeights(opener, caller))) {
+  for (const [m, w] of Object.entries(matchupWeights(raiser, caller, level))) {
     const fitted = byDepth?.[m];
     if (!fitted || !w) continue;
     any = true;
@@ -442,17 +450,17 @@ export class PreflopSolver {
 
   // Share of hand h vs j at one terminal for one opponent, as
   // ce * e + own[h] + opp[j]: d = position sign, a = initiative sign (see
-  // realization); p and o are set for heads-up single-raised pots, which get
-  // their matchup correction.
-  shareParts(spr, d, a, p = -1, o = -1) {
-    const key = `${spr}|${d}|${a}|${p}|${o}`;
+  // realization); p and o are set for heads-up pots at raise level 1 or 2, which
+  // get their matchup correction.
+  shareParts(spr, d, a, p = -1, o = -1, level = 0) {
+    const key = `${spr}|${d}|${a}|${p}|${o}|${level}`;
     let parts = this.parts.get(key);
     if (!parts) {
       const c = realization(spr, this.model);
       const F = HAND_TERMS.length;
       const own = new Float64Array(N);
       const opp = new Float64Array(N);
-      const shift = p < 0 ? null : matchupShift(this.model, a > 0 ? p : o, a > 0 ? o : p, this.stack);
+      const shift = p < 0 ? null : matchupShift(this.model, a > 0 ? p : o, a > 0 ? o : p, this.stack, level);
       const [mine, theirs] = !shift ? [null, null] : a > 0 ? [shift[1], shift[0]] : shift;
       for (let h = 0; h < N; h++) {
         own[h] = c[0] * d + c[1] * a - c[2] + (mine ? mine[h] : 0);
@@ -559,14 +567,14 @@ export class PreflopSolver {
     // n-way: share = 1/n + (2/n) * sum over opponents of (pairwise share - 1/2);
     // heads-up this is the pairwise share, and it is zero-sum for any n.
     const n = opps.length + 1;
-    const srp = n === 2 && t.level === 1 && t.aggr >= 0 && t.spr > 0;
+    const corrected = n === 2 && (t.level === 1 || t.level === 2) && t.aggr >= 0 && t.spr > 0;
     const S = [];
     const Mo = [];
     for (const o of opps) {
       const r = reach[o];
       const d = POSTFLOP_RANK[p] > POSTFLOP_RANK[o] ? 1 : -1;
       const a = t.aggr === p ? 1 : t.aggr === o ? -1 : 0;
-      const { ce, own, opp } = srp ? this.shareParts(t.spr, d, a, p, o) : this.shareParts(t.spr, d, a);
+      const { ce, own, opp } = corrected ? this.shareParts(t.spr, d, a, p, o, t.level) : this.shareParts(t.spr, d, a);
       const e = this.equityOf(r);
       const m = r.mass;
       const x = new Float64Array(N);

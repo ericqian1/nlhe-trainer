@@ -163,6 +163,9 @@ test('EVs against an unusual size, or with a hand Pro never holds here, are flag
   assert.deepEqual(big.sizeFaced, { bb: 7.5, assumed: 5 });
   assert.match(evText(big), /Rough: solved against 5bb, not 7\.5bb, so play tighter/);
   assert.match(evText(gradeDecision({ ...c, lastRaiseTo: 15, currentBet: 15, toCall: 15 }, 'AA', 'raise', 60)), /^Rough/, 'also when the choice is right');
+  const four = (to) => gradeDecision({ ...c, kind: 'vs4bet', level: 4, pos: 'BTN', raiserPos: 'BB', invested: true, maxTo: 400, lastRaiseTo: to, currentBet: to, toCall: to - 40 }, 'QQ', 'call');
+  assert.equal(evText(four(100)), null);
+  assert.match(evText(four(210)), /solved against 50bb, not 105bb/, 'also in a spot without EVs');
   const g = gradeDecision(ctx({ ...base, kind: 'vs3bet', level: 3, pos: 'UTG', raiserPos: 'BTN', wasOpener: true, cleanHeadsUp: true, invested: true, lastRaiseTo: 40, currentBet: 40, toCall: 30, minRaiseTo: 70, pot: 53 }), '72o', 'fold');
   assert.ok(g.offRange && g.correct && g.loss === null);
 });
