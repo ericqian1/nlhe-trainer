@@ -10,6 +10,11 @@
 //   node scripts/build-bank.mjs --rebuild --stale  # only files older than the current export format
 //   node scripts/build-bank.mjs --index         # only rebuild data/bank/index.json
 //
+// Solves run in the Rust backend (native/, `npm run build:native`) when it is
+// built: bit-identical results, several times faster and less memory. Each of
+// the --parallel solves gets cores/parallel threads (--threads N overrides);
+// SOLVER_BACKEND=js forces the JavaScript solver.
+//
 // Each scenario is written to data/bank/<id>.json; existing files are kept, so
 // an interrupted run resumes. Memory: up to ~1.5 GB per wide single-raised-pot
 // flop solve; 3-bet and 4-bet pots need far less.
@@ -23,6 +28,7 @@ import { generateScenario, playPreflop, headsUpVillain, flopRanges, flopSizesFor
 import { solveSpot, EXPORT_FORMAT } from '../js/bank.js';
 import { scenarioFacets } from '../js/taxonomy.js';
 import { writeIndex, verifyReplay, ensureRanges } from './bank-io.mjs';
+import { useNative, nativeSolveFresh } from '../js/native.js';
 import { expandPlan, validateSpec } from '../js/spec.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -104,17 +110,22 @@ function solveOne(spec, target, maxIterations, rebuildFile, planName) {
   }
   const spot = spotFor(scn);
   const t0 = Date.now();
-  const { out } = solveSpot(spot, {
+  const native = useNative();
+  const threads = Number(opt('threads', 0)) || undefined;
+  const { out, solver } = solveSpot(spot, {
     target, maxIterations,
-    onBuilt: (st) => log(`${scn.id}: tree ${st.nodes} nodes, ${st.hands.join('x')} hands, ${st.mb} MB`),
-    onProgress: (p) => log(`${scn.id}: ${p.iterations} it, ${(p.exploitability * 100).toFixed(2)}% pot, ${Math.round(p.ms / 1000)}s`),
+    onBuilt: (st) => log(`${scn.id}: tree ${st.nodes} nodes, ${st.hands.join('x')} hands, ${st.mb} MB${native ? ', rust backend' : ''}`),
+    // The native backend prints its own progress lines (label) while it runs.
+    onProgress: native ? null : (p) => log(`${scn.id}: ${p.iterations} it, ${(p.exploitability * 100).toFixed(2)}% pot, ${Math.round(p.ms / 1000)}s`),
+    backend: native ? (cfg, o) => nativeSolveFresh(cfg, { ...o, threads }) : null,
+    label: scn.id,
   });
   scn.heroInRange = spot.heroInRange;
   const prev = rebuildFile ? JSON.parse(fs.readFileSync(rebuildFile, 'utf8')).meta : null;
-  const meta = { builtAt: new Date().toISOString(), solver: { algorithm: 'dcfr', target, maxIterations }, spec: spec || prev?.spec || null, plan: planName || prev?.plan || null };
+  const meta = { builtAt: new Date().toISOString(), solver: { algorithm: 'dcfr', target, maxIterations, backend: native ? 'rust' : 'js' }, spec: spec || prev?.spec || null, plan: planName || prev?.plan || null };
   fs.writeFileSync(`${file}.tmp`, JSON.stringify({ scenario: scn, flop: out, meta }));
   fs.renameSync(`${file}.tmp`, file);
-  return { id: scn.id, seconds: Math.round((Date.now() - t0) / 1000), exploitability: out.exploitability, rssMB: Math.round(process.memoryUsage().rss / 1e6) };
+  return { id: scn.id, seconds: Math.round((Date.now() - t0) / 1000), exploitability: out.exploitability, rssMB: Math.round(process.memoryUsage().rss / 1e6), ...(solver.native ? { rustMB: Math.round(solver.native.peakMB) } : {}) };
 }
 
 function log(msg) {
@@ -226,14 +237,15 @@ async function main() {
   plan = plan.map((spec) => [size(spec), spec]).sort((a, b) => a[0] - b[0]).map(([, spec]) => spec);
 
   const parallel = Math.max(1, Number(opt('parallel', Math.min(3, os.cpus().length))));
-  log(`${plan.length} scenarios, ${parallel} at a time, target ${(target * 100).toFixed(2)}% pot`);
+  const threads = Number(opt('threads', 0)) || Math.max(1, Math.floor(os.cpus().length / parallel));
+  log(`${plan.length} scenarios, ${parallel} at a time, target ${(target * 100).toFixed(2)}% pot, ${useNative() ? `rust backend, ${threads} threads each` : 'js backend'}`);
   let next = 0;
   const runOne = () => new Promise((resolve) => {
     if (next >= plan.length) return resolve();
     const spec = plan[next++];
     const which = spec.file ? ['--one-file', spec.file] : ['--one', JSON.stringify(spec)];
     if (planName) which.push('--plan-name', planName);
-    const child = fork(fileURLToPath(import.meta.url), [...which, '--target', String(target), '--max-iterations', String(maxIterations)], { execArgv: ['--max-old-space-size=4096'] });
+    const child = fork(fileURLToPath(import.meta.url), [...which, '--target', String(target), '--max-iterations', String(maxIterations), '--threads', String(threads)], { execArgv: ['--max-old-space-size=4096'] });
     child.on('message', (res) => log(`done ${JSON.stringify(res)}`));
     child.on('exit', (code) => {
       if (code) log(`failed ${JSON.stringify(spec)} (exit ${code})`);

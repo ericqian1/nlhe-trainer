@@ -95,6 +95,7 @@ How it works:
 - **Lossless suit isomorphism**: suit permutations that fix the board and both ranges are solved once. A two-tone flop needs ~39% fewer nodes, a monotone flop ~71%.
 - **Exact card removal** at showdowns and chance nodes, Float32 storage, and pruning of subtrees the opponent never reaches.
 - Accuracy is reported as **exploitability in % of the pot**. Bank spots target 0.5%; the Solver tab offers 2% (fast), 0.5% and 0.2%.
+- **Rust backend** for offline solves (bank builds, scripts): `npm run build:native` (needs [Rust](https://rustup.rs)). It runs the same iterations natively and multi-threaded with bit-identical results (`tests/native.test.js`); the browser keeps the JavaScript solver.
 - Measured on a laptop-class machine: a narrow 3-bet pot flop takes ~0.4 GB and ~1 minute to 0.3%; wide single-raised and limped pots need 1.3 to 4 GB and several minutes to tens of minutes.
 
 **Node locking.** In the strategy browser, open *Node lock* on any flop node: lock the acting player's whole range to frequencies you set (each hand keeps its preferences from the solution, scaled to match), or lock a single hand class picked in the grid, then re-solve. The other player's strategy becomes the best response to the lock. Locks are flop-only.

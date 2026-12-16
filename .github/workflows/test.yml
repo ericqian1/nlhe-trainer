@@ -17,5 +17,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 20
-      # No dependencies to install: plain Node scripts.
+      # No npm dependencies. The Rust backend (native/) builds with the runner's cargo;
+      # tests/native.test.js checks it reproduces the JavaScript solver bit for bit.
+      - run: npm run build:native
       - run: npm test
