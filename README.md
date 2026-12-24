@@ -118,6 +118,10 @@ Validation (`tests/solver.test.js`), all against published equilibria:
 
 The river agrees exactly. On turns the values agree to 0.04% of the pot but TexasSolver's mix is slightly exploitable here; part of that is a modelling difference (TexasSolver weights each river card by 1/46 instead of the exact 1/44 for a given pair of hands, see `TEXAS_DENOM=1` in the script), and this solver's river subgames inside a turn solve match independent river solves (a regression test).
 
+## Donkey Test
+
+[Donkey Test](https://ericqian1.github.io/nlhe-trainer/donkey.html) is a 52-question quiz rebuilt from write-ups of the old donkeytest.com. Take it with the answers at the end or after each question. The key is what that test most likely wanted, not solver output; questions where strong or modern play disagrees are marked. Progress is kept in your browser.
+
 ## Building the scenario bank
 
 ```sh
