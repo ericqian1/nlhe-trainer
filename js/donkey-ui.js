@@ -11,6 +11,7 @@ const LETTERS = 'ABCDEFG';
 const FRESH = { view: 'start', mode: 'end', at: 0, answers: {}, finished: false, history: [] };
 let state = load();
 let filter = 'missed'; // results list: missed | disputed | all
+let confirming = false; // asked to finish with questions unanswered
 
 function load() {
   try {
@@ -22,6 +23,7 @@ function load() {
 
 function update(patch) {
   const moved = ('view' in patch && patch.view !== state.view) || ('at' in patch && patch.at !== state.at);
+  confirming = false;
   state = { ...state, ...patch };
   try {
     localStorage.setItem(STORE_KEY, JSON.stringify(state));
@@ -44,12 +46,22 @@ function choose(i) {
   const q = QUESTIONS[state.at];
   if (i > q.options.length || (state.mode === 'each' && state.answers[q.n])) return;
   update({ answers: { ...state.answers, [q.n]: i } });
+  $('.dt-next').focus({ preventScroll: true }); // the re-render dropped keyboard focus
+}
+
+// Index of the next unanswered question after this one, wrapping round; -1 when there is none.
+function nextOpen() {
+  for (let k = 1; k < TOTAL; k++) {
+    const i = (state.at + k) % TOTAL;
+    if (!state.answers[QUESTIONS[i].n]) return i;
+  }
+  return -1;
 }
 
 function next() {
-  if (state.at < TOTAL - 1) update({ at: state.at + 1 });
+  const i = nextOpen();
+  if (i >= 0) update({ at: i });
   else if (answered() === TOTAL) finish();
-  else update({ at: QUESTIONS.findIndex((q) => !state.answers[q.n]) });
 }
 
 function finish() {
@@ -105,9 +117,8 @@ function renderQuestion() {
   const q = QUESTIONS[state.at];
   const mine = state.answers[q.n];
   const reveal = state.mode === 'each' && !!mine;
-  const last = state.at === TOTAL - 1;
   const left = TOTAL - answered();
-  const nextLabel = !last ? (mine ? 'Next' : 'Skip') : left ? `Go to unanswered (${left})` : 'See results';
+  const nextLabel = !left ? 'See results' : mine ? 'Next' : 'Skip';
   return [
     h('div', { class: 'dt-progress' },
       h('div', { class: 'dt-count' }, h('strong', null, `Question ${q.n} of ${TOTAL}`), h('span', { class: 'muted small' }, `${answered()} answered`)),
@@ -116,14 +127,17 @@ function renderQuestion() {
     reveal ? explain(q) : null,
     h('div', { class: 'dt-nav' },
       h('button', { disabled: state.at === 0, onclick: () => update({ at: state.at - 1 }) }, 'Back'),
-      h('button', { class: mine ? 'primary' : '', onclick: next }, nextLabel, ' ', h('kbd', null, 'Enter'))),
-    h('details', { class: 'card dt-jump' },
+      h('button', { class: `dt-next ${mine ? 'primary' : ''}`, disabled: !mine && left === 1, onclick: next }, nextLabel, ' ', h('kbd', null, 'Enter'))),
+    h('details', { class: 'card dt-jump', open: confirming },
       h('summary', null, 'All questions'),
       h('div', { class: 'dt-dots' }, QUESTIONS.map((x, i) => h('button', {
         class: `${state.answers[x.n] ? 'done' : ''} ${i === state.at ? 'now' : ''}`,
         'aria-label': `Question ${x.n}${state.answers[x.n] ? ', answered' : ''}`,
         onclick: () => update({ at: i }) }, x.n))),
-      h('button', { class: 'link', onclick: finish }, left ? `Finish now (${left} unanswered count as misses)` : 'See results')),
+      left && confirming ? h('div', null, h('p', null, `Finish and see the answers? ${left} unanswered will count as misses.`),
+        h('div', { class: 'dt-nav' }, h('button', { onclick: () => { confirming = false; render(); } }, 'Keep going'), h('button', { onclick: finish }, 'Finish')))
+        : h('button', { class: 'link', onclick: left ? () => { confirming = true; render(); } : finish }, left ? 'Finish early' : 'See results')),
+    h('button', { class: 'link', onclick: () => update({ view: 'start' }) }, 'Save and exit'),
   ];
 }
 
@@ -131,7 +145,8 @@ function renderQuestion() {
 
 function renderStart() {
   const going = !state.finished && answered() > 0;
-  const best = state.history.length ? Math.max(...state.history.map((r) => r.right)) : null;
+  const tests = state.history.filter((r) => r.mode === 'end');
+  const best = tests.length ? Math.max(...tests.map((r) => r.right)) : null;
   return h('div', { class: 'card dt-start' },
     h('h2', null, 'How good is your live no-limit game?'),
     h('p', null, `The Donkey Test was a popular poker quiz around 2010. These ${TOTAL} questions are rebuilt from players' write-ups of it. Most are $5/$10 live cash spots, about 100bb deep.`),
@@ -140,7 +155,7 @@ function renderStart() {
     h('button', { class: going ? 'big' : 'primary big', onclick: () => begin('end') }, going ? 'Start over, answers at the end' : 'Take the test', going ? null : h('small', null, 'Answers at the end')),
     h('button', { class: 'big', onclick: () => begin('each') }, going ? 'Start over, answer after each question' : 'Practice', going ? null : h('small', null, 'Answer after each question')),
     state.finished ? h('button', { class: 'link', onclick: () => update({ view: 'results' }) }, 'Last results') : null,
-    best !== null ? h('p', { class: 'muted small' }, `Best score so far: ${best} of ${TOTAL}.`) : null);
+    best !== null ? h('p', { class: 'muted small' }, `Best test score so far: ${best} of ${TOTAL}.`) : null);
 }
 
 // ---- results ----------------------------------------------------------------------
@@ -180,7 +195,7 @@ function render() {
 }
 
 document.addEventListener('keydown', (e) => {
-  if (state.view !== 'question' || e.metaKey || e.ctrlKey || e.altKey) return;
+  if (state.view !== 'question' || e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
   const k = e.key.toLowerCase();
   const i = '1234567'.includes(k) ? Number(k) : LETTERS.toLowerCase().indexOf(k) + 1;
   if (k.length === 1 && i > 0) choose(i);

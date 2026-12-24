@@ -48,6 +48,7 @@ export const QUESTIONS = [
     streets: [['Preflop', '', 'It folds to you.']],
     options: ['Fold', 'Call', 'Raise'], key: 3,
     why: 'A standard cutoff open: three players left to act and position after the flop most of the time.',
+    disputed: 'Some winning pros fold, and one reviewer thought the test wanted that. Raising is standard today.',
   },
   {
     n: 7, topic: 'Preflop', game: '$5/$10 · 10-handed', stacks: 'About $1,000 stacks', pos: 'BB', hero: 'KhKd',
@@ -63,7 +64,7 @@ export const QUESTIONS = [
       ['Flop', '9cKdAs', 'He bets $60, you raise to $200, he re-raises to $500.'],
     ],
     options: ['Raise all-in', 'Fold', 'Min-raise to $800'], key: 1,
-    why: 'Only AA and KK beat you, and AK is far more likely and will not fold. Get the rest in.',
+    why: 'Only AA and KK beat you (6 combos). AK alone is 9, and an inexperienced player overplays weaker aces too.',
   },
   {
     n: 9, topic: 'Preflop', game: '$5/$10 · 6-max', stacks: 'About $2,000 stacks', pos: 'BB', hero: '8s8c',
@@ -82,11 +83,11 @@ export const QUESTIONS = [
     n: 11, topic: 'Postflop', game: '$5/$10 · full ring', stacks: 'About $1,200 stacks', pos: 'BB', hero: 'KhKc',
     streets: [
       ['Preflop', '', 'UTG raises to $50 and gets two callers. You re-raise to $250 and all three call.'],
-      ['Flop', 'Qd8c3h', 'You bet $300 and UTG calls. A middle-position player shoves for $750 more.'],
+      ['Flop', 'Qd8c3h', 'You bet $300 and UTG calls. A middle-position player shoves for about $650 more.'],
     ],
     options: ['Call all-in', 'Fold'], key: 2,
     why: 'A shove over a bet and a call on a dry board is very often a set, and UTG is still behind you.',
-    disputed: 'You need only about 22%, so if he can shove AQ or KQ here, calling is right.',
+    disputed: 'You need only about 20%, so if he can shove AQ or KQ here, calling is right.',
   },
   {
     n: 12, topic: 'Postflop', game: '$5/$10 · 6-max', stacks: 'He has $400', pos: 'BTN', hero: 'AcAh',
@@ -119,6 +120,7 @@ export const QUESTIONS = [
     read: 'His range: low and middle pairs, suited connectors, small broadways, weak suited aces.',
     options: ['Call', 'Raise to $250', 'Raise to $375', 'Fold', 'All-in', 'Call to trap him, raise the river'], key: 2,
     why: 'You are well ahead of that range. A normal raise builds the pot and still gets called by weaker aces.',
+    disputed: 'Calling is also good: it keeps his weaker hands in.',
   },
   {
     n: 16, topic: 'Preflop', game: '$5/$10 · 9-handed', stacks: 'About $1,000 stacks', pos: 'SB', hero: '5c7c',
@@ -169,6 +171,7 @@ export const QUESTIONS = [
     read: 'The BB is tight.',
     options: ['Fold', 'Call'], key: 1,
     why: 'You need about 34%. A tight player who bets, re-raises and shoves has sets and better two pair too often.',
+    disputed: 'Close. If he can do this with AK or AQ even some of the time, it is a call.',
   },
   {
     n: 22, topic: 'Hand reading', game: '9-handed', pos: 'MP', hero: '2s2c',
@@ -190,7 +193,7 @@ export const QUESTIONS = [
       ['River', 'Td', 'You check. The min-raiser bets $180 and the other player raises to $600.'],
     ],
     options: ['Fold', 'Call', 'Raise'], key: 1,
-    why: 'A seven-high flush on a paired board, facing a bet and a raise from two players, beats almost nothing.',
+    why: 'Every flush with a higher club than your 7 beats you, and so do full houses. A bet and a raise from two players is rarely just trips or a straight.',
   },
   {
     n: 24, topic: 'Tournament', game: 'Late in a big tournament · 1,000/2,000', stacks: 'You have 118,000, among the chip leaders', pos: 'BB', hero: 'Tc5d',
@@ -231,8 +234,8 @@ export const QUESTIONS = [
       ['Flop', 'AsKd8h', 'You bet $60, he raises to $180, you re-raise to $580, he shoves. It is about $1,400 more to you.'],
     ],
     options: ['Call', 'Fold'], key: 2,
-    why: 'With no draws on this board, a tight player 200bb deep has 88 or a chopping AK. Calling only breaks even against exactly those, and AA or KK makes it a fold.',
-    disputed: 'It becomes a call if he ever shoves A8 or a bluff.',
+    why: 'With only gutshot draws on this board, a tight player 200bb deep has 88 or a chopping AK. Calling only breaks even against exactly those, and AA or KK makes it a fold.',
+    disputed: 'It becomes a call if he shoves A8 or bluffs more than occasionally.',
   },
   {
     n: 29, topic: 'Concepts', game: 'Bankroll',
@@ -278,7 +281,7 @@ export const QUESTIONS = [
     disputed: 'Many posters refused, and we agree. He also has two pair, and you have about 35% against a straight. Calling (not offered) or getting it in is better.',
   },
   {
-    n: 34, topic: 'Postflop', game: '$5/$10', stacks: '$1,200 stacks', pos: 'BB', hero: 'KsAc',
+    n: 34, topic: 'Postflop', game: '$5/$10', stacks: 'About $1,250 stacks', pos: 'BB', hero: 'KsAc',
     streets: [
       ['Preflop', '', 'A tight-passive player limps in early position. You raise to $40, he calls.'],
       ['Flop', '2cKdQs', 'You bet $60, he calls.'],
@@ -286,7 +289,7 @@ export const QUESTIONS = [
       ['River', '9h', 'You check, he shoves for $875.'],
     ],
     options: ['Fold', 'Call'], key: 1,
-    why: 'A tight-passive player who raises the turn and shoves the river has a full house: KQ, QQ or 22.',
+    why: 'A tight-passive player who raises the turn and shoves the river has a full house (KQ, QQ, 22) or JT, which just made a straight.',
     disputed: 'Close. You need about 35%, so a few KJ or KT make it a call.',
   },
   {
@@ -304,7 +307,7 @@ export const QUESTIONS = [
     n: 36, topic: 'Postflop', game: '$5/$10 · 9-handed', stacks: 'About $1,000 stacks', pos: 'EP', hero: 'AhAd',
     streets: [
       ['Preflop', '', 'UTG limps. You raise to $50. Two middle-position players and UTG call.'],
-      ['Flop', 'Th2d4h', 'UTG checks and you bet $200 into $265. A loose-passive middle-position player shoves for $750 more. The others fold.'],
+      ['Flop', 'Th2d4h', 'UTG checks and you bet $200 into $215. A loose-passive middle-position player shoves for $750 more. The others fold.'],
     ],
     options: ['Fold', 'Call all-in'], key: 2,
     why: 'You need about 35%. A loose player has overpairs, top pair and flush draws here, and you hold the ace of hearts.',
@@ -359,15 +362,15 @@ export const QUESTIONS = [
     ],
     read: 'UTG limps 40% of hands and raises 10%.',
     options: ['Fold', 'Call'], key: 1,
-    why: 'Nobody check-raises all-in here with worse than your flush for value. Expect a higher flush or a full house.',
+    why: 'You need only about 24%, but a check-raise all-in on this paired board is almost always a higher flush or a full house.',
   },
   {
     n: 42, topic: 'Hand reading', game: '$5/$10 · 9-handed', stacks: 'UTG $1,300, SB $1,000, CO $70',
     streets: [
       ['Preflop', '', 'UTG raises to $40, the CO calls, you re-raise to $120. The SB and UTG call, and the CO calls all-in.'],
       ['Flop', '6c7c4d', 'The SB, UTG and you check.'],
-      ['Turn', 'Ah', 'UTG bets $160 into $480, you call, the SB folds.'],
-      ['River', 'Kd', 'UTG bets $350 into $800.'],
+      ['Turn', 'Ah', 'UTG bets $160 into about $440, you call, the SB folds.'],
+      ['River', 'Kd', 'UTG bets $350 into about $760.'],
     ],
     read: 'UTG is a mediocre pro (plays 17%, raises 4%), aggressive postflop, and respects you. The SB is weak and calls re-raises light.',
     ask: 'What does UTG hold?',
@@ -391,7 +394,7 @@ export const QUESTIONS = [
     n: 44, topic: 'Postflop', game: '$5/$10 · 6-max', stacks: '$1,000 stacks', pos: 'MP', hero: 'AhKh',
     streets: [
       ['Preflop', '', 'A loose-aggressive player opens UTG to $40. You re-raise to $130, he calls.'],
-      ['Flop', '3h4h8c', 'He checks, you bet $185 into $265, he check-raises all-in.'],
+      ['Flop', '3h4h8c', 'He checks, you bet $185 into $275, he check-raises all-in.'],
     ],
     options: ['Call', 'Fold'], key: 1,
     why: 'You need about 34%. The nut flush draw with two overcards has about half the equity against pairs and some against sets.',

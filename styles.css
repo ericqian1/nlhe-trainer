@@ -589,6 +589,7 @@ button.link { background: none; border: none; padding: 0 0.3em; cursor: pointer;
 .dt-letter { flex: none; display: grid; place-items: center; width: 1.6rem; height: 1.6rem; border-radius: 50%; background: var(--fold); font-size: .8rem; font-weight: 700; }
 .dt-option.picked { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
 .dt-option.picked .dt-letter { background: var(--accent); color: #fff; }
+@media (hover: none) { .dt-option:not(.picked):not(.right):not(.wrong):hover { border-color: var(--border); } }
 .dt-option:disabled { opacity: 1; cursor: default; }
 .dt-option.right { background: var(--good-bg); border-color: var(--good); }
 .dt-option.wrong { background: var(--bad-bg); border-color: var(--bad); }
