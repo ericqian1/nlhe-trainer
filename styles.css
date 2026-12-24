@@ -422,7 +422,7 @@ details summary { cursor: pointer; color: var(--muted); font-size: .88rem; margi
   main { padding: .75rem; }
   .card { padding: .75rem; }
   .topbar { padding: .6rem .75rem; }
-  .tabs button { padding: .4rem .55rem; font-size: .9rem; }
+  .tabs button, .topbar .tabs a { padding: .4rem .55rem; font-size: .9rem; }
 
   /* iOS Safari zooms into inputs with text smaller than 16px. */
   input, select { font-size: 16px !important; }
@@ -556,3 +556,61 @@ button.link { background: none; border: none; padding: 0 0.3em; cursor: pointer;
 .ev-table td.locked { color: var(--muted); }
 .card { min-width: 0; }
 #drill-feedback, #drill-table, #drill-actions { min-width: 0; }
+
+/* ---- donkey test (donkey.html) --------------------------------------------------- */
+.tabs a { border: 1px solid var(--border); border-radius: 8px; padding: .45rem .8rem; color: inherit; text-decoration: none; }
+.tabs a:hover { border-color: var(--muted); }
+.dt-back { margin-left: auto; }
+.dt { max-width: 680px; }
+.dt p { margin: .5rem 0; }
+.dt-start .big { margin-top: .6rem; }
+.dt-start .big small { display: block; font-size: .8rem; opacity: .8; }
+.dt-start .link { margin-top: .9rem; }
+.dt-progress { margin-bottom: .75rem; }
+.dt-count { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: .3rem; }
+.dt-bar { height: 6px; border-radius: 999px; background: var(--fold); overflow: hidden; }
+.dt-bar i { display: block; height: 100%; background: var(--accent); }
+.dt .dt-game { margin-top: 0; }
+.dt-felt {
+  display: flex; flex-wrap: wrap; justify-content: center; gap: .7rem 2.2rem;
+  padding: .8rem; border-radius: 12px; color: #eaf5ee;
+  background: radial-gradient(ellipse at center, #2a8a5a 0%, var(--felt) 75%);
+}
+.dt-cards { display: grid; gap: .25rem; justify-items: center; }
+.dt-cards > div { display: flex; gap: 4px; }
+.dt-streets { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: .45rem .8rem; margin: .9rem 0; }
+.dt-streets dt { font-weight: 700; color: var(--muted); }
+.dt-streets dd { margin: 0; }
+.dt-inline { display: inline-flex; gap: 2px; margin-right: .45rem; vertical-align: 1px; }
+.dt-read { border-left: 3px solid var(--p-hero); padding-left: .6rem; }
+.dt-ask { margin: 1rem 0 .6rem; }
+.dt-options { display: grid; gap: .5rem; }
+.dt-option { display: flex; align-items: center; gap: .7rem; min-height: 2.9rem; text-align: left; }
+.dt-letter { flex: none; display: grid; place-items: center; width: 1.6rem; height: 1.6rem; border-radius: 50%; background: var(--fold); font-size: .8rem; font-weight: 700; }
+.dt-option.picked { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.dt-option.picked .dt-letter { background: var(--accent); color: #fff; }
+@media (hover: none) { .dt-option:not(.picked):not(.right):not(.wrong):hover { border-color: var(--border); } }
+.dt-option:disabled { opacity: 1; cursor: default; }
+.dt-option.right { background: var(--good-bg); border-color: var(--good); }
+.dt-option.wrong { background: var(--bad-bg); border-color: var(--bad); }
+.dt-mark { margin-left: auto; flex: none; font-size: .75rem; font-weight: 700; }
+.dt-nav { display: flex; gap: .6rem; margin: 1rem 0; }
+.dt-nav button { flex: 1; min-height: 2.9rem; }
+.dt-dots { display: grid; grid-template-columns: repeat(auto-fill, minmax(2.6rem, 1fr)); gap: .35rem; margin: .7rem 0; }
+.dt-dots button { padding: .45rem 0; }
+.dt-dots .done { background: var(--good-bg); }
+.dt-dots .now { border-color: var(--text); font-weight: 700; }
+.dt-score { display: flex; align-items: baseline; gap: .8rem; flex-wrap: wrap; }
+.dt-topics { display: grid; gap: .4rem; margin: .9rem 0; }
+.dt-topics > div { display: grid; grid-template-columns: 7rem 1fr 3rem; gap: .6rem; align-items: center; font-size: .9rem; }
+.dt-topics strong { text-align: right; }
+.dt-filter { margin-bottom: .75rem; }
+.dt-review { padding: .6rem .9rem; margin-bottom: .5rem; }
+.dt-review > summary { display: flex; align-items: center; gap: .6rem; margin: 0; color: var(--text); list-style: none; }
+.dt-review > summary::-webkit-details-marker { display: none; }
+.dt .dt-review > .dt-game { margin-top: .6rem; }
+.dt-review .fb { margin: .75rem 0 .3rem; }
+.dt-pick { flex: 1; min-width: 0; }
+.dt-tick { font-weight: 700; }
+.dt-tick.ok { color: var(--good); }
+.dt-tick.bad { color: var(--bad); }
