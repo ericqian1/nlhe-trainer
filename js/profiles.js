@@ -3,14 +3,14 @@
 // charts (data/preflop/, generated); this module parses the files and picks
 // the right chart for a given spot.
 
-import { parseRange, parseWeightedRange, RANKS, rankIndex } from './cards.js';
+import { parseRange, parseWeightedRange, RANKS, rankIndex, ALL_HANDS, comboCount } from './cards.js';
 import { decodeCharts, spotsFor } from './charts.js';
 import { FORMATS, POSITIONS } from './formats.js';
 
 export const PROFILES = {
   casual: {
     label: 'Casual',
-    desc: 'Recreational. Limps and overlimps a lot, calls raises wide, rarely 3-bets.',
+    desc: 'Recreational. Limps and calls raises wide, raises only big hands.',
   },
   omc: {
     label: 'OMC',
@@ -22,7 +22,7 @@ export const PROFILES = {
   },
   tilted: {
     label: 'Tilted',
-    desc: 'Steaming. Opens and 3-bets far too wide, oversizes, rarely folds to aggression.',
+    desc: 'Steaming. Opens and 3-bets far too wide and oversizes, then gives up the junk when raised.',
   },
 };
 export const PROFILE_ORDER = ['casual', 'omc', 'pro', 'tilted'];
@@ -189,7 +189,7 @@ function readCharts(id, text) {
     }
     out[spot] = {
       profile: 'pro', spot, label: spotLabel(spot), freq, map: actionMap(freq), columns: {},
-      solved: FORMATS[id].stack, format: id, margin: file.margin, acts, bet: s.bet, to: s.to, reach,
+      solved: FORMATS[id].stack, format: id, margin: s.margin ?? file.margin, acts, bet: s.bet, to: s.to, reach,
       ...(s.exact ? { ev } : {}),
     };
   }
@@ -211,10 +211,51 @@ export function exploitCharts(id, profile) {
   return EXPLOITS[key] || null;
 }
 
-// The profile an adjustment would target here: the raiser's, else the limpers', else that of
-// everyone still to act; null when they differ or it is the Pro (who gets GTO).
+// Limpers the adjustments' tree allows (js/exploit.js); spots exist for fewer than that.
+export const MAX_LIMPERS = 3;
+// Profiles describe live cash players: no adjustments in tournaments.
+export const adjustable = (format) => FORMATS[format].ante === 0;
+
+// What a profile's charts add up to, in % of hands (the raise size does not matter to
+// them). fold3: opens it folds to a 3-bet; foldLimp: limps it folds to a raise.
+export function profileFacts(profile) {
+  const raised = { kind: 'vsOpen', pos: 'BTN', openerPos: 'CO', invested: false, toCall: 1, canRaise: true, level: 2, limpers: 0, callers: 0 };
+  const at = { first: { ...raised, kind: 'rfi', level: 1 }, raised, bet3: { ...raised, kind: 'vs3bet', level: 3, invested: true } };
+  const t = { all: 0, open: 0, limp: 0, bet3: 0, fold: 0, fold3: 0, foldLimp: 0 };
+  for (const key of ALL_HANDS) {
+    const n = comboCount(key);
+    const [first, open, bet3] = [at.first, at.raised, at.bet3].map((ctx) => freqsFor(profile, ctx, key));
+    t.all += n;
+    t.open += n * first.raise;
+    t.limp += n * first.call;
+    t.bet3 += n * open.raise;
+    t.fold += n * open.fold;
+    t.fold3 += n * first.raise * bet3.fold;
+    t.foldLimp += n * first.call * open.fold;
+  }
+  const pct = (x, of) => (of ? Math.round((1000 * x) / of) / 10 : 0);
+  return { open: pct(t.open, t.all), limp: pct(t.limp, t.all), bet3: pct(t.bet3, t.all), fold: pct(t.fold, t.all), fold3: pct(t.fold3, t.open), foldLimp: pct(t.foldLimp, t.limp) };
+}
+const pc = (x) => `${x < 10 ? x : Math.round(x)}%`;
+export function factsText(profile) {
+  const f = profileFacts(profile);
+  return `Opens ${pc(f.open)} of hands${f.limp ? ` and limps ${pc(f.limp)}` : ''}. Facing an open, 3-bets ${pc(f.bet3)} and folds ${pc(f.fold)}. Folds ${pc(f.fold3)} of its opens to a 3-bet${f.limp ? ` and ${pc(f.foldLimp)} of its limps to a raise` : ''}.`;
+}
+
+// The one that matters at a decision (ctx.level: 1 unopened, 2 facing an open, ...), for a feedback card.
+export function factFor(profile, ctx) {
+  const f = profileFacts(profile);
+  const { label } = PROFILES[profile];
+  if (ctx.level === 1 && ctx.limpers) return f.limp ? `${label} folds ${pc(f.foldLimp)} of limps to a raise.` : '';
+  if (ctx.level === 1) return `${label} folds ${pc(f.fold)} to an open.`;
+  if (ctx.level === 2) return `${label} opens ${pc(f.open)} and folds ${pc(f.fold3)} of that to a 3-bet.`;
+  return ctx.level === 3 ? `${label} 3-bets ${pc(f.bet3)}.` : '';
+}
+
+// The profile an adjustment would target here: the raiser's, else that of the
+// limpers and everyone still to act; null when they differ or it is the Pro (who gets GTO).
 export function targetProfile(ctx) {
-  const who = ctx.level > 1 ? [ctx.raiserProfile] : ctx.limpers ? ctx.limperProfiles : ctx.behindProfiles;
+  const who = ctx.level > 1 ? [ctx.raiserProfile] : [...(ctx.limperProfiles || []), ...(ctx.behindProfiles || [])];
   const [profile] = who || [];
   return profile && profile !== 'pro' && who.every((p) => p === profile) ? profile : null;
 }
@@ -222,9 +263,9 @@ export function targetProfile(ctx) {
 // The adjusted chart against that profile, or null.
 export function exploitChart(ctx) {
   const profile = targetProfile(ctx);
-  const charts = profile && ctx.format && exploitCharts(ctx.format, profile);
+  const charts = profile && ctx.format && adjustable(ctx.format) && exploitCharts(ctx.format, profile);
   if (!charts) return null;
-  if (ctx.level === 1 && ctx.limpers) return charts[`limped.${ctx.pos}.${Math.min(3, ctx.limpers)}limp`] || null;
+  if (ctx.level === 1 && ctx.limpers) return charts[`limped.${ctx.pos}.${ctx.limpers}limp`] || null;
   const [spot] = spotsFor({ player: ctx.idx, level: ctx.level - 1, hist: ctx.hist, allin: ctx.facingAllin, vol: ctx.vol });
   return (spot && charts[spot.id]) || null;
 }

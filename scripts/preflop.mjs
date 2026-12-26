@@ -12,6 +12,7 @@
 //   node scripts/preflop.mjs show --format cash-100 [--profile casual] [--spot rfi.BTN]
 //       prints the range widths of a solved format, or one chart.
 import fs from 'node:fs';
+import { createHash } from 'node:crypto';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -19,7 +20,7 @@ import { N_CLASSES, CLASSES, WEIGHTS, extractCharts, REALIZATION, CALIBRATION_LI
 import { PreflopSolution, runPreflopBin, readF64 } from '../js/preflop-native.js';
 import { FORMATS } from '../js/formats.js';
 import { encodeCharts, decodeCharts } from '../js/charts.js';
-import { formatCharts, exploitFile } from '../js/profiles.js';
+import { formatCharts, exploitFile, adjustable } from '../js/profiles.js';
 import { EXPLOIT_PROFILES, profileTable, bestResponse, adjust } from '../js/exploit.js';
 import { ensureRanges } from './bank-io.mjs';
 
@@ -152,12 +153,16 @@ function solveFormat(format, tables, model) {
   console.log(`  ${Object.keys(charts).length} spots -> ${path.relative(root, chartFile(format.id))}`);
 }
 
+// Names the solve an adjustment file was built next to (checked by tests/formats.test.js).
+export const sourceOf = (id) => createHash('sha256').update(fs.readFileSync(chartFile(id))).digest('hex').slice(0, 12);
+
 // The best response to a table of each profile, next to the format's solved charts.
 function exploit(format, tables, model) {
+  if (!adjustable(format.id)) return console.log(`${format.id}: no adjustments, the profiles describe live cash players`);
   const t = Date.now();
   const gto = formatCharts(format.id);
   for (const profile of EXPLOIT_PROFILES) {
-    const table = profileTable({ format, tables, model, profile });
+    const table = profileTable({ format, tables, model, profile, gto });
     const charts = {};
     for (let seat = 0; seat < 9; seat++) {
       for (const [id, spot] of Object.entries(bestResponse(table, seat))) {
@@ -167,7 +172,7 @@ function exploit(format, tables, model) {
     }
     const file = path.join(root, exploitFile(format.id, profile));
     fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.writeFileSync(file, JSON.stringify(encodeCharts(charts, { id: format.id, profile, model: model.source, margin: INDIFFERENT_BB })) + '\n');
+    fs.writeFileSync(file, JSON.stringify(encodeCharts(charts, { id: format.id, profile, model: model.source, gto: sourceOf(format.id) })) + '\n');
   }
   console.log(`${format.id}: adjustments to ${EXPLOIT_PROFILES.join(', ')} in ${((Date.now() - t) / 1000).toFixed(0)} s`);
 }

@@ -7,6 +7,13 @@ import { targetRaise, isLive, amount, BB } from './sizing.js';
 import { formatOf } from './formats.js';
 
 export const SIZE_TOLERANCE = 0.1; // within 10% of target counts as "close"
+// "Exact", in $: to the dollar live, to 0.1bb where sizes are in big blinds.
+const exactWithin = (format) => (isLive(format) ? 1 : 0.1 * BB) + 1e-9;
+// A raise this many times the target is a different play: not correct, whatever the hand.
+export const FAR_TOO_BIG = 2;
+// Facing a raise this many times bigger or smaller than the solved one, the chart says
+// nothing: the decision is not graded.
+export const OTHER_SPOT = 1.75;
 // An EV loss above the chart's margin and up to this many bb is a small mistake.
 export const SMALL_MISTAKE_BB = 0.15;
 // Rule-based charts: an action taken at least this often is a correct part of the mix;
@@ -41,12 +48,18 @@ export function gradeDecision(ctx, key, action, raiseTo) {
     close: false, // within the margin, but Pro almost never does it
     offRange: false, // the solved Pro never gets here with this hand
     sizeFaced: null, // { bb, assumed } when the raise faced is not the solved size
+    ungraded: false, // the raise faced is nowhere near a solved size
+    tooBig: false, // raised FAR_TOO_BIG times the target or more
   };
   if (chart.solved && ctx.level > 1) {
     // EVs are only rough against a size more than SIZE_TOLERANCE from the solved one.
     const assumed = chart.bet;
     const faced = ctx.lastRaiseTo / BB;
     if (assumed && Math.abs(faced - assumed) / assumed > SIZE_TOLERANCE) res.sizeFaced = { bb: faced, assumed };
+  }
+  if (res.sizeFaced) {
+    const { bb, assumed } = res.sizeFaced;
+    if (Math.max(bb / assumed, assumed / bb) > OTHER_SPOT) return { ...res, ungraded: true, correct: true, verdict: 'Not graded' };
   }
   if (chart.ev) {
     const row = chart.ev[key];
@@ -68,8 +81,10 @@ export function gradeDecision(ctx, key, action, raiseTo) {
   }
   if (action === 'raise' && res.target) {
     const diff = raiseTo - res.target.to;
-    const grade = Math.abs(diff) <= 1 ? 'exact' : Math.abs(diff) / res.target.to <= SIZE_TOLERANCE ? 'close' : 'off';
+    const grade = Math.abs(diff) <= exactWithin(ctx.format) ? 'exact' : Math.abs(diff) / res.target.to <= SIZE_TOLERANCE ? 'close' : 'off';
     res.sizing = { grade, diff, entered: raiseTo };
+    res.tooBig = raiseTo >= FAR_TOO_BIG * res.target.to;
+    if (res.tooBig && res.correct) Object.assign(res, { correct: false, close: false });
   }
   res.verdict = verdict(res);
   return res;
@@ -79,6 +94,7 @@ export function gradeDecision(ctx, key, action, raiseTo) {
 // none: { profile, best, gain (bb over the action taken), over (bb over the GTO choice),
 // ev, chart }. `g` is the graded decision.
 export function adjustment(ctx, key, g) {
+  if (g.ungraded) return null;
   const chart = exploitChart(ctx);
   const row = chart?.ev?.[key];
   if (!row) return null;
@@ -94,9 +110,18 @@ export function adjustment(ctx, key, g) {
   };
 }
 
+// "Fold (yours)", "Open (+0.52bb over yours)": the adjusted play next to the one taken.
+export function adjustmentText(x, g, name = (a) => a) {
+  const best = name(x.best);
+  if (x.best === g.action) return `${best} (yours)`;
+  if (x.gain === null) return best;
+  return x.gain > x.chart.margin ? `${best} (+${x.gain.toFixed(2)}bb over yours)` : `${best} (same EV as yours)`;
+}
+
 const DID = { fold: 'folds', call: 'calls', raise: 'raises', jam: 'goes all-in' };
 
 function verdict(g) {
+  if (g.tooBig && (g.loss === null || g.loss <= (g.margin || 0))) return g.freq >= MIX_MIN - 1e-9 ? 'Right play, far too big' : 'Far too big';
   if (g.close) return `Close — Pro ${DID[g.proActs[0]]}`;
   if (g.correct) return g.mixed ? 'Correct — mixed' : 'Correct';
   if (g.loss !== null && g.loss <= SMALL_MISTAKE_BB) return 'Small mistake';
@@ -109,17 +134,21 @@ const inDollars = (bb, g) => (isLive(g.format) ? ` ($${(bb * BB).toFixed(2)})` :
 // Cash games are usually raked; the solves assume no rake.
 const isRaked = (g) => !g.format || formatOf(g.format).ante === 0;
 
+const isBubble = (g) => !!g.format && !!formatOf(g.format).icm;
+
 // One line on what the choice costs (solved charts), or null. `name` names an action.
 const roughText = (g) => (g.sizeFaced ? `Rough: solved against ${g.sizeFaced.assumed}bb, not ${g.sizeFaced.bb}bb${g.sizeFaced.bb > g.sizeFaced.assumed ? ', so play tighter' : ''}.` : null);
-export function evText(g, name = (a) => a) {
+export function evText(g, name = (a) => a, x = null) {
+  if (g.ungraded) return `No chart for a raise to ${g.sizeFaced.bb}bb: the nearest one is solved against ${g.sizeFaced.assumed}bb. Go by your pot odds.`;
   if (g.offRange) return 'Pro never gets here with this hand, so there is no EV to compare.';
   if (!g.ev) return roughText(g); // grouped solved spots have no EVs
   const out = [];
   if (g.loss === null) return `Not part of the solved strategy. Best: ${name(g.best)}.`;
-  if (g.close && g.proActs[0] === 'fold') out.push(`Break-even at best, and only against perfect opponents. ${isRaked(g) ? 'Fold: rake makes this a loser.' : 'Folding is simpler.'}`);
+  // x: the adjustment to the opponent, when there is one: it may well want the hand played.
+  if (g.close && g.proActs[0] === 'fold') out.push(`About break-even against Pros.${x && x.best !== 'fold' ? '' : isRaked(g) ? ' Fold in a raked game.' : ' Folding is simpler.'}`);
   else if (g.close) out.push(`Within ${g.margin}bb${inDollars(g.margin, g)} of ${name(g.proActs[0])}, so it hardly matters.`);
-  else if (!g.correct) out.push(`Costs ${g.loss.toFixed(2)}bb${inDollars(g.loss, g)} vs ${name(g.best)}.`);
-  else if (g.fine.length > 1) {
+  else if (!g.correct && !(g.tooBig && g.loss <= g.margin)) out.push(`Costs ${g.loss.toFixed(2)}bb${inDollars(g.loss, g)}${isBubble(g) ? ' of prize value' : ''} vs ${name(g.best)}.`);
+  else if (g.fine.length > 1 && g.correct) {
     const last = g.fine.length - 1;
     const list = `${g.fine.slice(0, last).map(name).join(', ')} and ${name(g.fine[last])}`;
     out.push(`${list} are within ${g.margin}bb${inDollars(g.margin, g)}: ${g.fine.length > 2 ? 'all three are' : 'either is'} fine${g.fine.includes('fold') && isRaked(g) ? '; fold if the game is raked' : ''}.`);

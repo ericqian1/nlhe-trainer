@@ -382,7 +382,7 @@ export function buildTree(format, { limpers = 0 } = {}) {
     const i = nextToAct(st, from);
     // Facing no bet with nothing to decide (e.g. pending but all matched by a check).
     const actions = legal(st, i);
-    const node = { player: i, actions, children: null, id: nodes.length, level: st.level, toCall: st.bet - st.inv[i], to: actions.includes(RAISE) ? raiseTarget(st, i) : null, bet: st.bet, hist, allin: st.allin, vol: (st.vol >> i) & 1, callers: st.callers };
+    const node = { player: i, actions, children: null, id: nodes.length, level: st.level, toCall: st.bet - st.inv[i], to: actions.includes(RAISE) ? raiseTarget(st, i) : null, bet: st.bet, hist, pot: st.inv.reduce((a, b) => a + b, game.ante), allin: st.allin, vol: (st.vol >> i) & 1, callers: st.callers };
     nodes.push(node);
     node.children = actions.map((a) => build(apply(st, i, a), i, [...hist, [i, a]]));
     return node;
@@ -846,7 +846,8 @@ export function purify(ev, mix, margin = INDIFFERENT_BB) {
 }
 
 // A spot whose last raise is made with less than this share of the raiser's hands
-// is left out: against a range that is only noise there is nothing to learn.
+// is left out: against a range that is only noise there is nothing to learn. The
+// same goes for spots behind a call that almost nobody makes.
 const MIN_LINE = 0.002;
 
 // Walk the average strategy and collect every chart spot:
@@ -859,7 +860,7 @@ export function extractCharts(solver, { minReach = 0.01, margin = INDIFFERENT_BB
   const acc = new Map();
   const values = solver.actionValues();
   const start = Array.from({ length: 9 }, () => new Float64Array(N).fill(1));
-  const walk = (node, reach, line) => {
+  const walk = (node, reach, line, callers) => {
     if (node.terminal) return;
     const A = node.actions.length;
     const sigma = solver.average(node);
@@ -867,7 +868,7 @@ export function extractCharts(solver, { minReach = 0.01, margin = INDIFFERENT_BB
     let others = 1;
     for (let o = 0; o < 9; o++) if (o !== q) others *= PreflopSolver.scalarMass(reach[o]);
     if (!(others > 1e-12)) return;
-    if (line >= MIN_LINE) {
+    if (Math.min(line, callers) >= MIN_LINE) {
       for (const spot of spotsFor(node)) {
         let e = acc.get(spot.id);
         if (!e) {
@@ -896,11 +897,12 @@ export function extractCharts(solver, { minReach = 0.01, margin = INDIFFERENT_BB
       for (let h = 0; h < N; h++) if ((r[h] = reach[q][h] * sigma[a * N + h]) > 1e-9) any = true;
       if (!any) return;
       next[q] = r;
-      const raise = node.actions[a] >= RAISE;
-      walk(child, next, raise ? PreflopSolver.scalarMass(r) / PreflopSolver.scalarMass(reach[q]) : line);
+      const share = PreflopSolver.scalarMass(r) / PreflopSolver.scalarMass(reach[q]);
+      const act = node.actions[a];
+      walk(child, next, act >= RAISE ? share : line, act === CALL ? Math.min(callers, share) : callers);
     });
   };
-  walk(solver.root, start, 1);
+  walk(solver.root, start, 1, 1);
   const charts = {};
   for (const [id, e] of acc) {
     const hands = {};

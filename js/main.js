@@ -1,9 +1,9 @@
-import { PROFILES, PROFILE_ORDER, CHART_FILES, loadCharts, chartsIn, exploitCharts, formatCharts, chartFreqs, normalizeFreqs, pickAction, ACTIONS, CHART_VERSION, DEEP_BB, MIX_RULES, DEEP_RULES } from './profiles.js';
+import { PROFILES, PROFILE_ORDER, CHART_FILES, loadCharts, chartsIn, exploitCharts, formatCharts, adjustable, factsText, factFor, chartFreqs, normalizeFreqs, pickAction, ACTIONS, CHART_VERSION, DEEP_BB, MIX_RULES, DEEP_RULES } from './profiles.js';
 import { FORMATS, FAMILIES, POSITIONS, canJam } from './formats.js';
 import { ensureFormat, ensureExploits, formatPicker } from './format-ui.js';
 import { amount, isLive, BB } from './sizing.js';
 import { createHand, advance, applyAction } from './engine.js';
-import { gradeDecision, adjustment, mixText, evText } from './grade.js';
+import { gradeDecision, adjustment, adjustmentText, mixText, evText, MIX_MIN } from './grade.js';
 import { gridKey, comboCount, ALL_HANDS } from './cards.js';
 import { $, h, fill, cardEl } from './dom.js';
 import { initEquity, renderEquity } from './equity-ui.js';
@@ -68,13 +68,18 @@ function savedFormat() {
 
 // Switch the game: fetch its charts, then re-render `screen`.
 async function setFormat(id, screen) {
+  app.wanted = id;
+  $('#screen-' + screen).setAttribute('aria-busy', 'true');
   try {
     await ensureFormat(id);
-    if (app.rangeProfile !== 'pro') await ensureExploits(id, [app.rangeProfile]);
+    if (app.rangeAdjust && adjustable(id)) await ensureExploits(id, [app.rangeProfile]);
   } catch (e) {
-    showError(`Could not load the ${FORMATS[id].label} charts (${e.message}).`);
+    if (app.wanted === id) showError(`Could not load the ${FORMATS[id].label} charts (${e.message}).`);
     return;
+  } finally {
+    if (app.wanted === id) $('#screen-' + screen).removeAttribute('aria-busy');
   }
+  if (app.wanted !== id) return; // another click came later
   $('#load-error').hidden = true;
   app.format = id;
   try {
@@ -89,7 +94,7 @@ async function setFormat(id, screen) {
 
 // The adjustments to the profiles at the table. Feedback shows them once they are in.
 function loadAdjustments() {
-  if (!tournament(app.format)) ensureExploits(app.format, app.table).catch((e) => showError(`Could not load the profile adjustments (${e.message}).`));
+  if (adjustable(app.format)) ensureExploits(app.format, app.table).catch((e) => showError(`Could not load the profile adjustments (${e.message}).`));
 }
 
 function showError(text) {
@@ -148,7 +153,7 @@ function renderStats() {
 // ---- training loop ----------------------------------------------------------------
 
 // The other profiles' charts describe live cash players, so tournaments seat Pros.
-const tournament = (format) => FORMATS[format].ante > 0;
+const tournament = (format) => !adjustable(format);
 const villains = () => (tournament(app.format) ? Array(9).fill('pro') : app.table);
 
 function nextHand() {
@@ -170,8 +175,8 @@ function heroAct(action, raiseTo) {
   if (action === 'raise') raiseTo = Math.min(raiseTo, ctx.maxTo);
   const g = gradeDecision(ctx, hero.key, action, raiseTo);
 
-  app.stats.decisions++;
-  if (g.correct) app.stats.correct++;
+  if (!g.ungraded) app.stats.decisions++;
+  if (g.correct && !g.ungraded) app.stats.correct++;
   if (g.sizing) {
     app.stats.raises++;
     if (g.sizing.grade === 'exact') app.stats.exact++;
@@ -361,12 +366,13 @@ function feedbackCard(f) {
   const { g, ctx, action, raiseTo } = f;
   const you = g.action === 'jam' ? 'All-in' : action === 'raise' ? `${actionName('raise', ctx)} to ${money(raiseTo)}` : actionName(action, ctx);
   const pro = mixText(g.freqs, (a) => actionName(a, ctx));
-  const cost = evText(g, (a) => actionName(a, ctx));
-  const versus = f.x && (f.x.best !== g.best || f.x.gain > f.x.chart.margin)
-    ? h('p', null, h('strong', null, `vs ${PROFILES[f.x.profile].label} `), `${actionName(f.x.best, ctx)}${f.x.gain > f.x.chart.margin ? ` (+${f.x.gain.toFixed(2)}bb over yours)` : ' (yours)'}`,
-      h('details', null, h('summary', null, `Adjusted chart: ${f.x.chart.label}`), chartGrid(f.x.chart, f.key, ctx)))
+  const cost = evText(g, (a) => actionName(a, ctx), f.x);
+  const versus = f.x && (f.x.best !== g.best || (f.x.gain ?? 0) > f.x.chart.margin)
+    ? h('p', null, h('strong', null, `vs ${PROFILES[f.x.profile].label} `), adjustmentText(f.x, g, (a) => actionName(a, ctx)),
+      h('span', { class: 'small muted' }, ` ${factFor(f.x.profile, ctx)}`),
+      h('details', null, h('summary', null, `Adjusted chart: ${f.x.chart.label}, whole table ${PROFILES[f.x.profile].label}`), chartGrid(f.x.chart, f.key, ctx)))
     : f.x ? h('p', { class: 'small muted' }, `vs ${PROFILES[f.x.profile].label}: no change.`) : null;
-  const rolled = g.proActs.length > 1 ? actionName(pickAction(g.freqs, f.roll / 100), ctx) : null;
+  const rolled = g.proActs.length > 1 && !g.ungraded ? actionName(pickAction(g.freqs, f.roll / 100), ctx) : null;
 
   let sizing = null;
   if (g.sizing) {
@@ -375,15 +381,15 @@ function feedbackCard(f) {
     sizing = h('div', { class: `sizing ${grade}` },
       h('strong', null, `Sizing: ${grade}${grade === 'exact' ? '' : off}`),
       h('div', null, `Target ${money(g.target.to)}: ${g.target.formula}`));
-  } else if (g.target && g.proActs.includes('raise')) {
+  } else if (g.target && !g.ungraded && g.proActs.includes('raise')) {
     sizing = h('div', { class: 'sizing info' }, `If raising: ${money(g.target.to)}. ${g.target.formula}`);
   }
 
-  return h('div', { class: `card fb ${g.close ? 'warn' : g.correct ? 'ok' : 'bad'}` },
+  return h('div', { class: `card fb ${g.ungraded ? '' : g.close || (g.tooBig && g.freq >= MIX_MIN) ? 'warn' : g.correct ? 'ok' : 'bad'}` },
     h('div', { class: 'fb-head' },
       h('span', { class: 'verdict' }, g.verdict),
       h('span', { class: 'muted' }, `${ctx.pos} · ${f.key} `, chartBadge(g.chart))),
-    h('p', null, 'You: ', h('strong', null, you), ' · Pro: ', h('strong', null, pro)),
+    h('p', null, 'You: ', h('strong', null, you), g.ungraded ? null : [' · Pro: ', h('strong', null, pro)]),
     cost ? h('p', { class: 'small' }, cost) : null,
     versus,
     rolled ? h('p', { class: 'muted small' }, g.correct && !cost ? `Either is fine; RNG ${f.roll} said ${rolled}.` : `RNG ${f.roll} said ${rolled}.`) : null,
@@ -465,7 +471,7 @@ const SPOT_GROUPS = [
 ];
 
 async function showAdjustments(on) {
-  if (on) {
+  if (on && adjustable(app.format)) {
     try {
       await ensureExploits(app.format, [app.rangeProfile]);
     } catch (e) {
@@ -484,7 +490,7 @@ function renderRanges() {
       showAdjustments(app.rangeAdjust && p !== 'pro');
     } }, PROFILES[p].label)));
   const pro = app.rangeProfile === 'pro';
-  const adjusting = !pro && app.rangeAdjust;
+  const adjusting = !pro && app.rangeAdjust && adjustable(app.format);
   const format = FORMATS[app.format];
   const name = PROFILES[app.rangeProfile].label;
   const all = Object.values(adjusting ? exploitCharts(app.format, app.rangeProfile) : chartsIn(app.format, app.rangeProfile));
@@ -511,13 +517,13 @@ function renderRanges() {
         seats.map((p) => h('button', { class: p === pos ? 'active' : '', onclick: choose('rangePos', p) }, p))) : null,
     ];
   }
-  fill($('#range-desc'), PROFILES[app.rangeProfile].desc,
-    pro ? null : h('div', { class: 'tabs unit-toggle', role: 'group', 'aria-label': 'What to show' },
+  fill($('#range-desc'), PROFILES[app.rangeProfile].desc, pro ? null : ` ${factsText(app.rangeProfile)}`,
+    pro ? null : !adjustable(app.format) ? h('p', { class: 'small muted' }, `No adjustments for ${format.label}: ${name} describes live cash players.`) : h('div', { class: 'tabs unit-toggle', role: 'group', 'aria-label': 'What to show' },
       h('button', { class: adjusting ? '' : 'active', onclick: () => showAdjustments(false) }, `How ${name} plays`),
       h('button', { class: adjusting ? 'active' : '', onclick: () => showAdjustments(true) }, 'How to adjust')),
     pro || adjusting ? [formatPicker(app.format, (id) => setFormat(id, 'ranges')), filters] : null,
     pro ? h('p', { class: 'small' }, `${format.label}: ${FAMILIES[format.family].desc} ${CHART_NOTE[format.family]} Hover a hand for its mix and EVs (bb, from the start of the hand). EVs are estimates: a few tenths of a bb can be model error.`) : null,
-    adjusting ? h('p', { class: 'small' }, `The most profitable play when everyone else at the table is ${name}, next to GTO. A hand moves off GTO only when that gains over 0.05bb. Assumes they play their chart exactly and play well after the flop, so hands that win by outplaying them later (small pairs, suited connectors) are undervalued.`) : null,
+    adjusting ? h('p', { class: 'small' }, `The most profitable play when everyone else at the table is ${name}, next to GTO. A hand moves off GTO only when that gains over 4% of the pot; EVs are estimates, a few tenths of a bb can be model error. Assumes they play their chart nine times in ten and GTO the tenth, and play well after the flop, so hands that win by outplaying them later (small pairs, suited connectors) are undervalued. Check that your opponent fits the numbers above first.`) : null,
     pro ? h('details', { class: 'small' }, h('summary', null, 'How the rule-based charts work (limpers, rare multiway pots)'), ...MIX_RULES.map((r) => h('p', null, r)), ...(format.stack >= DEEP_BB ? DEEP_RULES.map((r) => h('p', null, `Deep: ${r}`)) : [])) : null);
   fill($('#range-charts'), ...shown.map((c) => {
     const gto = adjusting ? formatCharts(app.format)[c.spot] : null;
@@ -564,7 +570,7 @@ function renderSetup() {
   };
   fill($('#counts'), ...PROFILE_ORDER.map((p) =>
     h('div', { class: 'count-row' },
-      h('div', null, profileBadge(p), h('div', { class: 'muted small' }, PROFILES[p].desc)),
+      h('div', null, profileBadge(p), h('div', { class: 'muted small' }, PROFILES[p].desc, p === 'pro' ? null : ` ${factsText(p)}`)),
       h('div', { class: 'stepper' },
         h('button', { onclick: () => setCount(p, draft[p] - 1), 'aria-label': `Fewer ${PROFILES[p].label}` }, '−'),
         h('span', null, draft[p]),

@@ -17,7 +17,7 @@ A static, no-build web app for drilling preflop decisions and raise sizing in 9-
 | 4-bet | (2.5 + 0.5 × callers) × 3-bet size |
 | 5-bet | all-in (2.3 × the 4-bet above 200bb) |
 
-The other formats' sizes are in [`js/formats.js`](js/formats.js). "Exact" means within $1 of the formula; "close" means within 10%.
+The other formats' sizes are in [`js/formats.js`](js/formats.js). "Exact" means within $1 of the formula live and within 0.1bb elsewhere; "close" means within 10%. A raise to twice the target or more is marked wrong whatever the hand.
 
 ### Preflop grading
 
@@ -30,7 +30,7 @@ The Pro charts come from our 9-handed preflop solver, which stores the EV of eve
 
 Everywhere else there is no EV to grade with, and any action the Pro chart takes at least 10% of the time is correct: limpers other than the small blind (rule-based charts), and pots with more players in (solved, but averaged over many lines).
 
-Against a `casual`, `omc` or `tilted` opponent the card also shows the **adjustment**: the most profitable play against a table of that profile, and what it gains over yours. Your grade stays GTO. The Ranges tab has the full adjusted charts under each profile's **How to adjust**. They count preflop mistakes only, so hands that profit from outplaying a weak player later (small pairs, suited connectors) are undervalued.
+Against a `casual`, `omc` or `tilted` opponent (cash and live games) the card also shows the **adjustment**: the most profitable play against a table of that profile, and what it gains over yours. It assumes they play their chart nine times in ten and GTO the tenth, and a hand leaves GTO only for more than 4% of the pot. Your grade stays GTO. The Ranges tab has the full adjusted charts under each profile's **How to adjust**. They count preflop mistakes only, so hands that profit from outplaying a weak player later (small pairs, suited connectors) are undervalued. There are none with three or more limpers in, or in tournaments: the profiles describe live cash players.
 
 What the solved charts assume:
 

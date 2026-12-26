@@ -3,13 +3,13 @@
 // postflop (graded against the solver), against the scenario's villain profile.
 
 import { $, h, fill, cardEl } from './dom.js';
-import { PROFILES } from './profiles.js';
+import { PROFILES, adjustable, factFor } from './profiles.js';
 import { advance, applyAction } from './engine.js';
-import { gradeDecision, mixText, evText } from './grade.js';
+import { gradeDecision, adjustment, adjustmentText, mixText, evText } from './grade.js';
 import { targetRaise, BB } from './sizing.js';
 import { mulberry32, dealScenario, POT_LABELS, TEXTURES } from './scenario.js';
-import { FORMATS, canJam } from './formats.js';
-import { ensureFormat } from './format-ui.js';
+import { FORMATS, formatOf, canJam } from './formats.js';
+import { ensureFormat, ensureExploits } from './format-ui.js';
 import { COMBOS, idToCard } from './solver.js';
 import { Drill, STREETS } from './drill.js';
 import { solveInWorker } from './solver-client.js';
@@ -293,7 +293,9 @@ export function playScenario(data, source = 'mine') {
 }
 
 async function startScenario(entry, data) {
-  await ensureFormat(data.scenario.format || `live-${data.scenario.stackBB}`); // its preflop is graded with these charts
+  const format = data.scenario.format || `live-${data.scenario.stackBB}`;
+  await ensureFormat(format); // its preflop is graded with these charts
+  if (adjustable(format)) await ensureExploits(format, [data.scenario.profile]).catch(() => {}); // the vs-profile line is an extra
   st.cur = { entry, scn: data.scenario, flop: data.flop };
   st.feedback = [];
   st.drill = null;
@@ -316,7 +318,7 @@ function preflopStep(choice) {
   const line = st.cur.scn.heroLine[st.pre.k++] || { action: 'fold' };
   if (choice) {
     const g = gradeDecision(ctx, hero.key, choice.action, choice.raiseTo);
-    st.feedback.push({ kind: 'pre', ctx, choice, line, g, key: hero.key });
+    st.feedback.push({ kind: 'pre', ctx, choice, line, g, x: adjustment(ctx, hero.key, g), key: hero.key });
   }
   applyAction(s, s.heroIdx, line.action, line.raiseTo);
   st.pre.ctx = advance(s, rng);
@@ -747,7 +749,7 @@ document.addEventListener('keydown', (e) => {
   }
 });
 
-// Full hands: F/C/R preflop, 1-6 postflop, Enter for the next scenario.
+// Full hands: F/C/R (A all-in) preflop, 1-6 postflop, Enter for the next scenario.
 function handKey(e) {
   if (!st.cur) return;
   const k = e.key.toLowerCase();
@@ -760,6 +762,7 @@ function handKey(e) {
     const ctx = st.pre.ctx;
     if (k === 'f' && !ctx.checkOption) press(() => preStep({ action: 'fold' }));
     else if (k === 'c' || k === 'k') press(() => preStep({ action: 'call' }));
+    else if (k === 'a' && ctx.canRaise && canJam(formatOf(ctx.format), ctx.level - 1)) press(() => preStep({ action: 'raise', raiseTo: ctx.maxTo }));
     else if (k === 'r' && ctx.canRaise) press(() => preStep({ action: 'raise', raiseTo: targetRaise(ctx).to }));
     return;
   }
@@ -865,13 +868,14 @@ function renderFeedback() {
 function preCard(f) {
   const { g, choice, line } = f;
   const names = { fold: 'Fold', call: f.ctx.checkOption ? 'Check' : 'Call', raise: 'Raise', jam: 'All-in' };
-  const cost = evText(g, (a) => names[a]);
+  const cost = evText(g, (a) => names[a], f.x);
   const diverged = line.action !== choice.action;
   const lineOk = gradeDecision(f.ctx, f.key, line.action, line.raiseTo).correct;
-  return h('div', { class: `card fb ${g.close ? 'warn' : g.correct ? 'ok' : 'bad'}` },
+  return h('div', { class: `card fb ${g.ungraded ? '' : g.close ? 'warn' : g.correct ? 'ok' : 'bad'}` },
     h('div', { class: 'fb-head' }, h('span', { class: 'verdict' }, g.verdict), h('span', { class: 'muted' }, `Preflop · ${f.ctx.pos} · ${f.key} · ${g.chart.solved ? 'solved' : 'rule-based'} chart`)),
     h('p', null, 'You: ', h('strong', null, names[g.action]), ' · Pro: ', h('strong', null, mixText(g.freqs, (a) => names[a]))),
     cost ? h('p', { class: 'small' }, cost) : null,
+    f.x ? h('p', null, h('strong', null, `vs ${PROFILES[f.x.profile].label} `), adjustmentText(f.x, g, (a) => names[a]), h('span', { class: 'small muted' }, ` ${factFor(f.x.profile, f.ctx)}`)) : null,
     !lineOk ? h('p', { class: 'small muted' }, `This spot was built on the older charts: it continues with ${names[line.action]}, which Pro no longer plays here.`)
       : diverged ? h('p', { class: 'small muted' }, `The scenario continues on its line (${names[line.action]}).`) : null);
 }

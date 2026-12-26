@@ -2,16 +2,17 @@
 // played finds its chart, sizes, antes, open-shoves, and grading by EV.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { loadCharts, lookup, chartFreqs, formatCharts, chartsIn, exploitCharts, targetProfile, spotLabel, ACTIONS } from '../js/profiles.js';
+import { loadCharts, lookup, chartFreqs, formatCharts, chartsIn, exploitCharts, targetProfile, profileFacts, adjustable, exploitFile, spotLabel, ACTIONS } from '../js/profiles.js';
 import { FORMATS, POSITIONS } from '../js/formats.js';
 import { createHand, advance, applyAction, getContext, nextActor } from '../js/engine.js';
 import { targetRaise, BB } from '../js/sizing.js';
-import { gradeDecision, adjustment, evText, MIX_MIN, SMALL_MISTAKE_BB } from '../js/grade.js';
+import { gradeDecision, adjustment, adjustmentText, evText, MIX_MIN, SMALL_MISTAKE_BB } from '../js/grade.js';
 import { EXPLOIT_PROFILES, profileStrategy, nodeContext, exploitSpot } from '../js/exploit.js';
 import { buildTree, CLASSES } from '../js/preflop.js';
 import { generateScenario, playPreflop, mulberry32, headsUpVillain, flopRanges } from '../js/scenario.js';
 import { scenarioFacets, validateFacets } from '../js/taxonomy.js';
 import { validateSpec, expandPlan } from '../js/spec.js';
+import { sourceOf } from '../scripts/preflop.mjs';
 
 loadCharts((f) => fs.readFileSync(new URL(`../${f}`, import.meta.url), 'utf8'));
 const FILES = {};
@@ -173,7 +174,7 @@ test('solved spots grade by EV loss', () => {
       ties++;
       for (const g of [fold, open]) {
         const text = evText(g) || '';
-        assert.match(text, g.close ? (g.proActs[0] === 'fold' ? /^Break-even at best/ : /^Within 0\.05bb/) : g.mixed ? /either is fine/ : /^$/);
+        assert.match(text, g.close ? (g.proActs[0] === 'fold' ? /^About break-even against Pros\. Fold in a raked game\.$/ : /^Within 0\.05bb/) : g.mixed ? /either is fine/ : /^$/);
         assert.equal(g.mixed, Math.min(g.freqs.fold, g.freqs.raise) >= MIX_MIN - 1e-9, 'mixed means Pro plays both');
       }
       assert.equal(open.close, open.freq < MIX_MIN - 1e-9);
@@ -208,6 +209,26 @@ test('a shove is graded apart from the small raise where the chart has both', ()
   assert.doesNotMatch(evText(gradeDecision(c, 'AA', 'fold')), /\$/, 'no dollars in a tournament');
 });
 
+test('sizes far from the solved ones are not graded as if they were', () => {
+  const size = (format, bb) => gradeDecision(foldTo(format, 'CO'), 'AA', 'raise', bb * BB).sizing.grade;
+  assert.deepEqual([2.5, 2.6, 2.7, 3].map((x) => size('cash-100', x)), ['exact', 'exact', 'close', 'off']);
+  assert.deepEqual([5, 5.5, 7].map((x) => size('live-100', x)), ['exact', 'exact', 'off'], 'live is to the dollar');
+  const shove = gradeDecision(foldTo('cash-100', 'CO'), 'AKs', 'raise', 100 * BB);
+  assert.ok(!shove.correct && shove.verdict === 'Right play, far too big');
+  assert.match(evText(shove), /^EV is for the 2\.5bb size; yours was 100bb\.$/);
+  // Facing a raise nowhere near a solved size: no grade and no EV.
+  const c = at('live-100', { CO: 'raise' });
+  const g = gradeDecision({ ...c, lastRaiseTo: 30, currentBet: 30, toCall: 30 }, 'K7o', 'call');
+  assert.ok(g.ungraded && g.loss === null && g.verdict === 'Not graded' && adjustment(c, 'K7o', g) === null);
+  assert.match(evText(g), /^No chart for a raise to 15bb/);
+});
+
+test('a profile\'s numbers come from its charts', () => {
+  const f = profileFacts('casual');
+  assert.ok(f.open > 3 && f.open < 5 && f.limp > 40 && f.bet3 < 2, JSON.stringify(f));
+  assert.ok(profileFacts('tilted').open > 40 && profileFacts('omc').limp === 0);
+});
+
 test('flop scenarios start from the format they are dealt in', () => {
   for (const format of ['live-100', 'live-400', 'cash-100', 'mtt-50']) {
     const scn = generateScenario({ format, pot: 'SRP', seed: 5 });
@@ -220,8 +241,7 @@ test('flop scenarios start from the format they are dealt in', () => {
     assert.ok(r.heroInRange);
     // The ranges are the chart's: a player who only opened holds exactly the opening range.
     const opener = s.decisions.find((d) => d.action === 'raise');
-    const f = formatCharts(format)[`rfi.${POSITIONS[opener.idx]}`].freq;
-    assert.ok(f.size > 0 && Math.max(...(opener.idx === s.heroIdx ? r.hero : r.villain)) <= 1);
+    assert.ok(opener && Math.max(...(opener.idx === s.heroIdx ? r.hero : r.villain)) <= 1);
   }
   assert.throws(() => generateScenario({ format: 'bubble-20', seed: 1 }), /No flop scenarios/);
   assert.deepEqual(validateSpec({ pot: 'SRP', stackBB: 50, format: 'mtt-50', profile: 'pro', seed: 1 }), []);
@@ -231,8 +251,10 @@ test('flop scenarios start from the format they are dealt in', () => {
 });
 
 test('adjustments: the best response to a profile, next to the GTO play', () => {
-  for (const id of ['live-100', 'mtt-20']) {
+  for (const id of Object.keys(FORMATS).filter(adjustable)) {
     for (const profile of EXPLOIT_PROFILES) {
+      const meta = JSON.parse(fs.readFileSync(new URL(`../${exploitFile(id, profile)}`, import.meta.url), 'utf8'));
+      assert.equal(meta.gto, sourceOf(id), `${id} ${profile}: built next to another solve, run scripts/preflop.mjs exploit`);
       const charts = exploitCharts(id, profile);
       for (const c of Object.values(charts)) {
         const gto = formatCharts(id)[c.spot];
@@ -249,14 +271,19 @@ test('adjustments: the best response to a profile, next to the GTO play', () => 
   const folds = (p, s) => { let x = 0; for (const [k] of Object.entries(exploitCharts('live-100', p)[s].ev)) x += chartFreqs(exploitCharts('live-100', p)[s], k).fold; return x; };
   assert.ok(folds('omc', 'vsOpen.BTN.CO') > folds('tilted', 'vsOpen.BTN.CO') + 20, 'an OMC raise is folded to, a tilted one is not');
   // Which profile an adjustment is about.
-  const s = createHand({ seatProfiles: ['pro', 'omc', 'pro', 'casual', 'pro', 'pro', 'pro', 'pro', 'pro'], button: 0, heroSeat: 0, rng: mulberry32(1), format: 'live-100', chartVersion: 4 });
+  const table = (rest) => ['pro', ...Array(2).fill(rest), 'casual', ...Array(5).fill('casual')];
+  const s = createHand({ seatProfiles: table('casual'), button: 0, heroSeat: 0, rng: mulberry32(1), format: 'live-100', chartVersion: 4 });
   applyAction(s, 0, 'call'); // seat 3 is UTG, a casual
   for (let i = 1; i < 6; i++) applyAction(s, i, 'fold');
   const c = getContext(s, 6);
+  assert.equal(targetProfile({ ...c, behindProfiles: ['omc', 'omc'] }), null, 'a limper alone does not make the table');
   assert.equal(targetProfile(c), 'casual');
   const g = gradeDecision(c, 'AA', 'fold');
   const x = adjustment(c, 'AA', g);
   assert.deepEqual([x.profile, x.best, x.chart.spot], ['casual', 'raise', 'limped.BTN.1limp']);
+  assert.equal(adjustmentText({ ...x, best: 'raise', gain: 1.234 }, { action: 'fold' }), 'raise (+1.23bb over yours)');
+  assert.equal(adjustmentText({ ...x, best: 'raise' }, { action: 'raise' }), 'raise (yours)');
+  assert.equal(adjustmentText({ ...x, best: 'raise', gain: null }, { action: 'call' }), 'raise', 'not "yours" for an action the chart does not have');
   assert.ok(x.gain > 1 && Math.abs(x.gain - (x.ev.raise - x.ev.fold)) < 0.011);
   assert.equal(targetProfile(foldTo('live-100', 'BTN')), null, 'nothing to adjust against Pros');
 });

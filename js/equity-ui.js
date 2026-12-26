@@ -164,7 +164,7 @@ function randomFlop() {
 function presetOptions() {
   return [h('option', { value: '' }, 'Load a range from the villain charts…'),
     PROFILE_ORDER.map((p) => h('optgroup', { label: PROFILES[p].label },
-      Object.values(chartsIn('live-100', p)).map((c) => h('option', { value: `${p}|${c.spot}`, selected: eq.preset === `${p}|${c.spot}` }, c.label))))];
+      Object.values(chartsIn('live-100', p)).filter((c) => c.spot.split('.').length <= 3).map((c) => h('option', { value: `${p}|${c.spot}`, selected: eq.preset === `${p}|${c.spot}` }, c.label))))];
 }
 
 function applyPreset() {
