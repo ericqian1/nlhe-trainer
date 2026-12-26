@@ -8,7 +8,7 @@
 // right comes back later, and the exact hand you missed is re-dealt a few
 // reps later.
 
-import { comboEVs, comboStrategy } from './bank.js';
+import { comboEVs, settledStrategy } from './bank.js';
 import { COMBOS, idToCard } from './solver.js';
 import { gradeFor, bestAction, OFF_SOLUTION } from './drill.js';
 
@@ -93,11 +93,11 @@ export function gradeRep(sol, rep, combo, a) {
   const node = sol.nodes[rep.idx];
   const ev = comboEVs(sol, node, combo);
   const xev = comboEVs(sol, node, combo, true);
-  const probs = comboStrategy(sol, node, combo);
+  const { probs, unsettled } = settledStrategy(sol, node, combo, ev);
   const pot = sol.pot + node.c[0] + node.c[1];
   const best = bestAction(ev, node.locked);
   const loss = Math.max(0, ev[best] - ev[a]);
-  const res = { ev, probs, best, loss, grade: node.locked[a] ? OFF_SOLUTION : gradeFor(loss, pot), pot };
+  const res = { ev, probs, unsettled, best, loss, grade: node.locked[a] ? OFF_SOLUTION : gradeFor(loss, pot), pot };
   if (xev) {
     res.xev = xev;
     res.xbest = bestAction(xev, node.locked);

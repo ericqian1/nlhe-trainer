@@ -10,7 +10,7 @@ import { targetRaise, BB } from './sizing.js';
 import { mulberry32, POT_LABELS, TEXTURES } from './scenario.js';
 import { COMBOS, idToCard } from './solver.js';
 import { Drill, STREETS, GRADES, OFF_SOLUTION } from './drill.js';
-import { solveInWorker } from './solver-client.js';
+import { solveInWorker, cancelIfAlone } from './solver-client.js';
 import { strategyGrid, actionLabels, actionColors, freqBar, freqLegend } from './grid.js';
 import { TENDENCIES } from './tendencies.js';
 import { loadSolution } from './bank.js';
@@ -294,6 +294,8 @@ export function playScenario(data, source = 'mine') {
 }
 
 function startScenario(entry, data) {
+  if (st.drill && st.drill.busy) cancelIfAlone(); // the hand left behind is still solving
+  st.progress = null;
   st.cur = { entry, scn: data.scenario, flop: data.flop };
   st.feedback = [];
   st.drill = null;
@@ -326,18 +328,23 @@ function preflopStep(choice) {
 function startPostflop() {
   st.phase = 'postflop';
   const rng = mulberry32((st.cur.scn.seed ^ Date.now()) >>> 0);
-  st.drill = new Drill(st.cur.scn, st.cur.flop, { rng, solve: liveSolve });
-  runDrill(() => st.drill.advance());
+  const drill = new Drill(st.cur.scn, st.cur.flop, { rng, solve: (spot) => liveSolve(spot, drill) });
+  st.drill = drill;
+  runDrill(() => drill.advance());
 }
 
-function liveSolve(spot) {
-  st.progress = { text: 'Solving…' };
-  render();
+// `drill` may no longer be the hand on the table when its solve reports back.
+function liveSolve(spot, drill) {
+  if (st.drill === drill) {
+    st.progress = { text: drill.busy || 'Solving…' };
+    render();
+  }
   return solveInWorker(spot, { target: 0.005, maxIterations: 300 }, (ev) => {
-    if (ev.type === 'progress') st.progress = { text: `${st.drill.busy || 'Solving'} ${ev.iterations} iterations, ${(ev.exploitability * 100).toFixed(2)}% pot` };
+    if (st.drill !== drill) return;
+    if (ev.type === 'progress') st.progress = { text: `${drill.busy || 'Solving'} ${ev.iterations} iterations, ${(ev.exploitability * 100).toFixed(2)}% pot` };
     renderActions();
   }).finally(() => {
-    st.progress = null;
+    if (st.drill === drill) st.progress = null;
   });
 }
 
@@ -711,7 +718,7 @@ function renderRepFeedback() {
   const evRow = (vals, best) => node.t.map((_, a) => h('td', { class: [a === best ? 'best' : a === R.chosen ? 'chosen' : '', node.locked[a] ? 'locked' : ''].join(' ').trim() }, `${(vals[a] / BB).toFixed(1)}${node.locked[a] ? '*' : ''}`));
   fill($('#drill-feedback'), h('div', { class: `card fb ${GRADE_CLASS[g.grade] || ''}` },
     h('div', { class: 'fb-head' }, h('span', { class: 'verdict' }, g.grade), h('span', { class: 'muted' }, `flop · ${labels[R.chosen]} · ${keyOf(R.hand.cards)}`)),
-    h('p', null, h('strong', null, 'GTO '), gto || '—'),
+    h('p', null, h('strong', null, 'GTO '), gto || '—', rareNote(g)),
     h('p', null, lossLine(g, labels, R.chosen, node.locked)),
     g.xev && prof !== 'pro' ? h('p', null, h('strong', null, `vs ${PROFILES[prof].label} `), xLine(g, R.chosen, labels, node.locked))
       : prof !== 'pro' ? h('p', { class: 'muted' }, `vs ${PROFILES[prof].label}: no read here (they rarely play this line, or your cards block the hands that do), so GTO is the reference.`) : null,
@@ -878,6 +885,9 @@ function preCard(f) {
 
 const GRADE_CLASS = { Best: 'ok', Good: 'ok', Inaccuracy: 'warn', Mistake: 'bad', 'Off-solution': 'warn' };
 
+// After the GTO frequencies when the solver's own contradicted its EVs (js/bank.js#settle).
+const rareNote = (g) => (g.unsettled ? h('span', { class: 'muted small' }, ' (solver mix unreliable here: taken from the EVs)') : null);
+
 // Verdict line under the GTO frequencies.
 function lossLine(g, labels, chosen, locked) {
   if (locked[chosen]) return `Off-solution size: its EV assumes the villain doesn't adjust to it. Solution: ${labels[g.best]}${g.loss >= 0.1 ? ` (+${bbs(g.loss)})` : ''}.`;
@@ -916,7 +926,7 @@ function postCard(f) {
     h('div', { class: 'fb-head' },
       h('span', { class: 'verdict' }, d.grade || 'Played'),
       h('span', { class: 'muted' }, `${d.street} · ${d.label}`)),
-    h('p', null, h('strong', null, 'GTO '), gto),
+    h('p', null, h('strong', null, 'GTO '), gto, rareNote(d)),
     d.ev ? h('p', null, lossLine(d, labels, d.chosen, node.locked)) : null,
     d.xev && xprof !== 'pro' ? h('p', null, h('strong', null, `vs ${PROFILES[xprof].label} `), xLine(d, d.chosen, labels, node.locked)) : null,
     d.xev && xprof !== 'pro' && d.xbest !== d.best && !thinEdge(d) && d.holds.reduce((x, y) => x + y.share, 0) >= 0.5 ? h('p', { class: 'small muted' }, `${PROFILES[xprof].label} mostly gets here with: ${d.holds.map((x) => `${x.key} ${Math.round(x.share * 100)}%`).join(', ')}`) : null,

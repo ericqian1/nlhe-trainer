@@ -12,7 +12,7 @@
 // ranges of the next GTO solve) and `vreach` as its profile really plays (what the
 // vs-profile answers on later streets are a best response to).
 
-import { loadSolution, comboStrategy, handCombo } from './bank.js';
+import { loadSolution, comboStrategy, settledStrategy, handCombo } from './bank.js';
 import { BET_SIZES, betTo, raiseTo, COMBOS, cardToId, idToCard, rangeStrength } from './solver.js';
 import { handKey } from './cards.js';
 import { skewInfo, skewInPlace } from './tendencies.js';
@@ -36,6 +36,9 @@ export const OFF_SOLUTION = 'Off-solution';
 
 // Least share of a hand kept in a range by an action the strategy gives (almost) nothing.
 const REACH_FLOOR = 1e-4;
+// A line that the hero's hand, or the villain's range, takes less often than this is off the
+// solution's path.
+export const RARE = 0.05;
 
 export function gradeFor(loss, pot) {
   const share = loss / Math.max(pot, 1);
@@ -60,6 +63,7 @@ export class Drill {
     this.over = false;
     this.result = null;
     this.busy = null; // text while a live solve runs
+    this.turnTried = false; // settleTurn runs once per hand, even when its solve fails
     this.potStart = scn.pot; // pot at the start of the current solve
     const start = scn.stackBB * BB;
     this.invested = { hero: start - scn.stacks.hero, villain: start - scn.stacks.villain };
@@ -75,6 +79,8 @@ export class Drill {
     this.reach = [sol.weights[0].slice(), sol.weights[1].slice()];
     this.vreach = villainRange ? Float64Array.from(sol.hands[this.villainP], (k) => villainRange[k]) : this.reach[this.villainP].slice();
     this.strengths = [];
+    this.heroReach = 1; // how often the hero's hand plays its line in the solution
+    this.villainReach = 1; // and the villain's range its own
     this.startStreet(0);
   }
 
@@ -143,8 +149,8 @@ export class Drill {
   // the node has no EVs, e.g. a live solve without them).
   heroView() {
     const n = this.current;
-    const probs = comboStrategy(this.sol, n, this.heroCombo);
-    return { probs, ev: n.ev || null, xev: n.xev || null, locked: n.locked, types: n.t, tos: n.to, base: n.base };
+    const { probs, unsettled } = settledStrategy(this.sol, n, this.heroCombo, n.ev);
+    return { probs, unsettled, ev: n.ev || null, xev: n.xev || null, locked: n.locked, types: n.t, tos: n.to, base: n.base };
   }
 
   // ---- acting ----------------------------------------------------------------------
@@ -164,7 +170,7 @@ export class Drill {
     const n = this.current;
     const view = this.heroView();
     const pot = this.potNow;
-    const d = { holds: this.villainHolds(), view: { sol: this.sol, node: n, reach: this.reach[this.heroP].slice(), pot: this.sol.pot }, street: STREETS[this.street], board: this.board.slice(), pot, label: opt.label, chosen: idx, types: n.t, tos: n.to, base: n.base, locked: n.locked, probs: view.probs };
+    const d = { holds: this.villainHolds(), view: { sol: this.sol, node: n, reach: this.reach[this.heroP].slice(), pot: this.sol.pot }, street: STREETS[this.street], board: this.board.slice(), pot, label: opt.label, chosen: idx, types: n.t, tos: n.to, base: n.base, locked: n.locked, probs: view.probs, unsettled: view.unsettled };
     if (view.ev) {
       const best = bestAction(view.ev, n.locked);
       d.ev = view.ev;
@@ -199,6 +205,20 @@ export class Drill {
       while (n.locked[a] && a > 0) a--;
       await this.apply(a);
     }
+    await this.settleTurn();
+  }
+
+  // The flop solve is thin on turns that the hero's hand or the villain's range hardly ever
+  // gets to in the solution: its frequencies there are noise and its EVs rough (with a rare
+  // villain line, off by up to 40% of the pot). Solve such a turn again from the ranges that
+  // reach it, so that the decision is graded on a solve of its own.
+  async settleTurn() {
+    if (this.over || this.busy || this.street !== 1 || this.solStreet === 1 || this.current.p !== this.heroP) return;
+    if (this.turnTried || (!this.heroView().unsettled && Math.min(this.heroReach, this.villainReach) >= RARE)) return;
+    this.turnTried = true;
+    try {
+      await this.resolveStreet('Solving this turn…');
+    } catch (e) { /* cancelled or failed: the flop solve's EVs still grade it */ }
   }
 
   async apply(a) {
@@ -231,11 +251,19 @@ export class Drill {
   // Narrow the acting player's range by the action it took at node n.
   narrow(n, a) {
     const p = n.p;
+    if (p === this.heroP) this.heroReach *= comboStrategy(this.sol, n, this.heroCombo)?.[a] ?? 0;
     const A = n.t.length;
     const nP = this.sol.hands[p].length;
     const r = this.reach[p];
-    for (let i = 0; i < nP; i++) r[i] *= Math.max(n.strat[a * nP + i], REACH_FLOOR);
+    let before = 0;
+    let after = 0;
+    for (let i = 0; i < nP; i++) {
+      before += r[i];
+      r[i] *= Math.max(n.strat[a * nP + i], REACH_FLOOR);
+      after += r[i];
+    }
     if (p !== this.villainP) return;
+    this.villainReach *= before > 0 ? after / before : 0;
     const skewed = this.profile && this.profile !== 'pro';
     const strength = skewed ? this.villainStrength() : null;
     const info = skewed ? skewInfo(n.t, n.locked) : null;
@@ -305,7 +333,7 @@ export class Drill {
   }
 
   // The live solve for ranges `reach` (and the profile villain's `vreach`) on the current board.
-  spotFor(reach, vreach, pot, stack) {
+  spotFor(reach, vreach, pot, stack, sizes) {
     const ranges = this.globalRanges(reach);
     ensure(ranges[this.heroP], this.heroCombo);
     ensure(ranges[this.villainP], this.villainCombo);
@@ -313,6 +341,7 @@ export class Drill {
       board: this.board, pot, stack, ranges, heroP: this.heroP, profile: this.profile,
       heroCards: this.scn.hero, villainCards: this.scn.villain, nextCards: [],
     };
+    if (sizes) spot.sizes = sizes;
     if (this.profile && this.profile !== 'pro') {
       const own = [];
       own[this.villainP] = vreach;
@@ -342,7 +371,8 @@ export class Drill {
     const startNode = this.sol.nodes[this.streetStart.node];
     const pot = this.sol.pot + startNode.c[0] + startNode.c[1];
     const stack = this.sol.stack - startNode.base;
-    const spot = this.spotFor(this.streetStart.reach, this.streetStart.vreach, pot, stack);
+    // Same sizes as the solution so far, or this street's actions might not be in the new tree.
+    const spot = this.spotFor(this.streetStart.reach, this.streetStart.vreach, pot, stack, this.sol.sizes);
     const path = this.streetPath.slice();
     const before = { pot: this.potStart, invested: { ...this.invested } };
     this.busy = text;

@@ -7,7 +7,7 @@ import { $, h, fill, cardEl } from './dom.js';
 import { PROFILES, PROFILE_ORDER } from './profiles.js';
 import { generateScenario, playPreflop, headsUpVillain, flopRanges, flopSizesFor, POT_LABELS, TEXTURES } from './scenario.js';
 import { solveInWorker, estimateInWorker, cancelSolves } from './solver-client.js';
-import { loadSolution, comboStrategy } from './bank.js';
+import { loadSolution, settledStrategy } from './bank.js';
 import { strategyGrid, actionLabels, actionColors, freqBar, freqLegend, rangeFreqs, KEY_OF_COMBO } from './grid.js';
 import { comboCards, comboOf } from './solver.js';
 import { BB } from './sizing.js';
@@ -242,7 +242,7 @@ export function openResult(data, { keepLocks = false } = {}) {
   }
   st.result = data;
   st.scn = data.scenario;
-  st.sol = loadSolution(data.flop);
+  st.sol = loadSolution(data.flop, { raw: !!st.lockedSolve }); // a locked strategy isn't a contradiction
   st.path = [0];
   st.pick = null;
 }
@@ -426,18 +426,18 @@ function comboTable(node, reach, labels, colors) {
   for (let i = 0; i < nP; i++) {
     const k = sol.hands[p][i];
     if (KEY_OF_COMBO[k] !== st.pick || !(reach[p][i] > 0)) continue;
-    const probs = comboStrategy(sol, node, k);
     const isHero = p === sol.heroP && k === handIdx(st.scn.hero);
+    const { probs, unsettled } = settledStrategy(sol, node, k, isHero && !st.lockedSolve ? node.ev : null);
     const eq = sol.eqh && node.s === 0 ? sol.eqh[p][i] : null;
     rows.push(h('tr', { class: isHero ? 'me' : '' },
       h('td', null, comboCards(k).map((c) => cardEl(c, 'sm'))),
       h('td', { class: 'bar-cell' }, freqBar(probs, colors, labels, { hide: node.locked })),
-      h('td', { class: 'small' }, node.t.map((_, a) => (node.locked[a] || probs[a] < 0.005 ? null : `${labels[a]} ${Math.round(probs[a] * 100)}%`)).filter(Boolean).join(', ')),
+      h('td', { class: 'small' }, node.t.map((_, a) => (node.locked[a] || probs[a] < 0.005 ? null : `${labels[a]} ${Math.round(probs[a] * 100)}%`)).filter(Boolean).join(', '), unsettled ? h('span', { class: 'muted' }, ' (from EVs)') : null),
       h('td', { class: 'small' }, eq === null ? '' : `${Math.round(eq * 100)}% eq`),
       h('td', { class: 'small' }, isHero && node.ev ? `EV ${node.ev.map((v, a) => (node.locked[a] ? null : `${labels[a]} ${bbs(v)}`)).filter(Boolean).join(', ')}` : '')));
   }
   return h('div', { class: 'combo-table' }, h('h3', null, st.pick), h('table', null, rows),
-    h('p', { class: 'small muted' }, 'Equity is against the other range at the start of the street. EVs are shown for your hand.'));
+    h('p', { class: 'small muted' }, 'Equity is against the other range at the start of the street. EVs are shown for your hand. “From EVs”: the solved mix was unreliable there, so actions that lose over 3% of the pot are left out.'));
 }
 
 function rangeSummary(reach) {

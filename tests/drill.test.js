@@ -8,7 +8,7 @@ import { comboOf, rangeStrength, COMBOS, idToCard, cardToId } from '../js/solver
 import { solveSpot, loadSolution, comboStrategy } from '../js/bank.js';
 import { skew } from '../js/tendencies.js';
 import { evaluate } from '../js/equity.js';
-import { Drill, gradeFor } from '../js/drill.js';
+import { Drill, gradeFor, RARE } from '../js/drill.js';
 import { BB } from '../js/sizing.js';
 
 loadCharts((f) => fs.readFileSync(new URL(`../${f}`, import.meta.url), 'utf8'));
@@ -161,15 +161,17 @@ test('an off-solution size on the turn re-solves and is played', async () => {
   const { out } = solveSpot(spot, opts);
   const live = async (sp) => solveSpot(sp, opts).out;
   let resolvedOnTurn = 0;
-  for (let seed = 1; seed <= 6 && !resolvedOnTurn; seed++) {
+  for (let seed = 1; seed <= 12 && !resolvedOnTurn; seed++) {
     const d = new Drill(scn, out, { solve: live, rng: mulberry32(seed) });
     for (let k = 0; k < 40 && !d.over; k++) {
       if (!d.heroToAct()) { await d.advance(); continue; }
       const o = d.options();
-      // Flop: keep the hand going. Turn: pick a size the solution lacks.
+      // Flop: keep the hand going, on the solution's path (off it, the turn is solved again
+      // before the hero acts). Turn: pick a size the solution lacks.
       const off = d.street === 1 && d.street !== d.solStreet ? o.find((x) => x.idx < 0) : null;
-      const pick = off || o.find((x) => x.kind === 'check' || x.kind === 'call');
-      await d.heroAct(pick);
+      const probs = d.heroView().probs;
+      const usual = o.filter((x) => x.idx >= 0 && x.kind !== 'fold').reduce((x, y) => (probs[y.idx] > probs[x.idx] ? y : x));
+      await d.heroAct(off || usual);
       if (off) {
         resolvedOnTurn++;
         assert.strictEqual(d.decisions.at(-1).view.sol, d.sol, 'feedback shows the re-solved node');
@@ -267,6 +269,65 @@ test('river vs-profile EVs use the range the profile really has', async () => {
     return faced;
   }
   assert.ok(checked >= 3);
+});
+
+// A turn that the hero's hand or the villain's range hardly ever gets to is solved again before the hero acts, and no
+// decision shows a frequency that its own grade contradicts.
+test('a rarely reached turn is re-solved, and grades agree with the frequencies shown', async () => {
+  const dir = new URL('../data/bank/', import.meta.url);
+  const files = JSON.parse(fs.readFileSync(new URL('index.json', dir), 'utf8')).scenarios.map((e) => e.file).filter((x) => /^4BP/.test(x));
+  let turns = 0;
+  let hands = 0;
+  for (const file of files.slice(0, 12)) {
+    const data = JSON.parse(fs.readFileSync(new URL(file, dir), 'utf8'));
+    for (let seed = 1; seed <= 4; seed++) {
+      const rng = mulberry32(seed);
+      const sent = [];
+      const d = new Drill(data.scenario, data.flop, { rng, solve: async (sp) => { sent.push(sp); return solveSpot(sp, { target: 0.01, maxIterations: 100 }).out; } });
+      await d.advance();
+      while (!d.over) {
+        const [line, pot] = [d.log.length, d.potNow];
+        const share = d.reach[d.villainP].reduce((a, b) => a + b, 0) / d.sol.weights[d.villainP].reduce((a, b) => a + b, 0);
+        if (d.street === 1 && d.solStreet === 0) assert.ok(d.heroReach >= RARE && share > RARE * 0.8 && !d.heroView().unsettled, `${file}: off the path but not re-solved`);
+        if (d.street === 1 && d.solStreet === 1) {
+          turns++;
+          assert.strictEqual(sent.length, 1);
+          close(pot, d.scn.pot + d.invested.hero + d.invested.villain - 2 * (d.scn.stackBB * BB - d.scn.stacks.hero) + d.current.c[0] + d.current.c[1], 1e-6, 'pot after the replay');
+        }
+        const o = d.options().filter((x) => x.idx >= 0 && x.kind !== 'fold');
+        await d.heroAct(o[Math.floor(rng() * o.length)]);
+        assert.ok(d.log.length > line);
+      }
+      hands++;
+      for (const x of d.decisions) {
+        if (!x.ev) continue;
+        x.probs.forEach((f, a) => assert.ok(x.locked[a] || f < 0.1 || x.ev[x.best] - x.ev[a] <= 0.03 * x.pot + 1e-6, `${file} ${x.street}: ${f} on a losing action`));
+      }
+    }
+  }
+  assert.ok(turns > 3 && turns < hands * 2, `${turns} re-solved turns in ${hands} hands`);
+});
+
+test('a turn solve that fails is not repeated', async () => {
+  const dir = new URL('../data/bank/', import.meta.url);
+  const file = JSON.parse(fs.readFileSync(new URL('index.json', dir), 'utf8')).scenarios.find((e) => /^4BP/.test(e.file)).file;
+  const data = JSON.parse(fs.readFileSync(new URL(file, dir), 'utf8'));
+  let failed = 0;
+  for (let seed = 1; seed <= 12; seed++) {
+    const rng = mulberry32(seed);
+    let calls = 0;
+    const d = new Drill(data.scenario, data.flop, { rng, solve: async () => { calls++; throw new Error('Cancelled'); } });
+    await d.advance();
+    while (!d.over && d.street === 0) {
+      const o = d.options().filter((x) => x.idx >= 0 && x.kind !== 'fold');
+      await d.heroAct(o[Math.floor(rng() * o.length)]);
+    }
+    if (!calls) continue;
+    failed++;
+    assert.strictEqual(calls, 1);
+    assert.ok(d.over || d.heroToAct(), 'the hand goes on, graded on the flop solve');
+  }
+  assert.ok(failed > 0);
 });
 
 function close(a, b, tol, what) {

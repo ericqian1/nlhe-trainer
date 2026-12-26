@@ -47,3 +47,8 @@ export function cancelSolves() {
   for (const job of pending.values()) job.reject(new Error('Cancelled'));
   pending.clear();
 }
+
+// Stop the running solve unless another job (the Solver tab's) shares the worker.
+export function cancelIfAlone() {
+  if (pending.size === 1) cancelSolves();
+}
