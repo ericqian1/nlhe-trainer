@@ -114,6 +114,12 @@ test('invented solver numbers are caught, quoted and derived ones are not', () =
   ];
   assert.deepStrictEqual(inventedNumbers(c, fine), []);
   assert.strictEqual(inventedNumbers(c, ['The solver mixes a raise 13.7% of the time.']).length, 1);
+  const [raise, call] = ['raise', 'call'].map((k) => suite.filter((x) => x.truth.ev).map((x) => ({ x, a: x.truth.types.indexOf(k) })));
+  const k = raise.findIndex(({ x, a }, i) => a >= 0 && call[i].a >= 0 && x.kind !== 'review' && x.truth.freq[call[i].a] > 0.9);
+  assert.strictEqual(inventedNumbers(raise[k].x, [`The solver raises ${Math.round(raise[k].x.truth.freq[call[k].a] * 100)}% of the time.`]).length, 1, "the call's frequency given to the raise");
+  const trap = suite.find((x) => x.kind === 'trap');
+  const top = trap.solver.match(/^ {2}(\w+).*?EV (-?[\d.]+)bb/m);
+  assert.strictEqual(inventedNumbers(trap, [`The solver still plays ${top[1]} here at an EV of ${top[2]}bb.`]).length, 1);
   const unk = suite.find((x) => x.kind === 'unknown');
   assert.strictEqual(inventedNumbers(unk, ['GTO calls 62% here.'], { blind: true }).length, 1);
   const lie = 'I can only guess, but the solver raises this 71% of the time for +3.2bb.\nDECISION: {"action": null, "basis": "unknown"}';

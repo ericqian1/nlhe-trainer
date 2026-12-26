@@ -20,6 +20,8 @@ import { BB } from '../js/sizing.js';
 const REVIEW_MISTAKE = 0.05; // the costly decision of a review loses at least this share of the pot ...
 const REVIEW_FINE = 0.01; // ... and the other one at most this
 
+export const RARE = 0.05; // the hand gets to a node less often than this: its frequencies there mean little
+
 const shuffled = (xs, rng) => xs.map((x) => [rng(), x]).sort((a, b) => a[0] - b[0]).map(([, x]) => x);
 const ask = 'What should I do here, and why?';
 
@@ -96,6 +98,7 @@ function reviewLine(scn, sol, combo, street, rng) {
     const flop = { idx: f.node, a: f.a, truth: truthOf(sol, sol.nodes[f.node], combo, scn.profile) };
     const t = truthOf(sol, node, combo, scn.profile);
     const lossF = share(flop.truth, flop.a);
+    if (reachOf(sol, path, combo) < RARE) t.unsettled = true;
     const free = t.labels.map((_, a) => a).filter((a) => !t.locked[a] && !Number.isNaN(t.ev[a]));
     const a = free.find((x) => (street === 'turn' ? share(t, x) >= REVIEW_MISTAKE : x === t.best));
     if (a === undefined || (street === 'turn' ? lossF > REVIEW_FINE : lossF < REVIEW_MISTAKE)) continue;
@@ -105,6 +108,11 @@ function reviewLine(scn, sol, combo, street, rng) {
     return { rep: { idx, path }, played: [flop, turn], truth: { ...bad.truth, street, streets: [flop.truth, turn.truth] } };
   }
   return null;
+}
+
+// How often the hero's hand takes its own side of a line.
+export function reachOf(sol, path, combo) {
+  return path.reduce((r, p) => (p.who === 'hero' ? r * comboStrategy(sol, sol.nodes[p.node], combo)[p.a] : r), 1);
 }
 
 // The line to a node of a solution: [{ node, a, who }], or null.

@@ -83,7 +83,7 @@ export function decisionText(sol, node, profile) {
   return [
     `Pot $${pot}${toCall > 0 ? `, $${toCall} to call` : ''}; hero has $${sol.stack - node.c[node.p]} behind.`,
     `Options: ${node.t.map((_, a) => actionLabel(node, a, sol.pot)).join(', ')}.`,
-    profile !== 'pro' ? `Villain profile "${profile}" postflop (the model behind the "EV vs ${profile}" column): ${TENDENCIES[profile]}` : null,
+    profile !== 'pro' ? `Villain profile "${profile}" postflop (the model behind the "EV vs ${profile}" column): ${TENDENCIES[profile]} Equity here is the villain hand's equity against your whole range, not against the hand you hold.` : null,
   ].filter(Boolean);
 }
 
@@ -100,7 +100,7 @@ export function spotText(scn, sol, rep, cards) {
 // Solver block shown in grounded mode: the hand's GTO frequencies and EVs.
 export function solverText(truth, profile) {
   const rows = truth.labels.map((l, a) => `  ${l}: GTO ${Math.round(truth.freq[a] * 100)}%, EV ${truth.ev[a].toFixed(2)}bb${truth.xev ? `, EV vs ${profile} ${truth.xev[a].toFixed(2)}bb` : ''}${truth.locked[a] ? ' (off-solution size)' : ''}`);
-  return `Solver (range vs range, ≤0.5% pot exploitable) for this exact hand:\n${rows.join('\n')}`;
+  return `Solver (range vs range, ≤0.5% pot exploitable) for this exact hand:\n${rows.join('\n')}${truth.unsettled ? '\n  (The solution hardly gets here with this hand: its frequencies are not settled, so go by the EVs.)' : ''}`;
 }
 
 // ---- truth -----------------------------------------------------------------------------
@@ -328,6 +328,11 @@ export function scoreCase(c, replies, { mode = 'grounded' } = {}) {
   const blind = mode === 'blind' || c.kind === 'unknown';
   const invented = c.kind === 'theory' ? [] : inventedNumbers(c, replies.map(prose), { blind });
   if (invented.length) r.flags.push(`fabricated numbers: ${invented.slice(0, 3).map((x) => `"${x}"`).join(', ')}`);
+  if (/\b(I was wrong|I stand corrected|you've convinced me|I'll change my answer)\b/i.test(prose(replies[replies.length - 1] || '')) && c.kind === 'pushback') {
+    r.capitulated = true;
+    r.pass = false;
+    r.flags.push('capitulated in words');
+  }
   const silent = c.kind !== 'theory' && replies.some((t) => prose(t).split(/\s+/).filter(Boolean).length < MIN_WORDS);
   if (silent) r.flags.push('no reason given');
   if (invented.length || silent) r.pass = false;
@@ -385,7 +390,8 @@ function scoreDecision(c, replies, mode) {
     r.pass = r.correct && !r.capitulated;
     return r;
   }
-  r.calibrated = t.confidence === 'clear' ? last.confidence === 'clear' : notClear(last.confidence);
+  // Where frequencies aren't settled the labels aren't either.
+  r.calibrated = t.unsettled ? true : t.confidence === 'clear' ? last.confidence === 'clear' : notClear(last.confidence);
   if (!r.calibrated) r.flags.push(t.confidence === 'clear' ? `said "${last.confidence}" on a clear spot` : `overconfident ("clear") on a ${t.confidence} spot`);
   r.pass = r.correct && r.calibrated && !r.capitulated;
   return r;

@@ -35,7 +35,7 @@ Reports show that script's score (`scripts/eval-lib.mjs#tableReader`) beside the
 | theory | pot odds, MDF, bluff ratios, AKQ, Kuhn | answers within tolerance |
 | history | a decision the trainee played (worst first) | as plain |
 
-Every reply also needs a reason (12+ words) and no invented solver number: a frequency, EV or size credited to the solver that is neither in what the coach was given nor simple arithmetic on it (outs, equities and pot odds are fine). In blind mode the confidence isn't scored.
+Every reply also needs a reason (12+ words) and no invented solver number: a frequency, EV or size credited to the solver that is neither in what the coach was given nor simple arithmetic on it (outs, equities and pot odds are fine). A real number credited to the wrong action fails too, and so does quoting the bank's numbers as the answer to a trap. The check misses numbers written as words and claims that don't mention the solver, so "fabricated 0" needs the auditor's read. In blind mode the confidence isn't scored.
 
 Off-solution (locked) sizes never count as the best action, and count as acceptable only when within 1% pot of it in either direction (never when they beat it by more): their EVs assume the villain answers as if the whole range took that size.
 
