@@ -21,8 +21,8 @@ Static, no-build, dependency-free web app (vanilla ES modules) for 9-handed $1/$
 - Scenarios: `js/scenario.js` (seeded generator, ranges entering the flop), `js/taxonomy.js` (14 facet dimensions), `js/spec.js` (spec/plan schema), `js/coverage.js` (targets, gaps, suggestions).
 - Drills: `js/drill.js` (full-hand drill vs profile-skewed villain), `js/reps.js` (range reps + spaced repetition), `js/tendencies.js` (profile skews), UI in `js/drill-ui.js`, `js/solver-ui.js`, `js/grid.js`.
 - Donkey Test page: `donkey.html`, `js/donkey-ui.js`, `js/donkey-data.js` (52 questions, the test's likely key, dispute notes). The key is the old quiz's, not our solver's: never use it to grade or coach.
-- Trainee: `js/leaks.js` (decision records, leak profile, focus weights), `scripts/trainee-profile.mjs` (`npm run profile`).
-- Coach evals: `scripts/eval-lib.mjs` (grounded cases, truth, scoring), `scripts/eval-trainer.mjs`, `evals/trainer-system.md`, `evals/cases/adversarial.jsonl`.
+- Trainee: `js/history.js` (browser history), `js/leaks.js` (decision records, leak profile, focus weights), `scripts/trainee-profile.mjs` (`npm run profile`).
+- Coach: `scripts/spot.mjs` (solver answer for a bank spot and hand). Evals: `scripts/eval-lib.mjs` (cases, truth, scoring), `scripts/eval-streets.mjs` (turn, river, preflop, review, trap cases), `scripts/eval-numbers.mjs` (invented numbers), `scripts/eval-trainer.mjs`, `evals/trainer-system.md`, `evals/cases/adversarial.jsonl`.
 
 ## Local trainee context
 

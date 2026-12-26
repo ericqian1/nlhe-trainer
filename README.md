@@ -143,7 +143,7 @@ Working on this repo with Claude Code: [`CLAUDE.md`](CLAUDE.md) and [`.claude/`]
 - **One bet size** per player per spot (the solution shape asked for). Raises are 3× and the third raise is all-in.
 - **Preflop ranges** entering the flop come from the profile charts, not from a preflop solve.
 - **200bb** ranges are the Pro charts adjusted by rule, not solved: facing limpers or an open, wherever the 100bb chart flats it also flats every pocket pair, 54s–T9s and 64s–T8s; facing a 3-bet it adds pairs and suited connectors only when the caller is in position; facing a 3-bet or 4-bet, value re-raises other than AA/KK (QQ, JJ, TT, AK, AQs) become raise-or-call while bluffs stay raise-or-fold.
-- **Profile tendencies** are heuristics applied to the solved strategy by hand strength; the "vs profile" answer is a best response to that skewed strategy, from the villain's range as the GTO line narrows it.
+- **Profile tendencies** are heuristics applied to the solved strategy by hand strength; the "vs profile" answer is a best response to that skewed strategy, on every street against the range the profile really arrives with.
 
 ## Running locally
 

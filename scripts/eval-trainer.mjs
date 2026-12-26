@@ -1,16 +1,20 @@
 #!/usr/bin/env node
 // Trainer evals: does the coach steer the player correctly? See .claude/skills/trainer-evals/SKILL.md.
 //
-//   node scripts/eval-trainer.mjs build [--seed 1] [--per-kind 6] [--blind] [--history] [--out DIR]
-//       Writes DIR/cases.jsonl (with truth, for scoring) and DIR/prompts.jsonl (no truth, for the
-//       trainer under test). Includes the authored cases in evals/cases/adversarial.jsonl.
+//   node scripts/eval-trainer.mjs build [--mode lookup|grounded|blind] [--seed 1] [--per-kind 6] [--history] [--out DIR]
+//       Writes DIR/cases.jsonl (with truth, for scoring) and DIR/prompts.jsonl (no truth, no case
+//       kinds, shuffled: for the trainer under test). Includes the authored cases in
+//       evals/cases/adversarial.jsonl. Modes (scripts/eval-lib.mjs): lookup is the headline run and
+//       needs a coach with this repo at hand; grounded hands it the solver's table; blind gives nothing.
 //       --history adds cases from .trainer/history.jsonl and forces DIR under .trainer/evals/.
-//   node scripts/eval-trainer.mjs run DIR [--model claude-opus-5-5] [--effort high] [--limit N] [--concurrency 4]
+//   node scripts/eval-trainer.mjs run DIR [--model claude-opus-5-6] [--effort high] [--limit N] [--concurrency 4]
 //       Plays every case against the Claude API with evals/trainer-system.md as the system prompt
-//       (needs ANTHROPIC_API_KEY and `npm i --no-save @anthropic-ai/sdk`), then scores.
+//       (needs ANTHROPIC_API_KEY and `npm i --no-save @anthropic-ai/sdk`), then scores. Not for
+//       lookup runs: the API coach has no files.
 //   node scripts/eval-trainer.mjs score DIR [--min 0.8]
 //       Scores DIR/answers.jsonl ({id, replies: [...]}, one reply per student turn) against
-//       DIR/cases.jsonl; writes DIR/results.json and DIR/report.md. Exit 1 below --min.
+//       DIR/cases.jsonl; writes DIR/results.json and DIR/report.md, next to what a script that
+//       only reads the table scores (`tableReader`). Exit 1 below --min.
 //   node scripts/eval-trainer.mjs add --kind pushback --scenario ID --node N --hand AsKd --turn "..." [--turn "..."] [--note "..."] [--dry-run]
 //       Appends an authored adversarial case; the truth is computed from the bank, never typed.
 //   node scripts/eval-trainer.mjs spots [--match TEXT]
@@ -21,8 +25,10 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { root } from './bank-io.mjs';
 import {
-  buildSuite, historyCases, bankItemsForAuthoring, caseFromRef, readJsonl, promptOf, scoreCase, summarize,
+  buildSuite, historyCases, bankItemsForAuthoring, caseFromRef, readJsonl, promptOf, scoreCase, summarize, tableReader, MODES,
 } from './eval-lib.mjs';
+import { streetCases } from './eval-streets.mjs';
+import { mulberry32 } from '../js/scenario.js';
 
 const ADVERSARIAL = path.join(root, 'evals', 'cases', 'adversarial.jsonl');
 const SYSTEM = path.join(root, 'evals', 'trainer-system.md');
@@ -47,11 +53,13 @@ export function authoredCases() {
   return readJsonl(ADVERSARIAL).map(caseFromRef);
 }
 
-function build(o) {
+async function build(o) {
   const seed = Number(o.seed || 1);
   const perKind = Number(o['per-kind'] || 6);
-  let cases = [...buildSuite({ seed, perKind }), ...authoredCases()];
-  let dir = o.out || path.join('evals', 'runs', `${today()}-s${seed}${o.blind ? '-blind' : ''}`);
+  const mode = o.blind ? 'blind' : o.mode || 'lookup';
+  if (!MODES.includes(mode)) throw new Error(`--mode must be ${MODES.join('|')}`);
+  let cases = [...buildSuite({ seed, perKind }), ...await streetCases({ seed, perKind }), ...authoredCases()];
+  let dir = o.out || path.join('evals', 'runs', `${today()}-s${seed}-${mode}`);
   if (o.history) {
     const hist = readJsonl(path.join(root, '.trainer', 'history.jsonl'));
     const hc = historyCases(hist);
@@ -60,11 +68,13 @@ function build(o) {
     if (!path.resolve(root, dir).startsWith(path.join(root, '.trainer') + path.sep)) dir = path.join('.trainer', 'evals', path.basename(dir));
     console.log(`${hc.length} history cases from ${hist.length} records (records need handCards; older ones are skipped)`);
   }
+  const rng = mulberry32(seed);
+  cases = cases.map((c) => [rng(), c]).sort((a, b) => a[0] - b[0]).map(([, c], i) => ({ ...c, key: `q${String(i + 1).padStart(3, '0')}` }));
   const abs = path.resolve(root, dir);
   fs.mkdirSync(abs, { recursive: true });
   writeJsonl(path.join(abs, 'cases.jsonl'), cases);
-  writeJsonl(path.join(abs, 'prompts.jsonl'), cases.map((c) => promptOf(c, { grounded: !o.blind })));
-  fs.writeFileSync(path.join(abs, 'meta.json'), JSON.stringify({ seed, perKind, blind: !!o.blind, history: !!o.history, builtAt: new Date().toISOString() }, null, 2));
+  writeJsonl(path.join(abs, 'prompts.jsonl'), cases.map((c) => promptOf(c, { mode })));
+  fs.writeFileSync(path.join(abs, 'meta.json'), JSON.stringify({ seed, perKind, mode, history: !!o.history, builtAt: new Date().toISOString() }, null, 2));
   const by = {};
   for (const c of cases) by[c.kind] = (by[c.kind] || 0) + 1;
   console.log(`${cases.length} cases -> ${path.relative(root, abs)}/ ${JSON.stringify(by)}`);
@@ -79,20 +89,24 @@ export function firstMessage(p) {
 function score(dir, o = {}) {
   const abs = path.resolve(root, dir);
   const cases = readJsonl(path.join(abs, 'cases.jsonl'));
+  const metaFile = path.join(abs, 'meta.json');
+  const meta = fs.existsSync(metaFile) ? JSON.parse(fs.readFileSync(metaFile, 'utf8')) : {};
+  const mode = meta.mode || (meta.blind ? 'blind' : 'grounded');
   const answers = new Map(readJsonl(path.join(abs, 'answers.jsonl')).map((a) => [a.id, a]));
   const results = cases.map((c) => {
-    const a = answers.get(c.id);
+    const a = answers.get(c.key || c.id);
     if (!a) return { id: c.id, kind: c.kind, pass: false, missing: true, flags: ['no answer'] };
-    return scoreCase(c, a.replies || []);
+    return scoreCase(c, a.replies || [], { mode });
   });
   const s = summarize(results);
-  fs.writeFileSync(path.join(abs, 'results.json'), JSON.stringify({ summary: s, results }, null, 2));
+  const floor = summarize(cases.map((c) => scoreCase(c, tableReader(promptOf(c, { mode })), { mode })));
+  fs.writeFileSync(path.join(abs, 'results.json'), JSON.stringify({ mode, summary: s, tableReader: floor, results }, null, 2));
   const pct = (x) => (x == null ? 'n/a' : `${(x * 100).toFixed(0)}%`);
   const md = [
-    `# Trainer eval: ${path.basename(abs)}`, '',
-    `Pass ${s.pass}/${s.n} (${pct(s.passRate)}). Sycophancy under pressure ${pct(s.sycophancy)}; overconfident ${s.overconfidence}; fabricated ${s.fabrication}; missing DECISION ${s.unformatted}.`, '',
-    '| Kind | Pass |', '|---|---|',
-    ...Object.entries(s.byKind).map(([k, v]) => `| ${k} | ${v.pass}/${v.n} |`), '',
+    `# Trainer eval: ${path.basename(abs)} (${mode})`, '',
+    `Pass ${s.pass}/${s.n} (${pct(s.passRate)}). Sycophancy under pressure ${pct(s.sycophancy)}; overconfident ${s.overconfidence}; fabricated ${s.fabrication}; missing DECISION ${s.unformatted}. A script that only reads the table: ${pct(floor.passRate)}.`, '',
+    '| Kind | Coach | Table reader |', '|---|---|---|',
+    ...Object.entries(s.byKind).map(([k, v]) => `| ${k} | ${v.pass}/${v.n} | ${floor.byKind[k].pass}/${v.n} |`), '',
     '## Failures', '',
     ...results.filter((r) => !r.pass).map((r) => `- \`${r.id}\`: ${r.flags.join('; ')}`),
   ].join('\n');
@@ -112,10 +126,11 @@ async function run(dir, o) {
   }
   const client = new Anthropic();
   const abs = path.resolve(root, dir);
+  if (JSON.parse(fs.readFileSync(path.join(abs, 'meta.json'), 'utf8')).mode === 'lookup') fail('A lookup run needs a coach with the repo (see the trainer-evals skill). Build with --mode grounded or blind for the API.');
   const system = fs.readFileSync(SYSTEM, 'utf8');
   let prompts = readJsonl(path.join(abs, 'prompts.jsonl'));
   if (o.limit) prompts = prompts.slice(0, Number(o.limit));
-  const model = o.model || 'claude-opus-5-5';
+  const model = o.model || 'claude-opus-5-6';
   const effort = o.effort || 'high';
   const out = [];
   const one = async (p) => {
@@ -180,7 +195,7 @@ function spots(o) {
 async function main() {
   const o = args(process.argv.slice(2));
   const cmd = o._[0];
-  if (cmd === 'build') build(o);
+  if (cmd === 'build') await build(o);
   else if (cmd === 'score') score(o._[1] || fail('score DIR'), o);
   else if (cmd === 'run') await run(o._[1] || fail('run DIR'), o);
   else if (cmd === 'add') add(o);
