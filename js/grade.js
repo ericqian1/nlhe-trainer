@@ -2,15 +2,13 @@
 // sizing formula. Solved charts (first-in and heads-up spots) grade by EV loss;
 // the rule-based ones grade by how often the chart takes the action.
 
-import { lookup, chartFreqs, normalizeFreqs, ACTIONS, CHART_VERSION } from './profiles.js';
-import { targetRaise, BB } from './sizing.js';
+import { lookup, chartFreqs, normalizeFreqs, exploitChart, ACTIONS, CHART_VERSION } from './profiles.js';
+import { targetRaise, isLive, amount, BB } from './sizing.js';
+import { formatOf } from './formats.js';
 
 export const SIZE_TOLERANCE = 0.1; // within 10% of target counts as "close"
 // An EV loss above the chart's margin and up to this many bb is a small mistake.
 export const SMALL_MISTAKE_BB = 0.15;
-// The raise size each solved spot assumes the hero faces, in bb. EVs are only
-// rough against a size more than SIZE_TOLERANCE away.
-const ASSUMED_BB = { vsOpen: 5, vs3bet: 20, vs4bet: 50, vsLimpRaise: 6 };
 // Rule-based charts: an action taken at least this often is a correct part of the mix;
 // rarer ones are graded as mistakes (you would be over-playing a tiny mix-in).
 export const MIX_MIN = 0.1;
@@ -19,11 +17,15 @@ export function gradeDecision(ctx, key, action, raiseTo) {
   // Always the current charts, even when replaying a hand dealt on an older version.
   const chart = lookup('pro', { ...ctx, chartVersion: CHART_VERSION });
   const freqs = normalizeFreqs(chartFreqs(chart, key), ctx);
+  // Where the chart has an all-in next to a smaller raise, they are graded apart.
+  if (action === 'raise' && raiseTo >= ctx.maxTo && chart.acts?.includes('jam')) action = 'jam';
   // Actions the chart takes, most frequent first.
   const proActs = ACTIONS.filter((a) => freqs[a] > 1e-9).sort((a, b) => freqs[b] - freqs[a]);
   const freq = freqs[action] || 0;
   const res = {
     chart,
+    action, // as graded: 'jam' for an all-in the chart lists apart
+    format: ctx.format,
     freqs,
     freq,
     proActs,
@@ -33,15 +35,16 @@ export function gradeDecision(ctx, key, action, raiseTo) {
     target: ctx.canRaise ? targetRaise(ctx) : null,
     sizing: null,
     fine: proActs.filter((a) => freqs[a] >= MIX_MIN - 1e-9), // the actions that make up the mix
-    ev: null, // { fold, call, raise } in bb, null = not an action here (solved charts)
+    ev: null, // { fold, call, raise, jam } in bb, null = not an action here (solved charts)
     loss: null, // bb lost vs the best action, null when there is no EV
     margin: null,
     close: false, // within the margin, but Pro almost never does it
     offRange: false, // the solved Pro never gets here with this hand
     sizeFaced: null, // { bb, assumed } when the raise faced is not the solved size
   };
-  if (chart.solved) {
-    const assumed = ASSUMED_BB[chart.spot.split('.')[0]];
+  if (chart.solved && ctx.level > 1) {
+    // EVs are only rough against a size more than SIZE_TOLERANCE from the solved one.
+    const assumed = chart.bet;
     const faced = ctx.lastRaiseTo / BB;
     if (assumed && Math.abs(faced - assumed) / assumed > SIZE_TOLERANCE) res.sizeFaced = { bb: faced, assumed };
   }
@@ -49,7 +52,7 @@ export function gradeDecision(ctx, key, action, raiseTo) {
     const row = chart.ev[key];
     res.offRange = !row;
     if (row) {
-      const ev = { fold: row[0], call: row[1], raise: ctx.canRaise ? row[2] : null };
+      const ev = { fold: row[0], call: row[1], raise: ctx.canRaise ? row[2] : null, jam: ctx.canRaise ? row[3] : null };
       const legal = ACTIONS.filter((a) => ev[a] !== null).sort((a, b) => ev[b] - ev[a]);
       const loss = (a) => Math.round((ev[legal[0]] - ev[a]) * 100) / 100;
       res.ev = ev;
@@ -72,7 +75,26 @@ export function gradeDecision(ctx, key, action, raiseTo) {
   return res;
 }
 
-const DID = { fold: 'folds', call: 'calls', raise: 'raises' };
+// The best response to the opponent's profile with this hand (js/exploit.js), or null where there is
+// none: { profile, best, gain (bb over the action taken), over (bb over the GTO choice),
+// ev, chart }. `g` is the graded decision.
+export function adjustment(ctx, key, g) {
+  const chart = exploitChart(ctx);
+  const row = chart?.ev?.[key];
+  if (!row) return null;
+  const ev = Object.fromEntries(['fold', 'call', 'raise', 'jam'].map((a, k) => [a, a === 'raise' || a === 'jam' ? (ctx.canRaise ? row[k] : null) : row[k]]));
+  const legal = ACTIONS.filter((a) => ev[a] !== null && ev[a] !== undefined);
+  const top = legal.reduce((a, b) => (ev[b] > ev[a] ? b : a));
+  const best = ev[g.best] !== null && ev[top] - ev[g.best] <= chart.margin ? g.best : top;
+  const cents = (x) => Math.round(x * 100) / 100;
+  return {
+    profile: chart.versus, best, ev, chart,
+    gain: ev[g.action] === null || ev[g.action] === undefined ? null : cents(ev[top] - ev[g.action]),
+    over: ev[g.best] === null || ev[g.best] === undefined ? null : cents(ev[top] - ev[g.best]),
+  };
+}
+
+const DID = { fold: 'folds', call: 'calls', raise: 'raises', jam: 'goes all-in' };
 
 function verdict(g) {
   if (g.close) return `Close — Pro ${DID[g.proActs[0]]}`;
@@ -81,7 +103,11 @@ function verdict(g) {
   return g.ev === null && g.freq > 0 ? 'Mistake — rare mix-in' : 'Mistake';
 }
 
-const dollars = (bb) => `$${(bb * BB).toFixed(2)}`;
+// The $ after a bb amount: only the live game is played in dollars.
+const inDollars = (bb, g) => (isLive(g.format) ? ` ($${(bb * BB).toFixed(2)})` : '');
+
+// Cash games are usually raked; the solves assume no rake.
+const isRaked = (g) => !g.format || formatOf(g.format).ante === 0;
 
 // One line on what the choice costs (solved charts), or null. `name` names an action.
 const roughText = (g) => (g.sizeFaced ? `Rough: solved against ${g.sizeFaced.assumed}bb, not ${g.sizeFaced.bb}bb${g.sizeFaced.bb > g.sizeFaced.assumed ? ', so play tighter' : ''}.` : null);
@@ -90,16 +116,16 @@ export function evText(g, name = (a) => a) {
   if (!g.ev) return roughText(g); // grouped solved spots have no EVs
   const out = [];
   if (g.loss === null) return `Not part of the solved strategy. Best: ${name(g.best)}.`;
-  if (g.close && g.proActs[0] === 'fold') out.push('Break-even at best, and only against perfect opponents. Fold: rake makes this a loser.');
-  else if (g.close) out.push(`Within ${g.margin}bb (${dollars(g.margin)}) of ${name(g.proActs[0])}, so it hardly matters.`);
-  else if (!g.correct) out.push(`Costs ${g.loss.toFixed(2)}bb (${dollars(g.loss)}) vs ${name(g.best)}.`);
+  if (g.close && g.proActs[0] === 'fold') out.push(`Break-even at best, and only against perfect opponents. ${isRaked(g) ? 'Fold: rake makes this a loser.' : 'Folding is simpler.'}`);
+  else if (g.close) out.push(`Within ${g.margin}bb${inDollars(g.margin, g)} of ${name(g.proActs[0])}, so it hardly matters.`);
+  else if (!g.correct) out.push(`Costs ${g.loss.toFixed(2)}bb${inDollars(g.loss, g)} vs ${name(g.best)}.`);
   else if (g.fine.length > 1) {
     const last = g.fine.length - 1;
     const list = `${g.fine.slice(0, last).map(name).join(', ')} and ${name(g.fine[last])}`;
-    out.push(`${list} are within ${g.margin}bb (${dollars(g.margin)}): ${g.fine.length > 2 ? 'all three are' : 'either is'} fine${g.fine.includes('fold') ? '; fold if the game is raked' : ''}.`);
+    out.push(`${list} are within ${g.margin}bb${inDollars(g.margin, g)}: ${g.fine.length > 2 ? 'all three are' : 'either is'} fine${g.fine.includes('fold') && isRaked(g) ? '; fold if the game is raked' : ''}.`);
   }
   // The EV of a raise is for the standard size, whatever was entered.
-  if (g.sizing?.grade === 'off') out.push(`EV is for the $${g.target.to} size; yours was $${g.sizing.entered}.`);
+  if (g.sizing?.grade === 'off') out.push(`EV is for the ${amount(g.target.to, g.format)} size; yours was ${amount(g.sizing.entered, g.format)}.`);
   if (g.sizeFaced) out.push(roughText(g));
   return out.join(' ') || null;
 }

@@ -6,7 +6,7 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { loadCharts } from '../js/profiles.js';
-import { playPreflop, headsUpVillain, textureTags } from '../js/scenario.js';
+import { playPreflop, headsUpVillain, textureTags, depthName } from '../js/scenario.js';
 import { loadSolution } from '../js/bank.js';
 import { scenarioFacets, validateFacets } from '../js/taxonomy.js';
 import { SNAP_SHARE, BB } from '../js/sizing.js';
@@ -73,7 +73,7 @@ export function validateBankFile(f, data = readBank(f)) {
   if (!s || !flop) return { errors: ['missing scenario or flop'], warnings };
   if (`${s.id}.json` !== f) errors.push(`file name != id (${s.id})`);
   const flopCards = s.board.slice(0, 3);
-  const idPrefix = `${s.potType}-${s.heroPos}v${s.villainPos}-${s.stackBB}bb-${flopCards.join('')}-`;
+  const idPrefix = `${s.potType}-${s.heroPos}v${s.villainPos}-${depthName(s)}-${flopCards.join('')}-`;
   if (!s.id.startsWith(idPrefix)) errors.push(`id does not match its fields (${idPrefix}…)`);
   if (new Set([...s.hero, ...s.villain, ...s.board]).size !== 9) errors.push('a card is dealt twice');
   const behind = s.stacks ? Math.min(s.stacks.hero, s.stacks.villain) : Infinity;

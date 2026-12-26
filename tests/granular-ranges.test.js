@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { loadCharts, lookup, allCharts } from '../js/profiles.js';
+import { loadCharts, lookup as find, allCharts as all } from '../js/profiles.js';
 import { ALL_HANDS } from '../js/cards.js';
 import { createHand, applyAction, getContext } from '../js/engine.js';
+// Version 3 routes by position pair; version 4's routing is in tests/formats.test.js.
+const lookup = (p, ctx) => find(p, { ...ctx, chartVersion: 3 });
+const allCharts = (v = 3, deep = false) => all(v, deep);
 loadCharts((f) => fs.readFileSync(new URL(`../${f}`, import.meta.url), 'utf8'));
 const exact = Object.keys(allCharts().pro).filter(s => s.split('.').length === 3);
 assert.equal(exact.length, 74); // ranges.csv's 72 plus vs3bet.UTG.LJ and limped.BB.SB from the preflop solve

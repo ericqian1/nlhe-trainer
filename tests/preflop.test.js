@@ -7,9 +7,9 @@ import { dealFlops, mergeParts, targets, fitMatchups } from '../scripts/calibrat
 import { mulberry32 } from '../js/scenario.js';
 import { FORMATS } from '../js/formats.js';
 import { icm, tableValue, ICM_BUBBLE } from '../js/icm.js';
-import { encodeCharts, decodeCharts } from '../js/charts.js';
+import { encodeCharts, decodeCharts, spotsFor } from '../js/charts.js';
 import { PreflopSolution, preflopNativeAvailable } from '../js/preflop-native.js';
-import { buildTree, PreflopSolver, POSITIONS, COMPAT, CLASSES, WEIGHTS, spotsFor, realization, TERMS, termValues, handStrength, extractCharts, purify, INDIFFERENT_BB, pairOrder, REALIZATION, payoffs, matchupShift, rangesAlong, CALIBRATION_LINES } from '../js/preflop.js';
+import { buildTree, PreflopSolver, POSITIONS, COMPAT, CLASSES, WEIGHTS, realization, TERMS, termValues, handStrength, extractCharts, purify, INDIFFERENT_BB, pairOrder, REALIZATION, payoffs, matchupShift, rangesAlong, CALIBRATION_LINES } from '../js/preflop.js';
 
 const idx = (k) => CLASSES.indexOf(k);
 let passed = 0;

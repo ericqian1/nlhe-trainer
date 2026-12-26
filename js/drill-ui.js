@@ -4,10 +4,12 @@
 
 import { $, h, fill, cardEl } from './dom.js';
 import { PROFILES } from './profiles.js';
-import { createHand, advance, applyAction } from './engine.js';
+import { advance, applyAction } from './engine.js';
 import { gradeDecision, mixText, evText } from './grade.js';
 import { targetRaise, BB } from './sizing.js';
-import { mulberry32, POT_LABELS, TEXTURES } from './scenario.js';
+import { mulberry32, dealScenario, POT_LABELS, TEXTURES } from './scenario.js';
+import { FORMATS, canJam } from './formats.js';
+import { ensureFormat } from './format-ui.js';
 import { COMBOS, idToCard } from './solver.js';
 import { Drill, STREETS } from './drill.js';
 import { solveInWorker } from './solver-client.js';
@@ -39,6 +41,8 @@ const store = (key) => ({
     } catch (e) { /* storage full or unavailable */ }
   },
 });
+// "100bb", or "MTT 50bb" outside the live game.
+const stakes = (scn) => (scn.format ? FORMATS[scn.format].label : `${scn.stackBB}bb`);
 const bbs = (d) => `${(d / BB).toFixed(1)}bb`;
 
 const st = {
@@ -161,7 +165,7 @@ const isVisible = () => !$('#screen-drills').hidden;
 const FILTER_GROUPS = [
   { key: 'pot', label: 'Pot', values: ['SRP', '3BP', '4BP', 'LIMP'], test: (e, v) => e.potType === v, name: (v) => POT_LABELS[v] },
   { key: 'pos', label: 'You are', values: ['IP', 'OOP'], test: (e, v) => (v === 'IP') === e.heroIP, name: (v) => (v === 'IP' ? 'In position' : 'Out of position') },
-  { key: 'stack', label: 'Stacks', values: [100, 200], test: (e, v) => e.stackBB === v, name: (v) => `${v}bb` },
+  { key: 'stack', label: 'Stacks', values: [20, 50, 100, 200, 400, 800], test: (e, v) => e.stackBB === v, name: (v) => `${v}bb` },
   { key: 'profile', label: 'Villain', values: ['casual', 'omc', 'pro', 'tilted'], test: (e, v) => e.profile === v, name: (v) => PROFILES[v].label },
   { key: 'texture', label: 'Board', values: TEXTURES, test: (e, v) => e.tags.includes(v), name: (v) => v },
   { key: 'source', label: 'Source', values: ['bank', 'mine'], test: (e, v) => e.source === v, name: (v) => (v === 'bank' ? 'Bank' : 'Mine') },
@@ -267,7 +271,7 @@ async function deal(list) {
       data = await res.json();
     }
     st.scrollPending = first;
-    startScenario(entry, data);
+    await startScenario(entry, data);
   } catch (e) {
     st.error = `Could not load ${entry.id}: ${e.message}`;
     render();
@@ -288,13 +292,13 @@ export function playScenario(data, source = 'mine') {
   startScenario(entryOf(data.scenario, data.flop, source), data);
 }
 
-function startScenario(entry, data) {
+async function startScenario(entry, data) {
+  await ensureFormat(data.scenario.format || `live-${data.scenario.stackBB}`); // its preflop is graded with these charts
   st.cur = { entry, scn: data.scenario, flop: data.flop };
   st.feedback = [];
   st.drill = null;
   const scn = data.scenario;
-  const rng = mulberry32(scn.seed);
-  const s = createHand({ seatProfiles: scn.seatProfiles, button: scn.button, heroSeat: scn.heroSeat, rng, stack: scn.stackBB * BB, chartVersion: scn.chartVersion || 1 });
+  const { s, rng } = dealScenario(scn);
   st.pre = { s, rng, k: 0, ctx: advance(s, rng) };
   st.phase = 'preflop';
   if (st.skipPreflop) {
@@ -569,7 +573,7 @@ function renderRepTable() {
   for (const p of R.rep.path) last[p.who] = verb(actionLabels(sol.nodes[p.node], sol.pot)[p.a]);
   fill(box,
     h('div', { class: 'drill-head' },
-      h('strong', null, `${POT_LABELS[scn.potType]} · ${scn.stackBB}bb`),
+      h('strong', null, `${POT_LABELS[scn.potType]} · ${stakes(scn)}`),
       h('span', null, `You ${scn.heroPos} (${scn.heroIP ? 'IP' : 'OOP'}) vs ${scn.villainPos} `, profileBadge(scn.profile)),
       h('span', { class: 'muted small' }, scn.tags.filter((t) => TEXTURES.includes(t)).join(' · '))),
     headsUpTable(scn, {
@@ -788,7 +792,7 @@ function renderTable() {
   const pre = !d;
   fill(box,
     h('div', { class: 'drill-head' },
-      h('strong', null, pre ? `Preflop · ${scn.stackBB}bb` : `${POT_LABELS[scn.potType]} · ${scn.stackBB}bb`),
+      h('strong', null, pre ? `Preflop · ${stakes(scn)}` : `${POT_LABELS[scn.potType]} · ${stakes(scn)}`),
       h('span', null, pre ? `You ${scn.heroPos}` : [`You ${scn.heroPos} (${scn.heroIP ? 'IP' : 'OOP'}) vs ${scn.villainPos} `, profileBadge(scn.profile)]),
       pre ? null : h('span', { class: 'muted small' }, scn.tags.filter((t) => TEXTURES.includes(t)).join(' · '))),
     pre ? preflopTable(scn, st.pre.s, !!st.pre.ctx) : postflopTable(scn, d, showVillain),
@@ -843,7 +847,8 @@ function preflopButtons() {
     h('div', { class: 'act-row' },
       ctx.checkOption ? null : h('button', { class: 'act fold', onclick: () => preStep({ action: 'fold' }) }, 'Fold ', h('kbd', null, 'F')),
       h('button', { class: 'act call', onclick: () => preStep({ action: 'call' }) }, `${callName}${ctx.toCall ? ` ${bbn(ctx.toCall)}` : ''} `, h('kbd', null, 'C')),
-      target ? h('button', { class: 'act raise', onclick: () => preStep({ action: 'raise', raiseTo: target }) }, `Raise to ${bbn(target)} `, h('kbd', null, 'R')) : null),
+      target ? h('button', { class: 'act raise', onclick: () => preStep({ action: 'raise', raiseTo: target }) }, `Raise to ${bbn(target)} `, h('kbd', null, 'R')) : null,
+      ctx.canRaise && canJam(FORMATS[ctx.format], ctx.level - 1) ? h('button', { class: 'act raise', onclick: () => preStep({ action: 'raise', raiseTo: ctx.maxTo }) }, `All-in ${bbn(ctx.maxTo)}`) : null),
   ];
 }
 
@@ -859,13 +864,13 @@ function renderFeedback() {
 
 function preCard(f) {
   const { g, choice, line } = f;
-  const names = { fold: 'Fold', call: f.ctx.checkOption ? 'Check' : 'Call', raise: 'Raise' };
+  const names = { fold: 'Fold', call: f.ctx.checkOption ? 'Check' : 'Call', raise: 'Raise', jam: 'All-in' };
   const cost = evText(g, (a) => names[a]);
   const diverged = line.action !== choice.action;
   const lineOk = gradeDecision(f.ctx, f.key, line.action, line.raiseTo).correct;
   return h('div', { class: `card fb ${g.close ? 'warn' : g.correct ? 'ok' : 'bad'}` },
     h('div', { class: 'fb-head' }, h('span', { class: 'verdict' }, g.verdict), h('span', { class: 'muted' }, `Preflop · ${f.ctx.pos} · ${f.key} · ${g.chart.solved ? 'solved' : 'rule-based'} chart`)),
-    h('p', null, 'You: ', h('strong', null, names[choice.action]), ' · Pro: ', h('strong', null, mixText(g.freqs, (a) => names[a]))),
+    h('p', null, 'You: ', h('strong', null, names[g.action]), ' · Pro: ', h('strong', null, mixText(g.freqs, (a) => names[a]))),
     cost ? h('p', { class: 'small' }, cost) : null,
     !lineOk ? h('p', { class: 'small muted' }, `This spot was built on the older charts: it continues with ${names[line.action]}, which Pro no longer plays here.`)
       : diverged ? h('p', { class: 'small muted' }, `The scenario continues on its line (${names[line.action]}).`) : null);

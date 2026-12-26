@@ -2,7 +2,7 @@
 // equity on demand, and turn it into EV-0 calling thresholds.
 
 import { RANKS, gridKey, combosOf, comboCount, isRed, suitSymbol } from './cards.js';
-import { PROFILES, PROFILE_ORDER, allCharts } from './profiles.js';
+import { PROFILES, PROFILE_ORDER, chartsIn } from './profiles.js';
 import { calcEquity, handName } from './equity.js';
 import { $, h, fill, cardEl } from './dom.js';
 
@@ -162,18 +162,17 @@ function randomFlop() {
 // ---- villain -------------------------------------------------------------------
 
 function presetOptions() {
-  const charts = allCharts();
   return [h('option', { value: '' }, 'Load a range from the villain charts…'),
     PROFILE_ORDER.map((p) => h('optgroup', { label: PROFILES[p].label },
-      Object.values(charts[p]).map((c) => h('option', { value: `${p}|${c.spot}`, selected: eq.preset === `${p}|${c.spot}` }, c.label))))];
+      Object.values(chartsIn('live-100', p)).map((c) => h('option', { value: `${p}|${c.spot}`, selected: eq.preset === `${p}|${c.spot}` }, c.label))))];
 }
 
 function applyPreset() {
   if (!eq.preset) return;
   const [profile, spot] = eq.preset.split('|');
-  const chart = allCharts()[profile][spot];
+  const chart = chartsIn('live-100', profile)[spot];
   // A mixed hand is in the preset when it takes the chosen action at least half the time.
-  const want = (f) => (eq.presetUse === 'raise' ? f.raise : eq.presetUse === 'call' ? f.call : f.raise + f.call) >= 0.5;
+  const want = (f) => (eq.presetUse === 'raise' ? f.raise + (f.jam || 0) : eq.presetUse === 'call' ? f.call : f.raise + f.call) >= 0.5;
   eq.range = new Set([...chart.freq].filter(([, f]) => want(f)).map(([k]) => k));
   changed();
 }

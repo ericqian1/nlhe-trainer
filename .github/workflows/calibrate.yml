@@ -7,8 +7,8 @@ name: Preflop calibration
 #      writes: after a change to js/preflop.js or js/formats.js run
 #      `node scripts/preflop.mjs solve` and commit the lines before a round;
 #   2. fit: fits the model to every round so far;
-#   3. solve: solves the charts of every format with it;
-#   4. commit: tests and commits data/preflop.
+#   3. solve: solves the charts of every format with it, and the adjustments to the player profiles;
+#   4. commit: commits data/preflop to the branch, then runs the tests on it.
 # A full round takes 4-6 hours. Stop when the EVs stop moving.
 # Triggers: a push whose head commit message contains [calibrate], or a manual
 # dispatch. [calibrate cash-100,mtt-50] measures only those formats; [resolve]
@@ -118,12 +118,14 @@ jobs:
           path: data/preflop
       - run: npm run build:native
       - run: node scripts/preflop.mjs solve --format ${{ matrix.format }}
+      - run: node scripts/preflop.mjs exploit --format ${{ matrix.format }}
       - uses: actions/upload-artifact@v4
         with:
           name: solved-${{ matrix.format }}
           path: |
             data/preflop/charts/${{ matrix.format }}.json
             data/preflop/lines/${{ matrix.format }}.json
+            data/preflop/exploits/${{ matrix.format }}-*.json
           retention-days: 7
 
   commit:
@@ -144,8 +146,6 @@ jobs:
           pattern: solved-*
           path: data/preflop
           merge-multiple: true
-      - run: npm run build:native
-      - run: npm test
       - name: Commit and push
         run: |
           git config user.name "github-actions[bot]"
@@ -155,3 +155,6 @@ jobs:
           git commit -m "Preflop calibration round from workflow run ${{ github.run_id }}"
           git pull --no-rebase --no-edit origin ${{ github.ref_name }}
           git push origin HEAD:${{ github.ref_name }}
+      # After the push, so that a failing check never loses hours of solves.
+      - run: npm run build:native
+      - run: npm test

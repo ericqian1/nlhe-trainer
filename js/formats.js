@@ -11,8 +11,9 @@
 
 import { ICM_BUBBLE } from './icm.js';
 
+export const POSITIONS = ['UTG', 'UTG+1', 'UTG+2', 'LJ', 'HJ', 'CO', 'BTN', 'SB', 'BB'];
+export const POSTFLOP_RANK = [2, 3, 4, 5, 6, 7, 8, 0, 1]; // acting order after the flop
 const SB = 7;
-const BB = 8;
 const round1 = (x) => Math.round(x * 10) / 10;
 
 // The trainer's fixed formulas (js/sizing.js): 5bb open, +1 per limper, (4 + callers) x
@@ -77,3 +78,19 @@ export const FORMATS = Object.fromEntries([
 ].map((f) => [f.id, f]));
 
 export const formatOf = (x) => (typeof x === 'object' ? x : FORMATS[typeof x === 'number' ? `live-${x}` : x]);
+
+// What a raise makes it, in bb: the format's size for this level, all-in when
+// that would leave too little behind. level: raises so far (0 = unopened),
+// i: seat index, from: the bet raised, ip: acts after the last raiser postflop.
+// The solver has one limper at most (the SB); each further one adds 1bb.
+export function raiseSize(format, { level, i, limpers = 0, callers = 0, from, ip }) {
+  const z = format.sizing;
+  let to;
+  if (level === 0) to = limpers ? z.iso + (limpers - 1) : z.open(i);
+  else if (level === 1) to = z.three(from, callers, ip);
+  else if (level === 2) to = z.four(from, callers, ip);
+  else to = z.more ? z.more(from, callers, ip) : format.stack;
+  return to >= format.stack || format.stack - to < z.snap * format.stack ? format.stack : to;
+}
+// Is moving all-in a separate option next to that raise?
+export const canJam = (format, level) => (format.sizing.jam || []).includes(level);

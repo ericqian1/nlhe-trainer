@@ -6,7 +6,10 @@
 //   node scripts/preflop.mjs solve --format cash-100[,mtt-20,...|all] [--iters N] [--target bb] [--lines-only]
 //       writes data/preflop/charts/<format>.json (js/charts.js reads it) and
 //       data/preflop/lines/<format>.json (ranges entering the calibration flops).
-//   node scripts/preflop.mjs show --format cash-100 [--spot rfi.BTN]
+//   node scripts/preflop.mjs exploit --format cash-100[,...|all]
+//       writes data/preflop/exploits/<format>-<profile>.json, the best response to each
+//       player profile (js/exploit.js); run it after a solve.
+//   node scripts/preflop.mjs show --format cash-100 [--profile casual] [--spot rfi.BTN]
 //       prints the range widths of a solved format, or one chart.
 import fs from 'node:fs';
 import os from 'node:os';
@@ -16,6 +19,9 @@ import { N_CLASSES, CLASSES, WEIGHTS, extractCharts, REALIZATION, CALIBRATION_LI
 import { PreflopSolution, runPreflopBin, readF64 } from '../js/preflop-native.js';
 import { FORMATS } from '../js/formats.js';
 import { encodeCharts, decodeCharts } from '../js/charts.js';
+import { formatCharts, exploitFile } from '../js/profiles.js';
+import { EXPLOIT_PROFILES, profileTable, bestResponse, adjust } from '../js/exploit.js';
+import { ensureRanges } from './bank-io.mjs';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const dir = path.join(root, 'data', 'preflop');
@@ -146,8 +152,29 @@ function solveFormat(format, tables, model) {
   console.log(`  ${Object.keys(charts).length} spots -> ${path.relative(root, chartFile(format.id))}`);
 }
 
+// The best response to a table of each profile, next to the format's solved charts.
+function exploit(format, tables, model) {
+  const t = Date.now();
+  const gto = formatCharts(format.id);
+  for (const profile of EXPLOIT_PROFILES) {
+    const table = profileTable({ format, tables, model, profile });
+    const charts = {};
+    for (let seat = 0; seat < 9; seat++) {
+      for (const [id, spot] of Object.entries(bestResponse(table, seat))) {
+        const c = adjust(spot, gto[id] || null);
+        if (Object.keys(c.hands).length) charts[id] = c;
+      }
+    }
+    const file = path.join(root, exploitFile(format.id, profile));
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, JSON.stringify(encodeCharts(charts, { id: format.id, profile, model: model.source, margin: INDIFFERENT_BB })) + '\n');
+  }
+  console.log(`${format.id}: adjustments to ${EXPLOIT_PROFILES.join(', ')} in ${((Date.now() - t) / 1000).toFixed(0)} s`);
+}
+
 function show(id) {
-  const { spots, ...meta } = decodeCharts(JSON.parse(fs.readFileSync(chartFile(id), 'utf8')));
+  const profile = arg('profile');
+  const { spots, ...meta } = decodeCharts(JSON.parse(fs.readFileSync(profile ? path.join(root, exploitFile(id, profile)) : chartFile(id), 'utf8')));
   const only = arg('spot');
   if (only) {
     const c = spots[only];
@@ -169,6 +196,10 @@ if (path.resolve(process.argv[1] || '') === fileURLToPath(import.meta.url)) {
       if (!FORMATS[id]) throw new Error(`Unknown format "${id}": ${Object.keys(FORMATS).join(', ')}`);
       solveFormat(FORMATS[id], tables, model);
     }
+  } else if (cmd === 'exploit') {
+    ensureRanges();
+    const [tables, model] = [loadTables(), loadModel()];
+    for (const id of pick === 'all' ? Object.keys(FORMATS) : pick.split(',')) exploit(FORMATS[id], tables, model);
   } else if (cmd === 'show') show(pick);
-  else console.log('usage: preflop.mjs equity | solve --format cash-100[,...|all] [--iters N] | show --format cash-100 [--spot rfi.BTN]');
+  else console.log('usage: preflop.mjs equity | solve --format cash-100[,...|all] [--iters N] | exploit --format cash-100[,...|all] | show --format cash-100 [--profile casual] [--spot rfi.BTN]');
 }

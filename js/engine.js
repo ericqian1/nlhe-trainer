@@ -3,16 +3,28 @@
 
 import { newDeck, shuffle, handKey } from './cards.js';
 import { freqsFor, pickAction } from './profiles.js';
-import { SB, BB, STACK, targetRaise, snapAllIn } from './sizing.js';
+import { SB, BB, STACK, targetRaise, snapAllIn, amount, isLive } from './sizing.js';
+import { FORMATS, POSITIONS } from './formats.js';
+import { FOLD, CALL, RAISE, JAM } from './charts.js';
 
-export const POSITIONS = ['UTG', 'UTG+1', 'UTG+2', 'LJ', 'HJ', 'CO', 'BTN', 'SB', 'BB'];
+export { POSITIONS };
 
 // Physical seat (0-8) that holds action-order position posIdx, given the button seat.
 export const seatForPosition = (button, posIdx) => (button + 3 + posIdx) % 9;
 
+const cents = (x) => Math.round(x * 100) / 100;
+
+// The live format closest to a stack in $.
+function liveFormat(stack) {
+  const far = (f) => Math.abs(Math.log((f.stack * BB) / stack));
+  return Object.values(FORMATS).filter((f) => f.family === 'live').reduce((a, b) => (far(b) < far(a) ? b : a)).id;
+}
+
 // chartVersion: the range-chart version villains act from (see profiles.js
 // CHART_VERSION). Seeded replays pass their scenario's; 1 when omitted.
-export function createHand({ seatProfiles, button, heroSeat, rng = Math.random, stack = STACK, chartVersion = 1 }) {
+// format: a game format id (js/formats.js), which sets the stack, ante, raise
+// sizes and charts; by default the live game at `stack` ($).
+export function createHand({ seatProfiles, button, heroSeat, rng = Math.random, format = null, stack = format ? FORMATS[format].stack * BB : STACK, chartVersion = 1 }) {
   const deck = shuffle(newDeck(), rng);
   const players = POSITIONS.map((pos, idx) => {
     const seat = seatForPosition(button, idx);
@@ -24,7 +36,7 @@ export function createHand({ seatProfiles, button, heroSeat, rng = Math.random, 
       cards, key: handKey(cards[0], cards[1]),
       stack, committed: 0,
       folded: false, allIn: false, acted: false,
-      limped: false, investLevel: 0,
+      limped: false, investLevel: 0, vol: false,
     };
   });
   const s = {
@@ -32,11 +44,20 @@ export function createHand({ seatProfiles, button, heroSeat, rng = Math.random, 
     raiserIdx: -1, callers: 0, toAct: 0, log: [], over: false, result: null,
     heroIdx: players.findIndex((p) => p.isHero),
     startStack: stack,
+    format: format || liveFormat(stack),
     chartVersion,
+    hist: [], // [seat index, action] of every action, as js/charts.js#spotsFor reads it
     decisions: [], // { idx, ctx, action } for every voluntary action
   };
-  post(s, 7, SB, 'posts SB $1');
-  post(s, 8, BB, 'posts BB $2');
+  post(s, 7, SB, `posts SB ${amount(SB, s.format)}`);
+  post(s, 8, BB, `posts BB ${amount(BB, s.format)}`);
+  const { ante } = FORMATS[s.format];
+  if (ante) {
+    // The big blind antes for the table: dead money, not part of a bet.
+    players[8].stack -= ante * BB;
+    s.pot += ante * BB;
+    logAction(s, players[8], 'post', `posts the ${amount(ante * BB, s.format)} ante`);
+  }
   return s;
 }
 
@@ -54,15 +75,16 @@ function logAction(s, p, type, text) {
 
 export function getContext(s, i) {
   const p = s.players[i];
-  const toCall = Math.max(0, s.currentBet - p.committed);
-  const maxTo = p.committed + p.stack;
+  const toCall = cents(Math.max(0, s.currentBet - p.committed));
+  const maxTo = cents(p.committed + p.stack);
   const othersCanAct = s.players.some((q, j) => j !== i && !q.folded && !q.allIn);
   const limpers = s.players.filter((q) => q.limped).length;
   let kind;
-  if (s.level >= 2 && toCall >= p.stack) kind = 'vsAllin';
+  const raiser = s.raiserIdx >= 0 ? s.players[s.raiserIdx] : null;
+  const facingAllin = !!raiser && raiser.allIn;
+  if (s.level >= 2 && (toCall >= p.stack || facingAllin)) kind = 'vsAllin';
   else if (s.level === 1) kind = limpers === 0 ? 'rfi' : 'limped';
   else kind = { 2: 'vsOpen', 3: 'vs3bet', 4: 'vs4bet' }[s.level] || 'vsAllin';
-  const raiser = s.raiserIdx >= 0 ? s.players[s.raiserIdx] : null;
   const raises = s.log.filter((entry) => entry.type === 'raise');
   // A caller can also be invested: only the original raiser gets an opener's
   // response chart. Keep multiway pots on the existing broad fallback ranges.
@@ -74,17 +96,21 @@ export function getContext(s, i) {
     selfLimped: p.limped, wasOpener, cleanHeadsUp,
     toCall: Math.min(toCall, p.stack),
     checkOption: toCall === 0,
-    canRaise: p.stack > toCall && othersCanAct,
+    canRaise: p.stack > toCall && othersCanAct && !facingAllin,
     limpers, callers: s.callers,
     limperPos: limpers === 1 ? s.players.find((q) => q.limped).pos : null,
     lastRaiseTo: s.lastRaiseTo, currentBet: s.currentBet,
-    minRaiseTo: Math.min(s.currentBet + s.minRaiseInc, maxTo), maxTo,
+    minRaiseTo: Math.min(cents(s.currentBet + s.minRaiseInc), maxTo), maxTo,
     raiserPos: raiser ? raiser.pos : null,
     raiserProfile: raiser ? raiser.profile : null,
+    limperProfiles: s.players.filter((q) => q.limped && q !== p).map((q) => q.profile),
+    behindProfiles: s.players.filter((q) => q !== p && !q.folded && !q.acted).map((q) => q.profile),
     invested: p.investLevel >= 2 && p.investLevel >= s.level - 1,
     pot: s.pot, committed: p.committed, stack: p.stack,
     deep: s.startStack >= 300, // 150bb+ uses the deep-stack chart adjustments
     chartVersion: s.chartVersion,
+    format: s.format,
+    hist: s.hist.slice(), facingAllin, vol: p.vol,
   };
 }
 
@@ -93,19 +119,26 @@ function raiseVerb(level, limpers) {
   return { 2: '3-bets', 3: '4-bets', 4: '5-bets' }[level] || 're-raises';
 }
 
-// action: 'fold' | 'call' (also check / limp / complete) | 'raise'
+// action: 'fold' | 'call' (also check / limp / complete) | 'raise' | 'jam' (raise all-in)
 export function applyAction(s, i, action, raiseTo) {
   const p = s.players[i];
   const ctx = getContext(s, i);
+  if (action === 'jam') {
+    action = 'raise';
+    raiseTo = ctx.maxTo;
+  }
   if (action === 'raise' && !ctx.canRaise) action = 'call';
   if (action === 'fold' && ctx.toCall === 0) action = 'call';
   s.decisions.push({ idx: i, ctx, action });
 
   if (action === 'fold') {
     p.folded = true;
+    s.hist.push([i, FOLD]);
     logAction(s, p, 'fold', 'folds');
   } else if (action === 'call') {
     const amt = ctx.toCall;
+    s.hist.push([i, CALL]);
+    if (amt > 0) p.vol = true;
     if (amt === 0) {
       logAction(s, p, 'check', 'checks');
     } else {
@@ -119,14 +152,17 @@ export function applyAction(s, i, action, raiseTo) {
         p.investLevel = s.level;
         verb = 'calls';
       }
-      logAction(s, p, 'call', `${verb} $${p.committed}${p.allIn ? ' (all-in)' : ''}`);
+      logAction(s, p, 'call', `${verb} ${amount(p.committed, s.format)}${p.allIn ? ' (all-in)' : ''}`);
     }
   } else {
-    const asked = Number.isFinite(raiseTo) ? Math.round(raiseTo) : ctx.minRaiseTo;
+    const asked = Number.isFinite(raiseTo) ? (isLive(s.format) ? Math.round(raiseTo) : cents(raiseTo)) : ctx.minRaiseTo;
     const to = Math.min(Math.max(asked, ctx.minRaiseTo), ctx.maxTo);
     const verb = raiseVerb(s.level, ctx.limpers);
-    move(s, p, to - p.committed);
-    s.minRaiseInc = Math.max(s.minRaiseInc, to - s.currentBet);
+    // An all-in where the usual raise is smaller is a line of its own.
+    s.hist.push([i, to >= ctx.maxTo && !targetRaise(ctx).allIn ? JAM : RAISE]);
+    p.vol = true;
+    move(s, p, cents(to - p.committed));
+    s.minRaiseInc = Math.max(s.minRaiseInc, cents(to - s.currentBet));
     s.currentBet = to;
     s.lastRaiseTo = to;
     s.level++;
@@ -134,16 +170,16 @@ export function applyAction(s, i, action, raiseTo) {
     s.callers = 0;
     p.investLevel = s.level;
     for (const q of s.players) if (q !== p) q.acted = false;
-    logAction(s, p, 'raise', `${verb} to $${to}${p.allIn ? ' (all-in)' : ''}`);
+    logAction(s, p, 'raise', `${verb} to ${amount(to, s.format)}${p.allIn ? ' (all-in)' : ''}`);
   }
   p.acted = true;
   s.toAct = (i + 1) % 9;
 }
 
 function move(s, p, amt) {
-  p.stack -= amt;
-  p.committed += amt;
-  s.pot += amt;
+  p.stack = cents(p.stack - amt);
+  p.committed = cents(p.committed + amt);
+  s.pot = cents(s.pot + amt);
   if (p.stack === 0) p.allIn = true;
 }
 
@@ -196,12 +232,12 @@ export function advance(s, rng = Math.random) {
 function finish(s) {
   s.over = true;
   const live = s.players.filter((p) => !p.folded);
+  // What nobody could match goes back (a BB who paid the ante has less to call with).
+  const [top, second] = s.players.map((p) => p.committed).sort((a, b) => b - a);
+  const pot = cents(s.pot - (top - second));
   if (live.length === 1) {
-    const w = live[0];
-    const matched = Math.max(...s.players.filter((p) => p !== w).map((p) => p.committed));
-    const uncalled = Math.max(0, w.committed - matched);
-    s.result = { type: 'win', winner: w.idx, amount: s.pot - uncalled };
+    s.result = { type: 'win', winner: live[0].idx, amount: pot };
   } else {
-    s.result = { type: live.some((p) => p.allIn) ? 'allin' : 'flop', players: live.map((p) => p.idx), pot: s.pot };
+    s.result = { type: live.some((p) => p.allIn) ? 'allin' : 'flop', players: live.map((p) => p.idx), pot };
   }
 }

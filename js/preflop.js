@@ -1,5 +1,5 @@
-// 9-handed preflop solver: CFR over the preflop tree with the trainer's own
-// raise sizes (js/sizing.js), producing mixed charts per stack depth.
+// 9-handed preflop solver: CFR over the preflop tree of a game format
+// (js/formats.js), producing mixed charts.
 //
 // Game model (approximations, all stated in the docs):
 //   * Hands are the 169 classes. Card removal between the players still in
@@ -10,27 +10,25 @@
 //     (position, initiative, hand strength, playability) fitted to our own
 //     postflop solves (scripts/calibrate.mjs). Zero-sum; 3-way pots combine
 //     pairwise shares.
-//   * Tree: fold / call / raise at every decision. Opens are 5bb, the SB can
-//     limp, the BB can iso-raise a limp (6bb); 3-bet (4 + callers) x, 4-bet
-//     (2.5 + 0.5 x callers) x, then all-in; a raise leaving under 25% of the
-//     stack is all-in (SNAP_SHARE). At most 3 players see a flop in a
-//     single-raised pot and 2 in a 3-bet or bigger pot: past that cap a
-//     player may only fold or raise.
+//   * Tree: fold / call / raise at every decision, one raise size per level
+//     (js/formats.js), plus all-in at the short tournament depths. The SB can
+//     limp and the BB can raise a limp; nobody else limps. At most 3 players
+//     see a flop in a raised pot, 4 when the BB closes the action.
 // Units are big blinds; values are a player's net chips from the start.
 
 import { ALL_HANDS, comboCount, combosOf } from './cards.js';
 import { cardId } from './equity.js';
-import { formatOf } from './formats.js';
+import { formatOf, raiseSize, canJam, POSITIONS, POSTFLOP_RANK } from './formats.js';
+import { spotsFor, FOLD, CALL, RAISE, JAM, ACTION_NAMES } from './charts.js';
 import { tableValue } from './icm.js';
 
-export const POSITIONS = ['UTG', 'UTG+1', 'UTG+2', 'LJ', 'HJ', 'CO', 'BTN', 'SB', 'BB'];
+export { POSITIONS, ACTION_NAMES };
 export const N_CLASSES = 169;
 export const CLASSES = ALL_HANDS; // grid order: 'AA', 'AKs', ... '22'
 export const WEIGHTS = Float64Array.from(CLASSES, comboCount);
 const SB = 7;
 const BB = 8;
 // Postflop order: SB, BB, then UTG..BTN. Higher = acts later (in position).
-const POSTFLOP_RANK = [2, 3, 4, 5, 6, 7, 8, 0, 1];
 export const OPEN_BB = 5;
 
 // ---- hand classes ----------------------------------------------------------------
@@ -243,11 +241,6 @@ export const committed = (spr, model = REALIZATION) => {
 
 // ---- tree --------------------------------------------------------------------------
 
-const FOLD = 0;
-const CALL = 1;
-const RAISE = 2;
-const JAM = 3; // all-in, where a smaller raise is also on offer
-export const ACTION_NAMES = ['fold', 'call', 'raise', 'jam'];
 
 // A single-raised pot is full at this many players: nobody new may call, except
 // the BB, who closes the action. Players with money in may always call a raise. (3-bet pots were once capped at two, so
@@ -258,25 +251,20 @@ const MAX_SINGLE_RAISED = 3;
 // State: inv[9] (bb in), folded mask, level (0 = blinds only, 1 = open or
 // limp-iso, 2 = 3-bet, 3 = 4-bet, ...), bet (current), toAct,
 // pending (bitmask of players who still have to act), limped mask,
-// callers at the current level, lastRaiseTo, allin (the last raise was).
-function initial(game) {
+// callers at the current level, lastRaiseTo, allin (the last raise was), aggr
+// (the last raiser), raised (the player they raised).
+function initial(game, limpers) {
   const inv = new Float64Array(9);
   inv[SB] = 0.5;
   inv[BB] = 1;
-  return { game, inv, folded: 0, vol: 0, level: 0, bet: 1, pending: 0x1ff, limped: 0, callers: 0, lastRaiseTo: 1, stack: game.stack, allin: false, aggr: -1 };
+  return { game, inv, folded: 0, vol: 0, level: 0, bet: 1, pending: 0x1ff, limped: 0, callers: 0, lastRaiseTo: 1, stack: game.stack, allin: false, aggr: -1, raised: -1, limpers };
 }
 
 // What player i raises to: the format's size for this level (js/formats.js),
 // all-in when that would leave too little behind.
 function raiseTarget(st, i) {
-  const z = st.game.sizing;
   const ip = st.aggr >= 0 && POSTFLOP_RANK[i] > POSTFLOP_RANK[st.aggr];
-  let to;
-  if (st.level === 0) to = st.limped ? z.iso : z.open(i);
-  else if (st.level === 1) to = z.three(st.lastRaiseTo, st.callers, ip);
-  else if (st.level === 2) to = z.four(st.lastRaiseTo, st.callers, ip);
-  else to = z.more ? z.more(st.lastRaiseTo, st.callers, ip) : st.stack;
-  return to >= st.stack || st.stack - to < z.snap * st.stack ? st.stack : to;
+  return raiseSize(st.game, { level: st.level, i, limpers: popcount(st.limped), callers: st.callers, from: st.lastRaiseTo, ip });
 }
 
 function popcount(m) {
@@ -302,6 +290,7 @@ function nextToAct(st, from) {
 // How many players may already have matched the bet for player i, with no money
 // in voluntarily, to be allowed to call it.
 function coldCap(st, i) {
+  if (playing(st) >= 4) return 0;
   if (st.level === 1) return i === BB ? MAX_SINGLE_RAISED + 1 : MAX_SINGLE_RAISED; // the BB closes the action
   if (playing(st) >= MAX_SINGLE_RAISED) return 0;
   return st.allin ? MAX_SINGLE_RAISED : st.level === 2 ? 2 : 0; // one cold call of a 3-bet
@@ -311,19 +300,23 @@ const playing = (st) => popcount(st.vol & ~st.folded);
 
 function legal(st, i) {
   const out = [];
-  const jam = !st.allin && (st.game.sizing.jam || []).includes(st.level);
+  const jam = !st.allin && canJam(st.game, st.level);
   const raises = () => (jam && raiseTarget(st, i) < st.stack ? [RAISE, JAM] : [RAISE]);
   if (st.level === 0) {
-    // Unopened: fold / open; the SB may also limp; the BB checks a limp or isos.
+    // Unopened: fold / open; the SB may also limp (others with `limpers`); the BB checks a limp or isos.
     if (i === BB) return [CALL, ...raises()];
-    if (i === SB) return [FOLD, CALL, ...raises()];
-    return [FOLD, ...raises()];
+    const mayLimp = popcount(st.limped) < (i === SB ? Math.max(1, st.limpers) : st.limpers);
+    return mayLimp ? [FOLD, CALL, ...raises()] : [FOLD, ...raises()];
   }
   if (st.bet > st.inv[i]) out.push(FOLD);
   const cold = !(st.vol >> i & 1);
   const canCall = !cold || matched(st) < coldCap(st, i);
   if (canCall) out.push(CALL);
-  if (!st.allin && st.bet < st.stack && (!cold || playing(st) < 4)) out.push(...raises());
+  // From a 5-bet on only the player re-raised may raise again. The others in
+  // the pot call or fold: folding them outright made their money dead, and the
+  // solver learned to 5-bet anything against a 3-bet and a cold 4-bet.
+  const mayRaise = st.level < 4 || i === st.raised;
+  if (mayRaise && !st.allin && st.bet < st.stack && (!cold || playing(st) < 4)) out.push(...raises());
   if (!out.length) out.push(FOLD);
   return out;
 }
@@ -335,7 +328,7 @@ function apply(st, i, a) {
   if (a === FOLD) {
     s.folded |= 1 << i;
   } else if (a === CALL) {
-    if (st.level === 0 && i === SB) s.limped |= 1 << i;
+    if (st.level === 0 && i !== BB) s.limped |= 1 << i;
     if (st.bet > st.inv[i]) s.callers = st.callers + 1;
     s.inv[i] = st.bet;
   } else {
@@ -344,18 +337,16 @@ function apply(st, i, a) {
     s.bet = to;
     s.lastRaiseTo = to;
     s.aggr = i;
+    s.raised = st.aggr;
     s.callers = 0;
     s.allin = to >= st.stack;
     s.level = st.level + 1;
     // Everyone still in must act again. Facing a 4-bet or more, players with
-    // no voluntary money in fold; facing a 3-bet they may fold or cold 4-bet
-    // (or call a shove).
+    // no voluntary money in fold; facing a 3-bet they may fold, call or cold 4-bet.
     s.pending = 0;
     for (let k = 0; k < 9; k++) {
       if (k === i || s.folded >> k & 1) continue;
-      // From a 5-bet on only the player re-raised stays in: three players
-      // trading 5-bets are a rounding error and most of the tree.
-      const gone = s.level >= 3 && (!(s.vol >> k & 1) || (s.level >= 4 && k !== st.aggr));
+      const gone = s.level >= 3 && !(s.vol >> k & 1);
       if (gone) s.folded |= 1 << k;
       else s.pending |= 1 << k;
     }
@@ -364,11 +355,14 @@ function apply(st, i, a) {
 }
 
 // Build the tree of a format (js/formats.js; a number is that live stack).
+// limpers: how many players may open-limp (default: only the SB, folded to). The
+// charts leave it out, since open-limping is no part of a solution; js/exploit.js
+// needs it for the profiles that do limp.
 // Node: { player, actions, children, id, to (what a raise makes it) } or terminal
 // { terminal: true, inv, active (mask), pot, spr, aggr, level }. Antes are in the
 // pot but not in inv; a BB that paid one has that much less to call with, so in
 // an all-in with the BB everyone else gets the excess back.
-export function buildTree(format) {
+export function buildTree(format, { limpers = 0 } = {}) {
   const game = formatOf(format);
   const nodes = [];
   let terminals = 0;
@@ -393,7 +387,7 @@ export function buildTree(format) {
     node.children = actions.map((a) => build(apply(st, i, a), i, [...hist, [i, a]]));
     return node;
   }
-  const root = build(initial(game), 8, []); // UTG (0) acts first
+  const root = build(initial(game, limpers), 8, []); // UTG (0) acts first
   return { game, root, nodes, terminals };
 }
 
@@ -505,8 +499,8 @@ export function mass(x, out = new Float64Array(N)) {
 export class PreflopSolver {
   // format: an id or object of js/formats.js (a number is that live stack);
   // tables: equityTables(). allocate: false leaves the arrays to js/preflop-native.js.
-  constructor({ format, tables, model = REALIZATION, allocate = true }) {
-    const tree = buildTree(format);
+  constructor({ format, tables, model = REALIZATION, allocate = true, limpers = 0 }) {
+    const tree = buildTree(format, { limpers });
     this.game = tree.game;
     this.stack = this.game.stack;
     this.tables = tables;
@@ -814,8 +808,6 @@ export class PreflopSolver {
 
 // ---- charts ------------------------------------------------------------------------
 
-const EARLY = new Set(['UTG', 'UTG+1', 'UTG+2', 'LJ']);
-const group = (pos) => (pos === 'SB' || pos === 'BB' ? pos : 'IP');
 
 // Pairs out of order: spots where a pair's best action gains over folding at
 // least `slack` bb less than a smaller pair's. Small steps are real (blockers)
@@ -834,53 +826,6 @@ export function pairOrder(spots, slack = 0.25) {
     }
   }
   return out;
-}
-
-const RAISE_NAMES = ['Open', '3bet', '4bet', '5bet', '6bet', '7bet', '8bet', '9bet'];
-
-// Chart spot ids a node's strategy feeds. Exact spots name every player with
-// money in, me first (js/charts.js#describeSpot):
-//   rfi.CO                   first in
-//   vsOpen.BB.CO             facing an open; vsOpen.BB.CO.BTN: and the BTN's call
-//   vs3bet.CO.BTN            the opener facing a 3-bet; vs3bet.BB.CO.BTN: cold
-//   vs4bet.BTN.CO  vs5bet.CO.BTN ...
-//   limped.BB.SB  vsLimpRaise.SB.BB  vsLimp3bet.BB.SB  vsLimp4bet.SB.BB
-// A bet that went all-in where a smaller raise was on offer is "...Jam" (vsOpenJam.BB.BTN).
-// The rest is grouped (exact: false): vsOpen.IP_early ... with callers,
-// vs3bet.invested / .cold, vs4bet.invested, vsAllin.invested / .cold.
-export function spotsFor(node) {
-  const me = POSITIONS[node.player];
-  const acts = node.hist.filter(([, a]) => a !== FOLD);
-  const raises = acts.filter(([, a]) => a >= RAISE);
-  const calls = acts.length - raises.length;
-  const exact = (...parts) => [{ id: parts.join('.'), exact: true }];
-  const name = (i) => POSITIONS[i];
-  if (node.level === 0) {
-    if (!acts.length) return exact('rfi', me);
-    return exact('limped', 'BB', 'SB');
-  }
-  const last = raises[raises.length - 1];
-  const jam = last[1] === JAM ? 'Jam' : '';
-  if (acts[0][0] === SB && acts[0][1] === CALL) {
-    return calls > 1 ? [] : exact(`vsLimp${node.level === 1 ? 'Raise' : RAISE_NAMES[node.level - 1]}${jam}`, me, name(last[0]));
-  }
-  const kind = `vs${RAISE_NAMES[node.level - 1]}${jam}`;
-  const opener = raises[0][0];
-  if (node.level === 1) {
-    if (!calls) return exact(kind, me, name(opener));
-    const out = calls === 1 ? exact(kind, me, name(opener), name(acts[1][0])) : [];
-    if (!jam) out.push({ id: `vsOpen.${group(me)}_${EARLY.has(name(opener)) ? 'early' : 'late'}` });
-    return out;
-  }
-  if (!calls) {
-    // Two players trading raises, or a cold player facing an open and a 3-bet.
-    const trading = raises.every(([i], k) => i === raises[k % 2][0]) && raises[1][0] !== opener;
-    if (trading && node.player === raises[(raises.length - 2) % 2][0]) return exact(kind, me, name(last[0]));
-    if (node.level === 2) return [...exact(kind, me, name(opener), name(last[0])), ...(jam ? [] : [{ id: 'vs3bet.cold' }])];
-  }
-  if (node.allin) return [{ id: node.vol ? 'vsAllin.invested' : 'vsAllin.cold' }];
-  if (node.level <= 3) return [{ id: `${kind}.${node.vol ? 'invested' : 'cold'}` }];
-  return [];
 }
 
 // Actions within this many big blinds of a hand's best action are treated as

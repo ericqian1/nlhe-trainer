@@ -1,41 +1,45 @@
-# NLHE Trainer — $1/$2
+# NLHE Trainer
 
 **Live app:** https://ericqian1.github.io/nlhe-trainer/
 
-A static, no-build web app for drilling preflop decisions and raise sizing in a 9-handed $1/$2 live cash game ($200 stacks), plus postflop drills against a GTO solver, the solver itself, and a postflop equity and EV-0 calculator.
+A static, no-build web app for drilling preflop decisions and raise sizing in 9-handed no-limit hold'em, plus postflop drills against a GTO solver, the solver itself, and a postflop equity and EV-0 calculator.
 
 - You sit in a random seat each hand; the other 8 seats are villains with fixed profiles you choose on **Table setup**: `casual` (limps/overlimps, calls wide), `omc` (only plays monsters), `pro` (GTO-ish) and `tilted` (too wide and aggressive).
-- Villains act from range charts: `pro` mostly from our own preflop solver, the others from [`data/ranges.csv`](data/ranges.csv). The **Ranges** tab shows every chart as a 13×13 grid, with a 100bb / 200bb switch for Pro.
+- Pick the game on the **Pre-Flop** or **Ranges** tab: live $1/$2 (5bb opens) or standard cash (2.5-3bb opens) at 100, 200, 400 or 800bb, and tournaments (1bb big blind ante) or the money bubble (ICM) at 20, 50, 100 or 200bb.
+- Villains act from range charts: `pro` from our own preflop solver, the others from [`data/ranges.csv`](data/ranges.csv). Tournaments seat only Pros. The **Ranges** tab shows every chart as a 13×13 grid, by kind of spot and seat.
 - Your fold / call / raise is graded against the **pro** chart for the same spot, by how much EV it gives up (see [Preflop grading](#preflop-grading)).
-- Raise amounts are typed as the dollar total you raise *to* and graded against the fixed formulas:
+- Raise amounts are the total you raise *to* ($ in the live game, bb in the others). They are graded against the size the charts were solved with. In the live game that is:
 
 | Raise | Formula |
 |---|---|
 | Open / iso | 5bb + 1bb per limper |
 | 3-bet | (4 + callers) × open size |
 | 4-bet | (2.5 + 0.5 × callers) × 3-bet size |
-| 5-bet | all-in |
+| 5-bet | all-in (2.3 × the 4-bet above 200bb) |
 
-"Exact" means within $1 of the formula; "close" means within 10%.
+The other formats' sizes are in [`js/formats.js`](js/formats.js). "Exact" means within $1 of the formula; "close" means within 10%.
 
 ### Preflop grading
 
-When you are first in, or facing one opponent's open, 3-bet or limp-raise (or a lone SB limp in the BB), the Pro chart comes from our 9-handed preflop solver, which stores the EV of folding, calling and raising for every hand:
+The Pro charts come from our 9-handed preflop solver, which stores the EV of every action for every hand when you are first in, facing a raise (with at most one caller in between), or trading raises with one opponent:
 
 - **Correct** — within 0.05bb ($0.10) of the best action. When several actions are that close, either is fine.
 - **Close** — within 0.05bb too, but Pro almost never does it (a weak open, a break-even 4-bet bluff). It counts as correct; the card tells you what Pro does.
 - **Small mistake** — costs up to 0.15bb ($0.30).
 - **Mistake** — costs more, or isn't part of the strategy (open-limping outside the small blind).
 
-Facing limpers, several players in the pot, a 4-bet or an all-in, there is no EV to grade with: any action the Pro chart takes at least 10% of the time is correct.
+Everywhere else there is no EV to grade with, and any action the Pro chart takes at least 10% of the time is correct: limpers other than the small blind (rule-based charts), and pots with more players in (solved, but averaged over many lines).
+
+Against a `casual`, `omc` or `tilted` opponent the card also shows the **adjustment**: the most profitable play against a table of that profile, and what it gains over yours. Your grade stays GTO. The Ranges tab has the full adjusted charts under each profile's **How to adjust**. They count preflop mistakes only, so hands that profit from outplaying a weak player later (small pairs, suited connectors) are undervalued.
 
 What the solved charts assume:
 
 - **No rake.** In a raked $1/$2 game play a little tighter than they do, above all with calls and borderline opens.
-- **Fixed sizes**: 5bb opens, 4x 3-bets, 2.5x 4-bets, then all-in. Against another size the EV is marked as rough.
-- **Estimated postflop play**: the value of seeing a flop is a model fitted to about 1,700 flops solved with our postflop solver, not a full solve of every board. Its error is usually a few tenths of a bb for a hand that calls a raise, and more in 3-bet pots, so don't read much into small EV differences or the order of borderline hands.
+- **Fixed sizes** per format, one per raise (plus all-in at 20 and 50bb). Against another size the EV is marked as rough.
+- **Equal stacks.** The bubble charts are for one player off the money in a 1,000-entry tournament paying 150.
+- **Estimated postflop play**: the value of seeing a flop is a model fitted to thousands of flops solved with our postflop solver, not a full solve of every board. Its error is usually a few tenths of a bb for a hand that calls a raise, and more in 3-bet pots and multiway, so don't read much into small EV differences or the order of borderline hands.
 
-On the **Pre-Flop** tab, keyboard: `F` fold, `C` call/check, `R` jump to the raise box (Enter submits), `Enter` next hand.
+On the **Pre-Flop** tab, keyboard: `F` fold, `C` call/check, `R` jump to the raise box (Enter submits), `A` all-in where the charts have it as its own option, `Enter` next hand.
 
 ## Equity checker
 
@@ -59,7 +63,7 @@ These treat the bet or call as the last money in — no implied odds, future bet
 
 Each row of `data/ranges.csv` is one chart: `profile, spot, raise, call, raise_or_call, raise_or_fold, call_or_fold`. Hands in no column fold. Tokens are space-separated standard notation: `77+`, `55-22`, `A9s+`, `KTo+`, `A5s-A2s`, `AKo`, `AK`.
 
-Charts are mixed strategies. A `raise` or `call` token can carry a weight, Pio-style: `A5s:0.4` raises 40% of A5s; a hand may be weighted in both columns and the rest folds. The two-way columns split 50/50. For Pro, the CSV is only used where the preflop solver has no chart: facing limpers, multiway pots, cold 4-bets and all-ins before you have 4-bet. The solved charts are in `data/preflop/` and are generated, so edits there are overwritten. The rule-based Pro charts mix their raise *mix-ins* by approximate rule (`MIX_RULES` in `js/profiles.js`), never adding or removing a hand; hands with an explicit weight are left as written. The grid splits each cell by frequency, and the trainer shows an RNG number (0-99) for playing mixes.
+Charts are mixed strategies. A `raise` or `call` token can carry a weight, Pio-style: `A5s:0.4` raises 40% of A5s; a hand may be weighted in both columns and the rest folds. The two-way columns split 50/50. For Pro, the CSV is only used where the preflop solver has no chart: facing limpers and lines it almost never takes. The solved charts are in `data/preflop/charts/` and are generated, so edits there are overwritten. The rule-based Pro charts mix their raise *mix-ins* by approximate rule (`MIX_RULES` in `js/profiles.js`), never adding or removing a hand; hands with an explicit weight are left as written. The grid splits each cell by frequency, and the trainer shows an RNG number (0-99) for playing mixes.
 
 Spots, from most to least specific (the app uses the first one a profile defines):
 
@@ -134,15 +138,15 @@ npm run bank -- --rebuild             # re-solve every bank file from its stored
 npm run check                         # validate bank files, generated files and the agent context
 ```
 
-Every scenario is described by 14 facets ([`js/taxonomy.js`](js/taxonomy.js)): pot type, position, preflop role, seat matchup, stack depth, SPR, villain profile, flop suits/pairing/high card/connectivity, the hero's made hand and draw, and the turn card's kind. Plans ([`plans/`](plans/)) are reproducible lists of specs; a spec can `require` any facet values. [`docs/coverage.md`](docs/coverage.md) lists what the bank covers and what it is missing. Each child process gets 4 GB of heap; use `--parallel 1` for the widest spots on a 16 GB machine.
+Every scenario is described by 15 facets ([`js/taxonomy.js`](js/taxonomy.js)): pot type, position, preflop role, seat matchup, game, stack depth, SPR, villain profile, flop suits/pairing/high card/connectivity, the hero's made hand and draw, and the turn card's kind. Plans ([`plans/`](plans/)) are reproducible lists of specs; a spec can `require` any facet values. [`docs/coverage.md`](docs/coverage.md) lists what the bank covers and what it is missing. Each child process gets 4 GB of heap; use `--parallel 1` for the widest spots on a 16 GB machine.
 
 Working on this repo with Claude Code: [`CLAUDE.md`](CLAUDE.md) and [`.claude/`](.claude/) hold the agent context (skills for generating scenarios and solver accuracy, a poker-instructor audit subagent, and hooks that keep the coverage map and docs current).
 
 ## Approximations
 
 - **One bet size** per player per spot (the solution shape asked for). Raises are 3× and the third raise is all-in.
-- **Preflop ranges** entering the flop come from the profile charts, not from a preflop solve.
-- **200bb** ranges are the Pro charts adjusted by rule, not solved: facing limpers or an open, wherever the 100bb chart flats it also flats every pocket pair, 54s–T9s and 64s–T8s; facing a 3-bet it adds pairs and suited connectors only when the caller is in position; facing a 3-bet or 4-bet, value re-raises other than AA/KK (QQ, JJ, TT, AK, AQs) become raise-or-call while bluffs stay raise-or-fold.
+- **Ranges entering the flop** come from the charts: a Pro's from the preflop solve of the format, the other profiles' from the CSV. The stored bank was solved with older, hand-written Pro charts.
+- **Rule-based charts at 200bb and deeper** (facing limpers) are the 100bb ones adjusted by rule: facing limpers or an open, wherever the 100bb chart flats it also flats every pocket pair, 54s–T9s and 64s–T8s; facing a 3-bet it adds pairs and suited connectors only when the caller is in position; facing a 3-bet or 4-bet, value re-raises other than AA/KK (QQ, JJ, TT, AK, AQs) become raise-or-call while bluffs stay raise-or-fold.
 - **Profile tendencies** are heuristics applied to the solved strategy by hand strength; the "vs profile" answer is a best response to that skewed strategy, from the villain's range as the GTO line narrows it.
 
 ## Running locally

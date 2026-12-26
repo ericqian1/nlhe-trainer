@@ -1,9 +1,13 @@
-// Fixed raise-sizing formulas, in $ at $1/$2 (1bb = $2).
+// Raise sizes. Amounts are $ at $1/$2 (1bb = $2) everywhere in the app; the
+// non-live formats (js/formats.js) use their own sizes and are shown in bb.
+// Live formulas:
 //   Open / iso  = 5bb + 1bb per limper
 //   3-bet       = (4 + callers) x open size
 //   4-bet       = (2.5 + 0.5 x callers) x 3-bet size
-//   5-bet       = all-in
+//   5-bet       = all-in, or 2.3 x the raise when more than 200bb deep
 //   Any raise that would leave under 25% of the stack behind goes all-in instead.
+
+import { formatOf, raiseSize, POSTFLOP_RANK, POSITIONS } from './formats.js';
 
 export const SB = 1;
 export const BB = 2;
@@ -16,8 +20,31 @@ export const snapAllIn = (to, maxTo) => (to < maxTo && maxTo - to < SNAP_SHARE *
 
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
+export const isLive = (format) => !format || formatOf(format).family === 'live';
+const cents = (x) => Math.round(x * 100) / 100;
+// An amount for display: "$12" in the live game, "2.5bb" in the other formats.
+export const amount = (dollars, format) => (isLive(format) ? `$${cents(dollars)}` : `${Math.round((dollars / BB) * 10) / 10}bb`);
+
+const RAISE_NAMES = ['Open', '3-bet', '4-bet', '5-bet', '6-bet', '7-bet'];
+
+// The size a format's charts were solved with.
+function formatRaise(ctx, format) {
+  const ip = !!ctx.raiserPos && POSTFLOP_RANK[ctx.idx] > POSTFLOP_RANK[POSITIONS.indexOf(ctx.raiserPos)];
+  const from = ctx.lastRaiseTo / BB;
+  const size = raiseSize(format, { level: ctx.level - 1, i: ctx.idx, limpers: ctx.limpers, callers: ctx.callers, from, ip });
+  const to = Math.min(cents(size * BB), ctx.maxTo);
+  const name = ctx.level === 1 && ctx.limpers ? 'Iso' : RAISE_NAMES[ctx.level - 1] || 'Re-raise';
+  let formula;
+  if (to >= ctx.maxTo) formula = `${name} = all-in (${amount(ctx.maxTo, format)})`;
+  else if (ctx.level === 1) formula = `${name} = ${amount(to, format)}`;
+  else formula = `${name} = ${Math.round((size / from) * 10) / 10} × ${amount(ctx.lastRaiseTo, format)} ${ip ? 'in' : 'out of'} position = ${amount(to, format)}`;
+  return { to: Math.max(to, ctx.minRaiseTo), formula, allIn: to >= ctx.maxTo };
+}
+
 // ctx comes from engine.getContext(). Returns the formula-correct "raise to" amount.
 export function targetRaise(ctx) {
+  const format = ctx.format ? formatOf(ctx.format) : null;
+  if (format && (!isLive(format) || (ctx.level > 3 && format.sizing.more))) return formatRaise(ctx, format);
   let to;
   let formula;
   if (ctx.level === 1) {

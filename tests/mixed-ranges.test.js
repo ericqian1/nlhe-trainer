@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { loadRanges, loadCharts, lookup, allCharts, chartFreqs, pickAction, CHART_VERSION, MIX_IN_RAISE } from '../js/profiles.js';
 import { parseWeightedRange } from '../js/cards.js';
-import { gradeDecision, evText, MIX_MIN, SMALL_MISTAKE_BB } from '../js/grade.js';
+import { gradeDecision, evText, MIX_MIN } from '../js/grade.js';
 
 const csv = fs.readFileSync(new URL('../data/ranges.csv', import.meta.url), 'utf8');
 let n = 0;
@@ -29,7 +29,7 @@ test('a hand weighted in raise and call folds the rest; over 1 is rejected', () 
 });
 
 loadCharts((f) => fs.readFileSync(new URL(`../${f}`, import.meta.url), 'utf8'));
-const ctx = (o) => ({ toCall: 2, canRaise: true, limpers: 0, callers: 0, ...o });
+const ctx = (o) => ({ chartVersion: 3, toCall: 2, canRaise: true, limpers: 0, callers: 0, ...o });
 const v2ctx = (o) => ctx({ chartVersion: 2, ...o });
 
 test('version 1 is the CSV as written; version 2 mixes the mix-ins', () => {
@@ -39,7 +39,7 @@ test('version 1 is the CSV as written; version 2 mixes the mix-ins', () => {
   assert.equal(v2.raise, MIX_IN_RAISE);
   assert.equal(v2.fold, 1 - MIX_IN_RAISE);
   assert.equal(chartFreqs(lookup('pro', { ...rfi, chartVersion: 2 }), 'A9s').raise, 1, 'top of a run stays pure');
-  assert.equal(CHART_VERSION, 3);
+  assert.equal(CHART_VERSION, 4);
 });
 
 test('3-bet bluffs mix with the stronger hand\'s action; 4-bet bluffs fold the rest', () => {
@@ -120,55 +120,6 @@ test('the loose call of a shove is only used after our 4-bet', () => {
 });
 
 const base = { level: 1, lastRaiseTo: 2, currentBet: 2, minRaiseTo: 4, maxTo: 200, stack: 200, pot: 3 };
-
-test('solved spots grade by EV loss', () => {
-  const c = ctx({ ...base, kind: 'rfi', pos: 'UTG' });
-  const aa = gradeDecision(c, 'AA', 'fold');
-  assert.ok(!aa.correct && aa.verdict === 'Mistake' && aa.best === 'raise');
-  assert.equal(aa.loss, aa.ev.raise - aa.ev.fold);
-  assert.match(evText(aa), /^Costs \d+\.\d\dbb \(\$\d+\.\d\d\) vs raise\.$/);
-  assert.equal(evText(gradeDecision(c, 'AA', 'raise', 10)), null, 'nothing to say about a clear, correct open');
-  const limp = gradeDecision(c, 'AA', 'call');
-  assert.ok(!limp.correct && limp.loss === null && /Not part/.test(evText(limp)));
-  // Every hand: correct exactly when within the margin, small mistakes up to SMALL_MISTAKE_BB.
-  let ties = 0;
-  for (const [k, row] of Object.entries(allCharts().pro['rfi.UTG'].ev)) {
-    const gap = Math.round((row[2] - row[0]) * 100) / 100;
-    const fold = gradeDecision(c, k, 'fold');
-    const open = gradeDecision(c, k, 'raise', 10);
-    assert.equal(fold.correct, gap <= 0.05 + 1e-9, k);
-    assert.equal(open.correct, gap >= -0.05 - 1e-9, k);
-    if (fold.correct && open.correct) {
-      ties++;
-      for (const g of [fold, open]) {
-        const text = evText(g) || '';
-        assert.match(text, g.close ? (g.proActs[0] === 'fold' ? /^Break-even at best/ : /^Within 0\.05bb/) : g.mixed ? /either is fine/ : /^$/);
-        assert.equal(g.mixed, Math.min(g.freqs.fold, g.freqs.raise) >= MIX_MIN - 1e-9, 'mixed means Pro plays both');
-      }
-      assert.equal(open.close, open.freq < MIX_MIN - 1e-9);
-    } else {
-      assert.equal((fold.correct ? open : fold).verdict, Math.abs(gap) <= SMALL_MISTAKE_BB + 1e-9 ? 'Small mistake' : 'Mistake', k);
-    }
-  }
-  assert.ok(ties > 0);
-  assert.match(evText(gradeDecision(c, 'K5o', 'raise', 60)), /EV is for the \$10 size; yours was \$60\./);
-  const g = gradeDecision({ ...c, chartVersion: 1 }, 'AA', 'fold');
-  assert.ok(g.ev, 'grading uses the current charts even for a v1 replay');
-});
-
-test('EVs against an unusual size, or with a hand Pro never holds here, are flagged', () => {
-  const c = ctx({ ...base, kind: 'vsOpen', level: 2, pos: 'BTN', raiserPos: 'CO', lastRaiseTo: 10, currentBet: 10, toCall: 10, minRaiseTo: 18, pot: 13 });
-  assert.equal(gradeDecision(c, 'AA', 'fold').sizeFaced, null);
-  const big = gradeDecision({ ...c, lastRaiseTo: 15, currentBet: 15, toCall: 15 }, 'AA', 'fold');
-  assert.deepEqual(big.sizeFaced, { bb: 7.5, assumed: 5 });
-  assert.match(evText(big), /Rough: solved against 5bb, not 7\.5bb, so play tighter/);
-  assert.match(evText(gradeDecision({ ...c, lastRaiseTo: 15, currentBet: 15, toCall: 15 }, 'AA', 'raise', 60)), /^Rough/, 'also when the choice is right');
-  const four = (to) => gradeDecision({ ...c, kind: 'vs4bet', level: 4, pos: 'BTN', raiserPos: 'BB', invested: true, maxTo: 400, lastRaiseTo: to, currentBet: to, toCall: to - 40 }, 'QQ', 'call');
-  assert.equal(evText(four(100)), null);
-  assert.match(evText(four(210)), /solved against 50bb, not 105bb/, 'also in a spot without EVs');
-  const g = gradeDecision(ctx({ ...base, kind: 'vs3bet', level: 3, pos: 'UTG', raiserPos: 'BTN', wasOpener: true, cleanHeadsUp: true, invested: true, lastRaiseTo: 40, currentBet: 40, toCall: 30, minRaiseTo: 70, pot: 53 }), '72o', 'fold');
-  assert.ok(g.offRange && g.correct && g.loss === null);
-});
 
 test('rule-based spots grade by frequency: any action taken at least MIX_MIN', () => {
   const c = ctx({ ...base, kind: 'vsOpen', level: 2, pos: 'BTN', raiserPos: 'CO', callers: 1, lastRaiseTo: 10, currentBet: 10, toCall: 10, minRaiseTo: 18, pot: 23 });

@@ -15,6 +15,7 @@
   --warn-bg: #fff4dc;
 
   --raise: #d9534f;
+  --jam: #8e2a4f;
   --call: #3f9b5b;
   --fold: #d9d7d0;
 
@@ -310,6 +311,8 @@ details summary { cursor: pointer; color: var(--muted); font-size: .88rem; margi
   overflow: hidden;
 }
 .cell.a-fold { background: var(--fold); color: var(--muted); }
+.cell.a-jam { background: var(--jam); color: #fff; }
+.cell.off { background: none; color: var(--muted); opacity: .45; }
 .cell.a-raise { background: var(--raise); color: #fff; }
 .cell.a-call { background: var(--call); color: #fff; }
 .cell.mixed { color: #fff; text-shadow: 0 0 2px rgba(0,0,0,.6); }
@@ -322,7 +325,10 @@ details summary { cursor: pointer; color: var(--muted); font-size: .88rem; margi
 /* ---- ranges screen ---- */
 
 .profile-tabs { margin-top: .6rem; }
-#range-desc > .unit-toggle { display: flex; margin: .5rem 0; }
+.format-picker { display: flex; flex-wrap: wrap; gap: .4rem 1.2rem; }
+.format-bar { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem 1.2rem; padding: .6rem .9rem; }
+#range-desc > .format-picker { margin: .6rem 0 .2rem; }
+#range-desc > .unit-toggle { align-items: center; display: flex; margin: .5rem 0; }
 #range-desc details p { margin: .3rem 0; }
 .profile-tabs button.active.prof-casual { background: var(--p-casual); border-color: var(--p-casual); color: #fff; }
 .profile-tabs button.active.prof-omc { background: var(--p-omc); border-color: var(--p-omc); color: #fff; }
