@@ -919,7 +919,7 @@ function postCard(f) {
     h('p', null, h('strong', null, 'GTO '), gto),
     d.ev ? h('p', null, lossLine(d, labels, d.chosen, node.locked)) : null,
     d.xev && xprof !== 'pro' ? h('p', null, h('strong', null, `vs ${PROFILES[xprof].label} `), xLine(d, d.chosen, labels, node.locked)) : null,
-    d.xev && xprof !== 'pro' && d.xbest !== d.best && !thinEdge(d) ? h('p', { class: 'small muted' }, `${PROFILES[xprof].label} gets here with: ${d.holds.map((x) => `${x.key} ${Math.round(x.share * 100)}%`).join(', ')}`) : null,
+    d.xev && xprof !== 'pro' && d.xbest !== d.best && !thinEdge(d) && d.holds.reduce((x, y) => x + y.share, 0) >= 0.5 ? h('p', { class: 'small muted' }, `${PROFILES[xprof].label} mostly gets here with: ${d.holds.map((x) => `${x.key} ${Math.round(x.share * 100)}%`).join(', ')}`) : null,
     h('details', null, h('summary', null, 'Your range here'),
       freqBar(rangeOf(f.snap), colors, labels, { hide }),
       freqLegend(rangeOf(f.snap), colors, labels, { hide }),
