@@ -11,13 +11,13 @@ Static, no-build, dependency-free web app (vanilla ES modules) for 9-handed $1/$
 - `npm run bank -- --plan plans/x.json [--dry-run]`: generate and solve scenarios into `data/bank/`. `-- --rebuild [--stale]` re-solves every bank file (or only those older than `js/bank.js#EXPORT_FORMAT`) from its stored scenario. Long builds: a commit message with `[bank-build plans/x.json]` runs `.github/workflows/bank.yml`.
 - `npm run eval -- build|run|score|add|spots`: trainer evals (does the coach steer correctly?).
 - `npm run check`: validate bank files, generated files and every path/symbol these context docs mention.
-- `node scripts/preflop.mjs solve --stack 100|200`: preflop solve into `data/preflop/pro-<depth>.csv`. `node scripts/calibrate.mjs run|fit`: fit its realization model to flop solves; full rounds run through `.github/workflows/calibrate.yml` (commit message with `[calibrate]`).
+- `node scripts/preflop.mjs solve --format cash-100` (or `all`; needs the Rust build): solve preflop charts into `data/preflop/charts/`; `show --format cash-100 [--spot rfi.BTN]` prints them. `node scripts/calibrate.mjs run|fit`: fit its postflop model to flop solves; full rounds run through `.github/workflows/calibrate.yml` (commit message with `[calibrate]`, or `[resolve]` to only refit and re-solve).
 
 ## Module map (js/)
 
-- Preflop: `js/engine.js` (9-handed hand sim), `js/profiles.js` (charts: solved Pro + range CSV, versions, lookup), `js/sizing.js`, `js/grade.js` (EV-loss grading), `js/preflop.js` (preflop CFR solver, realization model).
+- Preflop: `js/engine.js` (9-handed hand sim), `js/profiles.js` (charts: solved Pro + range CSV, versions, lookup), `js/sizing.js`, `js/grade.js` (EV-loss grading), `js/preflop.js` (preflop CFR solver, postflop model), `js/formats.js` (cash, live, MTT and bubble formats: stacks, antes, sizes), `js/icm.js` (bubble payouts), `js/charts.js` (solved chart files).
 - Solver: `js/solver.js` (DCFR flop→river, suit isomorphism, node locks), `js/bank.js` (solve + compact export/load, per-hand EVs), `js/solver-worker.js` / `js/solver-client.js` (Web Worker; the browser always runs JS).
-- Rust backend: `native/src/main.rs` runs the postflop iterations and exploitability for a tree that `js/native.js` serialises from a JS `Solver`; results load back into it, so queries and export stay in JS.
+- Rust backend: `native/src/main.rs` runs the postflop iterations and exploitability for a tree that `js/native.js` serialises from a JS `Solver`; results load back into it, so queries and export stay in JS. `native/src/bin/preflop.rs` does the same for the preflop solver (`js/preflop-native.js`).
 - Scenarios: `js/scenario.js` (seeded generator, ranges entering the flop), `js/taxonomy.js` (14 facet dimensions), `js/spec.js` (spec/plan schema), `js/coverage.js` (targets, gaps, suggestions).
 - Drills: `js/drill.js` (full-hand drill vs profile-skewed villain), `js/reps.js` (range reps + spaced repetition), `js/tendencies.js` (profile skews), UI in `js/drill-ui.js`, `js/solver-ui.js`, `js/grid.js`.
 - Donkey Test page: `donkey.html`, `js/donkey-ui.js`, `js/donkey-data.js` (52 questions, the test's likely key, dispute notes). The key is the old quiz's, not our solver's: never use it to grade or coach.

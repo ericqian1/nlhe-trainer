@@ -1,11 +1,15 @@
-// Preflop solver: tree shape, sizing, payoffs and a small convergence check.
+// Preflop solver: formats, tree shape, payoffs, ICM, the Rust backend, charts
+// and the calibration of the postflop model.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { runThreads } from '../scripts/preflop.mjs';
-import { dealFlops, mergeParts, targets, exploreCaller, exploreRanges, fitMatchups } from '../scripts/calibrate.mjs';
+import { loadTables } from '../scripts/preflop.mjs';
+import { dealFlops, mergeParts, targets, fitMatchups } from '../scripts/calibrate.mjs';
 import { mulberry32 } from '../js/scenario.js';
-import { comboCount } from '../js/cards.js';
-import { buildTree, PreflopSolver, POSITIONS, COMPAT, CLASSES, spotsFor, chartCells, realization, TERMS, termValues, handStrength, extractCharts, purify, INDIFFERENT_BB, pairOrder, REALIZATION } from '../js/preflop.js';
+import { FORMATS } from '../js/formats.js';
+import { icm, tableValue, ICM_BUBBLE } from '../js/icm.js';
+import { encodeCharts, decodeCharts } from '../js/charts.js';
+import { PreflopSolution, preflopNativeAvailable } from '../js/preflop-native.js';
+import { buildTree, PreflopSolver, POSITIONS, COMPAT, CLASSES, WEIGHTS, spotsFor, realization, TERMS, termValues, handStrength, extractCharts, purify, INDIFFERENT_BB, pairOrder, REALIZATION, payoffs, matchupShift, rangesAlong, CALIBRATION_LINES } from '../js/preflop.js';
 
 const idx = (k) => CLASSES.indexOf(k);
 let passed = 0;
@@ -13,6 +17,33 @@ const test = (name, fn) => {
   fn();
   passed++;
 };
+const near = (a, b, eps, msg = '') => assert.ok(Math.abs(a - b) <= eps, `${msg} ${a} vs ${b}`);
+
+const FOLD = 0, CALL = 1, RAISE = 2, JAM = 3;
+const child = (node, a) => {
+  const k = node.actions.indexOf(a);
+  assert.ok(k >= 0, `${POSITIONS[node.player]} has no action ${a} after ${JSON.stringify(node.hist)}`);
+  return node.children[k];
+};
+// Play named actions ('CO raise BB call'); everyone else folds.
+const play = (root, line) => {
+  const words = line.split(' ');
+  let n = root;
+  while (words.length) {
+    const [pos, act] = words;
+    if (POSITIONS[n.player] === pos) {
+      n = child(n, { fold: FOLD, call: CALL, raise: RAISE, jam: JAM }[act]);
+      words.splice(0, 2);
+    } else n = child(n, FOLD);
+  }
+  return n;
+};
+const foldOut = (n) => {
+  while (!n.terminal) n = n.actions.includes(FOLD) ? child(n, FOLD) : n.children[0];
+  return n;
+};
+const tree = Object.fromEntries(['live-100', 'live-400', 'cash-100', 'mtt-20', 'mtt-50', 'bubble-20'].map((id) => [id, buildTree(id)]));
+const tables = loadTables();
 
 test('card removal counts', () => {
   // A combo of AA leaves 1 AA combo and 2 AKs combos; 72o is untouched.
@@ -22,93 +53,136 @@ test('card removal counts', () => {
   assert.equal(COMPAT[idx('AKs') * 169 + idx('AKo')], 6);
 });
 
-const tree100 = buildTree(100);
-const tree200 = buildTree(200);
-const child = (node, a) => node.children[node.actions.indexOf(a)];
-const FOLD = 0, CALL = 1, RAISE = 2;
-// Fold to `pos`, returning its node.
-const foldTo = (tree, pos) => {
-  let n = tree.root;
-  while (POSITIONS[n.player] !== pos) n = child(n, FOLD);
-  return n;
-};
-const terminalOf = (n) => {
-  while (!n.terminal) n = n.children[0];
-  return n;
-};
+test('equity tables match published all-in equities', () => {
+  // Win and tie shares over all boards and suits.
+  const at = (a, b) => [tables.eq[idx(a) * 169 + idx(b)], tables.tie[idx(a) * 169 + idx(b)]];
+  near(at('AA', 'KK')[0], 0.8195, 0.0005, 'AA v KK');
+  near(at('AKs', 'QQ')[0], 0.4605, 0.0005, 'AKs v QQ');
+  near(at('AKo', '22')[0], 0.4735, 0.001, 'AKo v 22');
+  assert.ok(at('AKo', 'AKo')[1] > 0.95);
+  for (let i = 0; i < 169; i++) for (let j = 0; j < 169; j++) near(tables.eq[i * 169 + j] + tables.eq[j * 169 + i], 1, 2e-6);
+  // 3-way: AA against two random-ish hands wins about 73%, not the 0.8 of a heads-up pot.
+  const mw = tables.multiway[3];
+  const e = tables.eq[idx('AA') * 169 + idx('AKo')];
+  const f = tables.eq[idx('AA') * 169 + idx('88')];
+  const share = mw.prod * e * f + mw.sum * (e + f) + mw.own[idx('AA')];
+  assert.ok(share > 0.7 && share < 0.78, `AA v AKo v 88: ${share}`);
+});
 
-test('sizes follow js/sizing.js', () => {
-  const co = foldTo(tree100, 'CO');
-  assert.deepEqual(co.actions, [FOLD, RAISE]);
-  let n = child(co, RAISE); // CO opens 5bb
+test('live sizes follow js/sizing.js', () => {
+  const root = tree['live-100'].root;
+  let n = play(root, 'CO raise');
   while (POSITIONS[n.player] !== 'BB') n = child(n, FOLD);
-  assert.equal(n.toCall, 4); // BB has 1 in
-  n = child(n, RAISE); // BB 3-bets to 4 x 5 = 20
+  assert.equal(n.toCall, 4); // CO opens 5bb, BB has 1 in
+  n = child(n, RAISE); // to 4 x 5 = 20
   assert.equal(POSITIONS[n.player], 'CO');
   assert.equal(n.toCall, 15);
-  n = child(n, RAISE); // CO 4-bets to 2.5 x 20 = 50
+  n = child(n, RAISE); // to 2.5 x 20 = 50
   assert.equal(n.toCall, 30);
   assert.ok(!n.allin);
-  n = child(n, RAISE); // BB 5-bets all-in
+  n = child(n, RAISE); // all-in
   assert.ok(n.allin);
   assert.deepEqual(n.actions, [FOLD, CALL]);
   assert.equal(n.toCall, 50);
+  // 400bb: 5, 20, 50, 115, 265, then all-in.
+  assert.deepEqual([5, 20, 50, 115, 265, 400], ['CO raise', 'BB raise', 'CO raise', 'BB raise', 'CO raise', 'BB raise'].map((_, k, all) => play(tree['live-400'].root, all.slice(0, k + 1).join(' ')).bet));
 });
 
-test('SB limp, BB iso to 6bb, SB 3-bet to 24bb', () => {
-  const sb = foldTo(tree100, 'SB');
-  assert.deepEqual(sb.actions, [FOLD, CALL, RAISE]);
-  const bb = child(sb, CALL);
+test('SB limp, BB iso, SB re-raise', () => {
+  const bb = play(tree['live-100'].root, 'SB call');
   assert.deepEqual(bb.actions, [CALL, RAISE]);
-  assert.equal(terminalOf(child(bb, CALL)).pot, 2);
-  const sb2 = child(bb, RAISE);
-  assert.equal(sb2.toCall, 5);
-  assert.deepEqual(spotsFor(sb2).map((s) => s.id), ['vsLimpRaise.SB.BB']);
-  assert.equal(child(sb2, RAISE).toCall, 18); // 24 - 6
+  assert.equal(child(bb, CALL).pot, 2);
+  const sb = child(bb, RAISE);
+  assert.equal(sb.toCall, 5);
+  assert.deepEqual(spotsFor(sb), [{ id: 'vsLimpRaise.SB.BB', exact: true }]);
+  assert.equal(child(sb, RAISE).toCall, 18); // 24 - 6
 });
 
-test('single-raised pots are capped at 3 players', () => {
-  let n = child(tree100.root, RAISE); // UTG opens
-  n = child(n, CALL); // UTG+1 calls
-  n = child(n, CALL); // UTG+2 calls
+test('who may call', () => {
+  const root = tree['cash-100'].root;
+  let n = child(child(child(root, RAISE), CALL), CALL); // UTG opens, two calls
   assert.ok(!n.actions.includes(CALL), 'a fourth player cannot call');
-  assert.deepEqual(spotsFor(n).map((s) => s.id), ['vsOpen.IP_early']);
-});
-
-test('a player with money in can always call', () => {
-  for (const tree of [tree100, tree200]) {
-    for (const n of tree.nodes) {
-      if (n.vol && n.toCall > 0) assert.ok(n.actions.includes(CALL), JSON.stringify(n.hist));
+  while (POSITIONS[n.player] !== 'BB') n = child(n, FOLD);
+  assert.ok(n.actions.includes(CALL), 'except the BB, who closes the action');
+  // Players with money in may always call; at most 4 reach a showdown.
+  const walk = (x) => {
+    if (x.terminal) {
+      assert.ok(x.active.toString(2).replace(/0/g, '').length <= 4);
+      return;
     }
-  }
-  // CO opens, BTN calls, SB squeezes, CO calls: the BTN still has a call.
-  let n = child(child(child(foldTo(tree100, 'CO'), RAISE), CALL), RAISE);
-  n = child(child(n, FOLD), CALL);
-  assert.equal(POSITIONS[n.player], 'BTN');
-  assert.deepEqual(n.actions, [FOLD, CALL, RAISE]);
-  assert.equal(terminalOf(child(n, CALL)).active.toString(2).replace(/0/g, '').length, 3);
+    if (x.vol && x.toCall > 0) assert.ok(x.actions.includes(CALL), JSON.stringify(x.hist));
+    x.children.forEach(walk);
+  };
+  Object.values(tree).forEach((t) => walk(t.root));
+  // One cold call of a 3-bet, none of a 4-bet.
+  n = play(root, 'UTG raise CO raise BTN call');
+  assert.ok(!child(n, FOLD).terminal && !child(n, FOLD).actions.includes(CALL) || POSITIONS[n.player] !== 'SB');
+  n = play(root, 'UTG raise CO raise UTG raise');
+  assert.equal(POSITIONS[n.player], 'CO');
+  assert.equal(foldOut(n).active, 1); // UTG alone
 });
 
-test('cold players fold to a 4-bet', () => {
-  let n = child(tree100.root, RAISE); // UTG opens
-  n = child(n, RAISE); // UTG+1 3-bets
-  while (POSITIONS[n.player] !== 'UTG') n = n.actions.includes(FOLD) ? child(n, FOLD) : n.children[0];
-  n = child(n, RAISE); // UTG 4-bets: everyone else is out, UTG+1 to act
-  assert.equal(POSITIONS[n.player], 'UTG+1');
-  assert.equal(terminalOf(child(n, FOLD)).active, 1); // UTG alone
+test('short stacks can shove, and shoves can be called cold', () => {
+  const root = tree['mtt-20'].root;
+  assert.deepEqual(root.actions, [FOLD, RAISE, JAM]);
+  const n = child(root, JAM);
+  assert.ok(n.allin && n.actions.includes(CALL));
+  assert.deepEqual(spotsFor(n), [{ id: 'vsOpenJam.UTG+1.UTG', exact: true }]);
+  assert.ok(!tree['mtt-50'].root.actions.includes(JAM));
+  assert.ok(play(tree['mtt-50'].root, 'BTN raise').actions.includes(JAM));
 });
 
-test('200bb: the 5-bet is a 200bb shove', () => {
-  let n = foldTo(tree200, 'BTN');
-  n = child(n, RAISE);
-  n = child(n, RAISE); // SB 3-bets to 20
-  n = child(n, FOLD); // BB folds
-  n = child(n, RAISE); // BTN 4-bets to 50
-  n = child(n, RAISE); // SB shoves
-  assert.equal(n.toCall, 150);
+test('antes: the big blind has less to call with', () => {
+  const root = tree['mtt-20'].root;
+  const t = play(root, 'BTN jam BB call');
+  assert.ok(t.terminal);
+  assert.deepEqual([t.inv[6], t.inv[8], t.pot, t.spr], [19, 19, 39.5, 0]); // 19 + 19 + SB 0.5 + ante 1
+  const p = payoffs(FORMATS['mtt-20'], t);
+  assert.deepEqual([p.lose[6], p.lose[8], p.lose[7], p.lose[0]], [-19, -20, -0.5, 0]);
+  // Chips are conserved: the pot goes to someone.
+  near(p.lose.reduce((x, y) => x + y, 0) + p.gain[6], 0, 1e-9);
+  const walk = foldOut(play(root, 'BTN raise'));
+  near(payoffs(FORMATS['mtt-20'], walk).lose[6], 2.5, 1e-9); // blinds and ante
 });
 
-test('realization grows with SPR and vanishes all-in', () => {
+test('ICM: Malmuth-Harville by hand, and the bubble', () => {
+  // Every finishing order of a small field, one by one.
+  const brute = (s, prizes) => {
+    const out = s.map(() => 0);
+    const rec = (left, k, pr) => {
+      if (k >= prizes.length || !left.length) return;
+      const total = left.reduce((x, i) => x + s[i], 0);
+      for (const i of left) {
+        out[i] += (pr * s[i] * prizes[k]) / total;
+        rec(left.filter((j) => j !== i), k + 1, (pr * s[i]) / total);
+      }
+    };
+    rec(s.map((_, i) => i), 0, 1);
+    return out;
+  };
+  icm([5, 3, 2.5], 2, 2, [50, 30, 20]).forEach((x, i) => near(x, brute([5, 3, 2.5, 2, 2], [50, 30, 20])[i], 0.01));
+  const { prizes } = ICM_BUBBLE;
+  near(prizes.reduce((x, y) => x + y, 0), 1000, 1e-6, 'prize pool');
+  assert.equal(prizes.length, 150);
+  // Equal stacks: an equal share. Busting on the bubble pays nothing, and a
+  // double-up is worth much less than twice the stack.
+  const even = tableValue(new Array(9).fill(20), 20, ICM_BUBBLE);
+  near(even[0], 1000 / 151, 1e-6);
+  const up = tableValue([40, 0, ...new Array(7).fill(20)], 20, ICM_BUBBLE);
+  assert.equal(up[1], 0);
+  const factor = even[0] / (up[0] - even[0]);
+  assert.ok(factor > 1.5 && factor < 2, `bubble factor ${factor}`);
+  assert.ok(up[2] > even[0], 'everyone else gains when a player busts');
+  // The payoffs say the same: calling a shove risks more than it wins.
+  const t = play(tree['bubble-20'].root, 'BTN jam BB call');
+  const p = payoffs(FORMATS['bubble-20'], t);
+  assert.ok(-p.lose[8] > 1.4 * (p.lose[8] + p.gain[8]));
+  near(p.lose[8], -20, 1e-6); // a whole stack is 20 average big blinds
+  assert.ok(p.lose[0] > 0, 'UTG gains from the clash');
+  assert.ok(p.tie[8] > 0, 'a chop beats a coin flip');
+});
+
+test('the postflop model grows with SPR and vanishes all-in', () => {
   assert.ok(realization(0).every((c) => c === 0));
   assert.ok(realization(2)[0] < realization(10)[0]);
   // A fitted model lists its terms by name; a term it lacks counts as 0.
@@ -116,112 +190,80 @@ test('realization grows with SPR and vanishes all-in', () => {
   assert.deepEqual(c, TERMS.map((t) => (t === 'pair' ? 0.5 : 0)));
 });
 
-test('realization terms flip sign from the other side (zero-sum)', () => {
+test('its terms flip sign from the other side (zero-sum)', () => {
   const eq = new Float64Array(CLASSES.length ** 2).fill(0.5);
   const hs = handStrength(eq);
-  const [i, j] = [CLASSES.indexOf('KK'), CLASSES.indexOf('76s')];
-  const a = termValues(0.8, i, j, 1, 1, hs);
-  const b = termValues(0.2, j, i, -1, -1, hs);
+  const a = termValues(0.8, idx('KK'), idx('76s'), 1, 1, hs);
+  const b = termValues(0.2, idx('76s'), idx('KK'), -1, -1, hs);
   a.forEach((x, k) => assert.ok(Math.abs(x + b[k]) < 1e-12, TERMS[k]));
 });
 
-// Convergence and chart output on the real equity table (heads-up pots only
-// would be faster, but the full tree is still a few seconds per iteration).
-const eqFile = new URL('../data/preflop/equity.json', import.meta.url);
-const eq = Float64Array.from(JSON.parse(fs.readFileSync(eqFile, 'utf8')).equity);
-const solver = new PreflopSolver({ stack: 100, eq });
-const mean = (v) => v.reduce((x, y, h) => x + y * [6, 4, 12][CLASSES[h].length === 2 ? 0 : CLASSES[h][2] === 's' ? 1 : 2], 0) / 1326;
+const mean = (v) => v.reduce((x, y, h) => x + y * WEIGHTS[h], 0) / 1326;
 // Sum of every seat's value at a terminal in bb, with uneven ranges: each seat's
 // value weighted by its own range, per deal that gets there.
 const uneven = Array.from({ length: 9 }, (_, p) => Float64Array.from({ length: 169 }, (_, h) => ((h * 7 + p * 13) % 10) / 10));
-const total = (t, s = solver) => uneven.reduce((x, r, p) => x + mean(s.terminal(t, p, uneven).map((v, h) => v * r[h])), 0)
+const total = (s, t) => uneven.reduce((x, r, p) => x + mean(s.terminal(t, p, uneven).map((v, h) => v * r[h])), 0)
   / uneven.reduce((x, r) => x * mean(r), 1);
+const up = (g) => CLASSES.map((x) => (g.includes(x) ? 0.1 : 0));
+const fitted = {
+  ...REALIZATION,
+  matchups: { live: { oopEarly: [{ spr: 9, caller: up(['66', '77']), raiser: up(['KK', 'AA']) }], threeBetIp: [{ spr: 2, caller: up(['TT']), raiser: up(['AA']) }] } },
+};
+const plain = new PreflopSolver({ format: 'live-100', tables, allocate: false });
+const shifted = new PreflopSolver({ format: 'live-100', tables, model: fitted, allocate: false });
 
-test('zero-sum heads-up showdowns', () => {
-  // BTN opens, SB folds, BB calls: a heads-up showdown terminal.
-  let ts = child(foldTo({ root: solver.root }, 'BTN'), RAISE);
-  while (POSITIONS[ts.player] !== 'BB') ts = child(ts, FOLD);
-  ts = child(ts, CALL);
-  assert.ok(ts.terminal);
-  assert.equal(ts.aggr, 6);
-  assert.ok(Math.abs(total(ts)) < 1e-4, `sum ${total(ts)}`);
+test('showdowns are zero-sum', () => {
+  for (const s of [plain, shifted]) {
+    for (const line of ['BTN raise BB call', 'UTG raise BB call', 'BTN raise BB raise BTN call', 'SB call BB call']) near(total(s, foldOut(play(s.root, line))), 0, 1e-4, line);
+    // Card removal is pair by pair and the multiway share is a fit: only nearly zero (bb).
+    near(total(s, foldOut(play(s.root, 'CO raise BTN call BB call'))), 0, 0.4, '3-way');
+  }
   const reach = Array.from({ length: 9 }, () => new Float64Array(169).fill(1));
-  assert.ok(mean(solver.terminal(ts, 6, reach)) > mean(solver.terminal(ts, 8, reach)) + 0.5, 'in position with the initiative realizes more');
+  const t = play(plain.root, 'BTN raise BB call');
+  assert.ok(mean(plain.terminal(t, 6, reach)) > mean(plain.terminal(t, 8, reach)) + 0.5, 'in position with the initiative realizes more');
 });
 
-test('zero-sum 3-way showdowns', () => {
-  // CO opens, BTN calls, SB folds, BB calls.
-  let t = child(foldTo({ root: solver.root }, 'CO'), RAISE);
-  t = child(t, CALL);
-  t = child(t, FOLD);
-  t = child(t, CALL);
-  assert.ok(t.terminal);
-  assert.equal(t.active, (1 << 5) | (1 << 6) | (1 << 8));
-  // Card removal is applied pair by pair, so 3-way sums are only nearly zero (bb).
-  assert.ok(Math.abs(total(t)) < 0.01, `sum ${total(t)}`);
-});
-
-test('matchup corrections stay zero-sum and only touch heads-up single-raised and 3-bet pots', () => {
-  const up = (g) => CLASSES.map((x) => (g.includes(x) ? 0.1 : 0));
-  const model = { ...REALIZATION, matchups: { 100: { oopEarly: { caller: up(['66', '77']), raiser: up(['KK', 'AA']) }, threeBetIp: { caller: up(['TT']), raiser: up(['AA']) } }, 200: {} } };
-  const s2 = new PreflopSolver({ stack: 100, eq, model });
-  const flop = (root, opener, caller, extra) => {
-    let t = child(foldTo({ root }, opener), RAISE);
-    while (!t.terminal) t = child(t, [caller, extra].includes(POSITIONS[t.player]) ? CALL : FOLD);
-    return t;
-  };
+test('matchup corrections reach the pots they were measured in', () => {
   const reach = Array.from({ length: 9 }, () => new Float64Array(169).fill(1));
-  const gain = (opener, caller, h, extra) => {
-    const p = POSITIONS.indexOf(caller);
-    const [a, b] = [s2, solver].map((s) => s.terminal(flop(s.root, opener, caller, extra), p, reach)[CLASSES.indexOf(h)]);
+  const gain = (line, pos, h) => {
+    const [a, b] = [shifted, plain].map((s) => s.terminal(foldOut(play(s.root, line)), POSITIONS.indexOf(pos), reach)[idx(h)]);
     return a - b;
   };
   const pot = 10.5;
-  const full = gain('UTG', 'BB', '66');
+  const full = gain('UTG raise BB call', 'BB', '66');
   // +0.1 pot, less what it meets in KK-AA, scaled by the mass of the opponent's range.
-  assert.ok(full > 0.09 * pot * 0.9 && full < 0.1 * pot, `66 gains ${full}`);
-  assert.ok(Math.abs(gain('HJ', 'BB', '66') - full / 3) < 0.02, 'the HJ is two thirds of the way to the BTN');
-  assert.ok(gain('UTG', 'BB', 'K8o') < 0 && gain('UTG', 'BB', 'K8o') > -0.03, 'trash only loses to the big pairs');
-  assert.equal(gain('UTG', 'BTN', '77'), 0, 'no correction where nothing was fitted');
-  assert.equal(gain('UTG', 'BB', '77', 'BTN'), 0, '3-way pots are left alone');
-  const [sum, base] = [s2, solver].map((s) => total(flop(s.root, 'UTG', 'BB'), s));
-  assert.ok(Math.abs(sum - base) < 1e-9, `sum ${sum}, without corrections ${base}`);
-  // 3-bet pots: the opener calls the BB's 3-bet.
-  const threeBet = (root, opener, raiser) => {
-    let t = child(foldTo({ root }, opener), RAISE);
-    while (POSITIONS[t.player] !== raiser) t = child(t, FOLD);
-    t = child(t, RAISE);
-    while (!t.terminal) t = child(t, POSITIONS[t.player] === opener ? CALL : FOLD);
-    return t;
-  };
-  const gain3 = (opener, raiser, h) => {
-    const [a, b] = [s2, solver].map((s) => s.terminal(threeBet(s.root, opener, raiser), POSITIONS.indexOf(opener), reach)[CLASSES.indexOf(h)]);
-    return a - b;
-  };
-  assert.ok(gain3('BTN', 'BB', 'TT') > 3.5 && gain3('BTN', 'BB', 'TT') < 4.1, `TT gains ${gain3('BTN', 'BB', 'TT')}`);
-  assert.ok(Math.abs(gain3('LJ', 'BB', 'TT') - gain3('BTN', 'BB', 'TT') / 2) < 0.05, 'half for the LJ');
-  assert.equal(gain3('UTG', 'BB', 'TT'), 0, 'none for an UTG open, which was not measured');
-  assert.equal(gain3('CO', 'BTN', 'TT'), 0, 'none out of position, where nothing was fitted');
-  const [sum3, base3] = [s2, solver].map((s) => total(threeBet(s.root, 'BTN', 'BB'), s));
-  assert.ok(Math.abs(sum3 - base3) < 1e-9, `3-bet pots: sum ${sum3}, without corrections ${base3}`);
+  assert.ok(full > 0.09 * pot * 0.9 && full < 0.1 * pot + 1e-9, `66 gains ${full}`);
+  near(gain('HJ raise BB call', 'BB', '66'), full / 3, 0.02, 'the HJ is two thirds of the way to the BTN');
+  assert.ok(gain('UTG raise BB call', 'BB', 'K8o') < 0 && gain('UTG raise BB call', 'BB', 'K8o') > -0.03, 'trash only loses to the big pairs');
+  assert.equal(gain('UTG raise BTN call', 'BTN', '77'), 0, 'no correction where nothing was fitted');
+  assert.equal(gain('UTG raise BTN call BB call', 'BB', '77'), 0, '3-way pots are left alone');
+  assert.ok(gain('BTN raise BB raise BTN call', 'BTN', 'TT') > 3.5);
+  assert.equal(gain('UTG raise BB raise UTG call', 'UTG', 'TT'), 0, 'an UTG open was not measured');
+  // Between two measured SPRs the corrections are interpolated, below the lowest they fade.
+  const two = { matchups: { live: { sb: [{ spr: 4, caller: up(['66']), raiser: up([]) }, { spr: 16, caller: up([]), raiser: up([]) }] } } };
+  const at = (spr) => matchupShift(two, 7, 8, spr, 1, 'mtt')[0][idx('66')];
+  near(at(4), 0.1, 1e-12);
+  near(at(8), 0.05, 1e-12);
+  near(at(2), 0.05, 1e-12);
+  assert.equal(at(50), 0);
 });
 
 test('corrections share evidence between similar hands only', () => {
-  // One 24-flop file where the BB's 88 and 66 win 0.1 pot more than the formula, 77 is not measured.
+  // One 200-flop file where the BB's 88 and 66 win 0.1 pot more than the formula, 77 is not measured.
   const range = (ks) => CLASSES.map((k) => (ks.includes(k) ? 1 : 0));
   const players = [{ range: range(['66', '88', 'K9s']) }, { range: range(['AA', 'AKs', 'QQ']) }];
-  const rows = [['66', 0.1], ['88', 0.1], ['K9s', 0]].map(([k, y]) => ({ p: 0, a: -1, c: CLASSES.indexOf(k), x: [0], y }));
-  const cal = { file: 'x', weight: 1, cal: { line: 'srp-utg-bb', depth: 100, players, flops: new Array(200) }, rows, t: { y: rows.map((r) => r.y), w: rows.map(() => 1) } };
+  const rows = [['66', 0.1], ['88', 0.1], ['K9s', 0]].map(([k, y]) => ({ p: 0, a: -1, up: false, c: idx(k), x: [0], y }));
+  const cal = { file: 'x', weight: 1, cal: { line: 'srp-utg-bb', format: 'live-100', spr: 9, players, flops: new Array(200) }, rows, t: { y: rows.map((r) => r.y), w: rows.map(() => 1) } };
   const m = fitMatchups([cal], [0]);
-  const at = (k) => m[100].oopEarly.caller[CLASSES.indexOf(k)];
+  const at = (k) => m.live.oopEarly[0].caller[idx(k)];
   assert.ok(at('77') > 0.8 * at('66') && at('77') > 0.8 * at('88'), 'an unmeasured pair follows its neighbours');
-  assert.ok(at('22') < at('66') && at('AA') < 0.5 * at('88'), 'distant pairs less');
-  assert.equal(at('72o') === 0 || Math.abs(at('72o')) < 0.02, true, 'trash stays put');
-  assert.deepEqual(Object.keys(m[200]), ['oopEarly']);
+  assert.ok(at('22') < at('66') && at('AA') < 0.6 * at('88'), 'distant pairs less');
+  assert.ok(Math.abs(at('72o')) < 0.02, 'trash stays put');
+  assert.deepEqual(Object.keys(m), ['live']);
 });
 
 test('pairs out of order are reported', () => {
-  const spots = { a: { 22: [0, 0.2, null], 33: [0, 0.6, null], 99: [0, -0.1, 0.1], AA: [0, 5, 6] }, b: { 22: [-1, 0, null], 33: [-1, -0.1, null] } };
+  const spots = { a: { 22: [0, 0.2], 33: [0, 0.6], 99: [0, -0.1, 0.1], AA: [0, 5, 6] }, b: { 22: [-1, 0], 33: [-1, -0.1] } };
   assert.deepEqual(pairOrder(spots).map((x) => [x.id, x.hand, x.than]), [['a', '99', '33']]);
 });
 
@@ -229,16 +271,6 @@ test('calibration joins the parts of one deal', () => {
   const cal = (x, flop) => ({ players: [{ range: [x] }, { range: [1] }], flops: [flop] });
   const got = mergeParts([{ file: '100-a.s9.p0.json', cal: cal(1, 'x') }, { file: '100-a.s9.p1.json', cal: cal(1, 'y') }, { file: '100-a.s9.p2.json', cal: cal(0.5, 'z') }, { file: '100-b.s9.json', cal: cal(1, 'w') }]);
   assert.deepEqual(got.map((c) => [c.file, c.cal.flops.join('')]), [['100-a.s9.json', 'xy'], ['100-a.s9.p2.json', 'z'], ['100-b.s9.json', 'w']]);
-});
-
-test('calibration also measures borderline opens', () => {
-  const L = { players: ['BB', 'UTG'], ranges: [new Array(169).fill(0), CLASSES.map((k) => (k === 'AA' ? 1 : 0))] };
-  const { ranges } = exploreRanges('srp-utg-bb', L);
-  const at = (p, k) => ranges[p][CLASSES.indexOf(k)];
-  assert.equal(at(1, 'AA'), 1);
-  for (const k of ['99', '77', 'ATs', 'AJo']) assert.equal(at(1, k), 0.25, k);
-  assert.equal(at(1, '72o'), 0);
-  assert.ok(at(0, '77') >= 0.5);
 });
 
 test('calibration flops balance ranks and replay from their seed', () => {
@@ -251,7 +283,7 @@ test('calibration flops balance ranks and replay from their seed', () => {
 });
 
 test('pair targets use the exact odds of flopping a set', () => {
-  const c = CLASSES.indexOf('55');
+  const c = idx('55');
   const flop = (board, gap) => {
     const z = () => ({ W: new Float64Array(169), R: new Float64Array(169) });
     const f = { board, players: [z(), z()] };
@@ -267,81 +299,78 @@ test('pair targets use the exact odds of flopping a set', () => {
   assert.equal(targets(rows, [miss]).w[0], 0, 'no target without both kinds');
 });
 
-test('calibration always measures a calling range', () => {
-  const none = new Array(169).fill(0);
-  const L = exploreCaller('srp-btn-bb', { players: ['BB', 'BTN'], ranges: [none, none] });
-  const width = (r) => r.reduce((s, x, h) => s + x * comboCount(CLASSES[h]), 0) / 1326;
-  assert.ok(width(L.ranges[0]) > 0.02, `caller ${width(L.ranges[0])}`);
-  assert.equal(width(L.ranges[1]), 0, 'the raiser is left alone');
-});
-
-test('charts carry action EVs and purify hands that are not indifferent', () => {
-  // Solved on 3 threads: the result must be the serial one, to the last bit.
-  const init = { stack: 100, eq, model: REALIZATION, buffer: new SharedArrayBuffer(PreflopSolver.bufferSize(100)) };
-  const threaded = new PreflopSolver(init);
-  runThreads(threaded, init, 3, 2);
-  solver.run(2);
-  solver.nodes.forEach((n, i) => {
-    assert.deepEqual(threaded.nodes[i].regret, n.regret);
-    assert.deepEqual(threaded.nodes[i].sum, n.sum);
-  });
-  const charts = extractCharts(solver);
-  const utg = charts['rfi.UTG'].hands;
-  assert.equal(utg.AA.ev.fold, 0, 'UTG folds for free');
-  assert.equal(utg.AA.ev.call, null, 'no limping outside the SB');
-  assert.ok(utg.AA.ev.raise > 1, `AA open EV ${utg.AA.ev.raise}`);
-  for (const [k, f] of Object.entries(utg)) {
-    if (f.mixed) {
-      assert.ok(Math.abs(f.ev.raise - f.ev.fold) <= INDIFFERENT_BB, k);
-    } else {
-      assert.equal(f.raise, f.ev.raise > f.ev.fold ? 1 : 0, k);
-    }
-  }
-});
-
-test('action EVs assume the hand is played well afterwards', () => {
-  // BTN flats a CO open, then (after a squeeze) its stored average strategy
-  // folds everything: the EV of the flat must not depend on that.
-  let node = solver.root;
-  const step = (a) => (node = node.children[node.actions.indexOf(a)]);
-  while (POSITIONS[node.player] !== 'CO') step(0);
-  step(2);
-  const btn = node;
-  assert.equal(POSITIONS[btn.player], 'BTN');
-  const call = btn.actions.indexOf(1);
-  const before = solver.actionValues().get(btn)[call].slice();
-  const saved = [];
-  let folds = 0;
-  const spoil = (n) => {
-    if (n.terminal) return;
-    if (n.player === btn.player) {
-      saved.push([n, n.sum]);
-      n.sum = new Float64Array(n.sum.length);
-      n.sum.fill(1, 0, 169); // action 0 is the fold
-      folds++;
-    }
-    n.children.forEach(spoil);
-  };
-  spoil(btn.children[call]);
-  assert.ok(folds > 0);
-  const after = solver.actionValues().get(btn)[call];
-  for (const [n, s] of saved) n.sum = s;
-  assert.deepEqual(after, before);
-});
-
 test('purify keeps only actions within the margin', () => {
-  const p = (ev, mix) => { const { raise, call, fold, mixed } = purify(ev, mix, 0.05); return [raise, call, fold, mixed].map((x) => (typeof x === 'number' ? +x.toFixed(6) : x)); };
-  assert.deepEqual(p({ fold: 0, call: null, raise: 0.05 }, { raise: 0.3, call: 0, fold: 0.7 }), [0.3, 0, 0.7, true]);
-  assert.deepEqual(p({ fold: 0, call: null, raise: 0.06 }, { raise: 0.3, call: 0, fold: 0.7 }), [1, 0, 0, false]);
-  assert.deepEqual(p({ fold: 0, call: 0.5, raise: 0.52 }, { raise: 0.2, call: 0.6, fold: 0.2 }), [0.25, 0.75, 0, true]);
-  assert.deepEqual(p({ fold: 0, call: 0.5, raise: 0.9 }, { raise: 0, call: 1, fold: 0 }), [1, 0, 0, false]);
+  const p = (ev, mix) => purify(ev, mix, 0.05).map((x) => +x.toFixed(6));
+  assert.deepEqual(p([0, 0.05], [0.7, 0.3]), [0.7, 0.3]);
+  assert.deepEqual(p([0, 0.06], [0.7, 0.3]), [0, 1]);
+  assert.deepEqual(p([0, 0.5, 0.52], [0.2, 0.6, 0.2]), [0, 0.75, 0.25]);
+  assert.deepEqual(p([0, 0.5, 0.9], [0, 1, 0]), [0, 0, 1]);
 });
 
-test('chart cells round and never exceed 1', () => {
-  const cells = chartCells({ AA: { raise: 0.996, call: 0.004 }, A5s: { raise: 0.554, call: 0.448 }, '72o': { raise: 0.004, call: 0 } });
-  assert.equal(cells.raise, 'AA A5s:0.55');
-  assert.equal(cells.call, 'A5s:0.45');
-});
-
-console.log(`preflop: ${passed} tests passed`);
-
+// Everything below solves with the Rust backend.
+if (!preflopNativeAvailable()) {
+  console.log(`preflop: ${passed} tests passed; the Rust backend is not built (npm run build:native), so its tests were skipped`);
+} else {
+  const solved = new PreflopSolution({ format: 'mtt-20', tables }).solve({ iterations: 60, every: 60, quiet: true });
+  test('the Rust backend plays the JavaScript solver\'s iterations', () => {
+    for (const format of ['live-100', 'bubble-20']) {
+      const js = new PreflopSolver({ format, tables });
+      const rust = new PreflopSolution({ format, tables, model: REALIZATION }).solve({ iterations: 1, every: 1, threads: 3, quiet: true });
+      js.run(1);
+      let off = 0;
+      let n = 0;
+      js.nodes.forEach((node, i) => {
+        const [a, b] = [js.average(node), rust.average(rust.nodes[i])];
+        a.forEach((x, k) => { n++; off += Math.abs(x - b[k]) > 1e-3; });
+      });
+      assert.ok(off / n < 1e-4, `${format}: ${off} of ${n} frequencies differ`); // 32-bit floats flip a few exact ties
+    }
+  });
+  test('threads do not change the result', () => {
+    const [a, b] = [1, 4].map((threads) => new PreflopSolution({ format: 'mtt-20', tables }).solve({ iterations: 4, every: 4, threads, quiet: true }));
+    a.nodes.forEach((node, i) => assert.deepEqual(node.sum, b.nodes[i].sum));
+  });
+  test('solves converge', () => {
+    const worst = Math.max(...solved.gains.map((g) => g.gain));
+    assert.ok(worst >= -1e-6 && worst < 0.02, `a best response gains ${worst} bb`);
+  });
+  const charts = extractCharts(solved);
+  test('charts carry action EVs and drop actions that lose more than the margin', () => {
+    const utg = charts['rfi.UTG'];
+    assert.deepEqual([utg.acts, utg.to, utg.exact], [['fold', 'raise', 'jam'], 2, true]);
+    assert.ok(Math.abs(utg.hands.AA.ev[0]) < 1e-6, 'UTG folds for free');
+    assert.ok(utg.hands.AA.ev[1] > 1, `AA open EV ${utg.hands.AA.ev[1]}`);
+    assert.ok(utg.hands['72o'].f[0] === 1);
+    for (const c of Object.values(charts)) {
+      for (const x of Object.values(c.hands)) {
+        near(x.f.reduce((a, b) => a + b, 0), 1, 1e-6);
+        if (x.ev) x.f.forEach((f, k) => assert.ok(f === 0 || x.ev[k] >= Math.max(...x.ev) - INDIFFERENT_BB - 1e-6));
+      }
+    }
+  });
+  test('charts survive the trip to disk', () => {
+    const back = decodeCharts(JSON.parse(JSON.stringify(encodeCharts(charts, { id: 'mtt-20' }))));
+    assert.deepEqual(Object.keys(back.spots), Object.keys(charts));
+    for (const [id, c] of Object.entries(charts)) {
+      assert.deepEqual([back.spots[id].acts, back.spots[id].exact], [c.acts, c.exact]);
+      assert.deepEqual(Object.keys(back.spots[id].hands), Object.keys(c.hands));
+      for (const [k, x] of Object.entries(c.hands)) {
+        const y = back.spots[id].hands[k];
+        near(y.f.reduce((a, b) => a + b, 0), 1, 1e-9);
+        x.f.forEach((f, a) => near(f, y.f[a], 1 / 255));
+        if (x.ev) x.ev.forEach((e, a) => near(e, y.ev[a], 0.0051));
+      }
+    }
+  });
+  test('calibration ranges follow the line and include near misses', () => {
+    const width = (r) => r.reduce((s, x, h) => s + x * WEIGHTS[h], 0) / 1326;
+    const line = CALIBRATION_LINES['srp-btn-bb'];
+    const [as, wide] = [false, true].map((explore) => rangesAlong(solved, line, { explore }));
+    assert.deepEqual(as.players, ['BB', 'BTN']);
+    near(as.pot, 5.5, 1e-9); // 2 + 2 + SB 0.5 + ante 1
+    assert.ok(width(as.ranges[1]) > 0.2 && width(as.ranges[0]) > 0.3);
+    for (const p of [0, 1]) assert.ok(width(wide.ranges[p]) > width(as.ranges[p]));
+    assert.equal(rangesAlong(solved, CALIBRATION_LINES['4bp-btn-sb']), null, 'no flop after a 20bb 4-bet');
+  });
+  console.log(`preflop: ${passed} tests passed`);
+}

@@ -1,181 +1,174 @@
 #!/usr/bin/env node
-// Preflop solver CLI.
-//   node scripts/preflop.mjs equity [--trials N]      build data/preflop/equity.json (seeded)
-//   node scripts/preflop.mjs solve --stack 100 [--iters N] [--threads N] [--out file]
-//       writes data/preflop/pro-<stack>.csv (charts), ev-<stack>.json (EV per action)
-//       and lines-<stack>.json (ranges entering the calibration flops); --iters
-//       defaults to DEFAULT_ITERS (1000).
-//   node scripts/preflop.mjs margin
-//       re-applies INDIFFERENT_BB to the charts on disk from their stored EVs,
-//       without re-solving (only to the same or a smaller margin).
+// Preflop solver CLI (needs the Rust backend: npm run build:native).
+//   node scripts/preflop.mjs equity
+//       builds data/preflop/equity.json: exact all-in equities of the 169 hand
+//       classes, and the fitted 3- and 4-way shares (js/preflop.js#equityTables).
+//   node scripts/preflop.mjs solve --format cash-100[,mtt-20,...|all] [--iters N] [--target bb] [--lines-only]
+//       writes data/preflop/charts/<format>.json (js/charts.js reads it) and
+//       data/preflop/lines/<format>.json (ranges entering the calibration flops).
+//   node scripts/preflop.mjs show --format cash-100 [--spot rfi.BTN]
+//       prints the range widths of a solved format, or one chart.
 import fs from 'node:fs';
-import path from 'node:path';
 import os from 'node:os';
+import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { Worker, parentPort, workerData } from 'node:worker_threads';
-import { equityTable, PreflopSolver, N_CLASSES, CLASSES, extractCharts, chartCells, purify, INDIFFERENT_BB, REALIZATION, CALIBRATION_LINES, rangesAlong, pairOrder } from '../js/preflop.js';
-import { comboCount } from '../js/cards.js';
-import { mulberry32 } from '../js/scenario.js';
-import { parseWeightedRange } from '../js/cards.js';
+import { N_CLASSES, CLASSES, WEIGHTS, extractCharts, REALIZATION, CALIBRATION_LINES, rangesAlong, pairOrder, INDIFFERENT_BB, handStrength, equityTables, POSITIONS } from '../js/preflop.js';
+import { PreflopSolution, runPreflopBin, readF64 } from '../js/preflop-native.js';
+import { FORMATS } from '../js/formats.js';
+import { encodeCharts, decodeCharts } from '../js/charts.js';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const dir = path.join(root, 'data', 'preflop');
 const EQUITY_FILE = path.join(dir, 'equity.json');
 export const MODEL_FILE = path.join(dir, 'realization.json');
-// The fitted realization model if there is one, else the default guess.
-export const DEFAULT_ITERS = { 100: 1000, 200: 1000 };
+// The fitted postflop model if there is one, else the default guess.
 export const loadModel = () => (fs.existsSync(MODEL_FILE) ? JSON.parse(fs.readFileSync(MODEL_FILE, 'utf8')).model : REALIZATION);
-export const EQUITY_SEED = 20261210;
-
-const marginLine = (stack) => `# Actions within ${INDIFFERENT_BB} bb of a hand's best action keep the solver's mix; worse ones are dropped. EVs per action: ev-${stack}.json.`;
+export const loadTables = () => equityTables(JSON.parse(fs.readFileSync(EQUITY_FILE, 'utf8')));
+export const chartFile = (id) => path.join(dir, 'charts', `${id}.json`);
+export const linesFile = (id) => path.join(dir, 'lines', `${id}.json`);
+export const DEFAULT_ITERS = 2000;
+const TARGET = 0.0005; // bb per hand: stop once no seat gains more (0.05 bb/100)
 
 const arg = (name, def) => {
   const i = process.argv.indexOf(`--${name}`);
   return i > 0 ? process.argv[i + 1] : def;
 };
+const N = N_CLASSES;
+const round = (x, d) => Math.round(x * 10 ** d) / 10 ** d;
 
-// Solver threads share the regrets and take turns at the subtrees of one
-// player's pass (PreflopSolver.solveCuts); Atomics keep them in step. ctl:
-const [GO, NEXT, DONE, PLAYER] = [0, 1, 2, 3]; // pass number, next subtree, threads finished, player (-1 = stop)
-const takeNext = (ctl) => () => Atomics.add(ctl, NEXT, 1);
+// ---- equity tables ---------------------------------------------------------------------
 
-// Runs `iters` iterations of solver `s` (built on `buffer`) on `threads` threads.
-// The result does not depend on the number of threads.
-export function runThreads(s, init, threads, iters, onIteration) {
-  const ctl = new Int32Array(new SharedArrayBuffer(16));
-  const workers = Array.from({ length: threads - 1 }, () => new Worker(fileURLToPath(import.meta.url), { workerData: { solve: init, ctl } }));
-  s.run(iters, onIteration, (p) => {
-    Atomics.store(ctl, PLAYER, p);
-    Atomics.store(ctl, NEXT, 0);
-    Atomics.store(ctl, DONE, 0);
-    Atomics.add(ctl, GO, 1);
-    Atomics.notify(ctl, GO);
-    s.solveCuts(p, takeNext(ctl));
-    for (let n = Atomics.load(ctl, DONE); n < workers.length; n = Atomics.load(ctl, DONE)) {
-      if (Atomics.wait(ctl, DONE, n, 600000) === 'timed-out') throw new Error('a solver thread stopped');
+function solveLinear(A) {
+  const k = A.length;
+  for (let c = 0; c < k; c++) {
+    let piv = c;
+    for (let r = c + 1; r < k; r++) if (Math.abs(A[r][c]) > Math.abs(A[piv][c])) piv = r;
+    [A[c], A[piv]] = [A[piv], A[c]];
+    for (let r = 0; r < k; r++) {
+      if (r === c || !A[r][c]) continue;
+      const f = A[r][c] / A[c][c];
+      for (let j = c; j <= k; j++) A[r][j] -= f * A[c][j];
     }
-    s.finishPass(p);
-  });
-  Atomics.store(ctl, PLAYER, -1);
-  Atomics.add(ctl, GO, 1);
-  Atomics.notify(ctl, GO);
-}
-
-function solverThread({ solve, ctl }) {
-  const s = new PreflopSolver(solve);
-  for (let pass = 1; ; pass++) {
-    while (Atomics.load(ctl, GO) < pass) Atomics.wait(ctl, GO, pass - 1);
-    const p = Atomics.load(ctl, PLAYER);
-    if (p < 0) return;
-    s.iterations = Math.floor((pass - 1) / 9); // sets the discounts; one pass per player
-    s.solveCuts(p, takeNext(ctl));
-    Atomics.add(ctl, DONE, 1);
-    Atomics.notify(ctl, DONE);
   }
+  return A.map((row, i) => row[k] / row[i]);
 }
 
-// Each equity worker builds the table for its own seed; rows are averaged so the
-// result depends only on the seed and the worker count, both stored.
-if (workerData?.solve) {
-  solverThread(workerData);
-} else if (workerData?.trials) {
-  const eq = equityTable(mulberry32(workerData.seed), workerData.trials);
-  parentPort.postMessage(eq);
-} else if (path.resolve(process.argv[1] || '') === fileURLToPath(import.meta.url)) {
-  const cmd = process.argv[2];
-  if (cmd === 'equity') {
-    const trials = +arg('trials', 20000);
-    const workers = +arg('workers', Math.min(16, os.cpus().length));
-    const per = Math.ceil(trials / workers);
-    const t = Date.now();
-    const parts = await Promise.all(Array.from({ length: workers }, (_, w) => new Promise((res, rej) => {
-      const wk = new Worker(fileURLToPath(import.meta.url), { workerData: { seed: EQUITY_SEED + w, trials: per } });
-      wk.on('message', res);
-      wk.on('error', rej);
-    })));
-    const eq = new Float64Array(N_CLASSES * N_CLASSES);
-    for (const p of parts) for (let k = 0; k < eq.length; k++) eq[k] += p[k] / parts.length;
-    fs.mkdirSync(dir, { recursive: true });
-    fs.writeFileSync(EQUITY_FILE, JSON.stringify({
-      seed: EQUITY_SEED, workers, trialsPerPair: per * workers, classes: CLASSES,
-      equity: Array.from(eq, (x) => Math.round(x * 1e4) / 1e4),
-    }) + '\n');
-    console.log(`wrote ${path.relative(root, EQUITY_FILE)} in ${((Date.now() - t) / 1000).toFixed(0)} s`);
-  } else if (cmd === 'solve') {
-    const stack = +arg('stack', 100);
-    // 400 iterations left a seat 2 bb/100 exploitable at 100bb and 18 at 200bb.
-    const iters = +arg('iters', DEFAULT_ITERS[stack] || 1000);
-    const eq = Float64Array.from(JSON.parse(fs.readFileSync(EQUITY_FILE, 'utf8')).equity);
-    const t = Date.now();
-    const model = loadModel();
-    const threads = Math.max(1, +arg('threads', os.cpus().length));
-    const init = { stack, eq, model, buffer: new SharedArrayBuffer(PreflopSolver.bufferSize(stack)) };
-    const s = new PreflopSolver(init);
-    console.log(`${stack}bb: ${s.nodes.length} decision nodes, ${threads} threads; realization model: ${model.source}`);
-    const every = +arg('report', 50);
-    runThreads(s, init, threads, iters, (i) => {
-      if (i % 10 === 0) console.log(`  it ${i} (${((Date.now() - t) / 1000).toFixed(0)} s)`);
-      if (i % every === 0) {
-        const ex = s.exploitability();
-        console.log('  ' + ex.map((e) => `${e.pos} ${(e.value * 100).toFixed(1)}/${(e.gain * 100).toFixed(2)}`).join('  ') + '  (value/BR gain, bb/100)');
+// Fit the n-way all-in share on sampled deals, weighted towards hands that get
+// this far: a class at the 35th percentile counts half.
+function fitMultiway(rows, n, eq) {
+  const hs = handStrength(eq);
+  const order = [...CLASSES.keys()].sort((a, b) => hs[b] - hs[a]);
+  const weight = new Float64Array(N);
+  let seen = 0;
+  for (const h of order) {
+    seen += WEIGHTS[h] / 1326;
+    weight[h] = 1 / (1 + (seen / 0.35) ** 3);
+  }
+  const K = 2 + N;
+  const A = Array.from({ length: K }, () => new Float64Array(K + 1));
+  for (let k = 0; k < rows.length; k += 2 * n) {
+    let w = 1;
+    for (let p = 0; p < n; p++) w *= weight[rows[k + p]];
+    if (w < 1e-3) continue;
+    for (let p = 0; p < n; p++) {
+      let prod = 1;
+      let sum = 0;
+      for (let o = 0; o < n; o++) {
+        if (o === p) continue;
+        const e = eq[rows[k + p] * N + rows[k + o]];
+        prod *= e;
+        sum += e;
       }
-    });
-    const ex = s.exploitability();
-    const charts = extractCharts(s);
-    const rows = Object.entries(charts).sort(([a], [b]) => a.localeCompare(b));
-    const share = (hands, col) => Object.entries(hands).reduce((x, [k, f]) => x + f[col] * comboCount(k), 0) / 13.26;
-    const mixedShare = (hands) => Object.entries(hands).reduce((x, [k, f]) => x + (f.mixed ? comboCount(k) : 0), 0) / 13.26;
-    for (const [id, c] of rows) console.log(`  ${id.padEnd(22)} raise ${share(c.hands, 'raise').toFixed(1).padStart(5)}%  call ${share(c.hands, 'call').toFixed(1).padStart(5)}%  indifferent ${mixedShare(c.hands).toFixed(1).padStart(5)}%`);
-    const out = arg('out', path.join(dir, `pro-${stack}.csv`));
-    const lines = [
-      `# Solved Pro charts, ${stack}bb, by scripts/preflop.mjs (js/preflop.js). Generated: do not hand-edit.`,
-      `# Realization model: ${model.source}`,
-      `# ${s.iterations} iterations; best-response gain per seat (bb/100): ${ex.map((e) => `${e.pos} ${(e.gain * 100).toFixed(2)}`).join(', ')}`,
-      marginLine(stack),
-      'profile,spot,raise,call,raise_or_call,raise_or_fold,call_or_fold',
-      ...rows.map(([id, c]) => { const { raise, call } = chartCells(c.hands); return `pro,${id},${raise},${call},,,`; }),
-    ];
-    fs.writeFileSync(out, lines.join('\n') + '\n');
-    console.log(`wrote ${path.relative(root, out)}`);
-    // EV of each action per spot and hand (bb per hand dealt, from the start of
-    // the hand), for grading by EV loss and for judging calibration rounds.
-    const evs = Object.fromEntries(rows.map(([id, c]) => [id, Object.fromEntries(Object.entries(c.hands).map(([k, f]) => [k, ['fold', 'call', 'raise'].map((a) => f.ev[a])]))]));
-    for (const x of pairOrder(evs)) console.log(`  OUT OF ORDER ${x.id}: ${x.hand} is worth ${x.by.toFixed(2)}bb less than ${x.than}`);
-    const evFile = out.replace(/pro-(\d+)\.csv$/, 'ev-$1.json');
-    if (evFile !== out) {
-      fs.writeFileSync(evFile, JSON.stringify({ format: 1, stack, model: model.source, iterations: s.iterations, indifferentBb: INDIFFERENT_BB, actions: ['fold', 'call', 'raise'], spots: evs }) + '\n');
-      console.log(`wrote ${path.relative(root, evFile)}`);
+      const at = [[0, prod], [1, sum], [2 + rows[k + p], 1]];
+      for (const [i, x] of at) {
+        A[i][K] += w * x * rows[k + n + p];
+        for (const [j, z] of at) A[i][j] += w * x * z;
+      }
     }
-    // Ranges entering the flop along the calibration lines (scripts/calibrate.mjs).
-    const flopLines = Object.fromEntries(Object.entries(CALIBRATION_LINES).map(([name, steps]) => [name, rangesAlong(s, steps)]));
-    const linesFile = path.join(dir, `lines-${stack}.json`);
-    fs.writeFileSync(linesFile, JSON.stringify({ stack, model: model.source, iterations: s.iterations, lines: flopLines }) + '\n');
-    console.log(`wrote ${path.relative(root, linesFile)}`);
-  } else if (cmd === 'margin') {
-    for (const stack of [100, 200]) {
-      const csvFile = path.join(dir, `pro-${stack}.csv`);
-      const evFile = path.join(dir, `ev-${stack}.json`);
-      const ev = JSON.parse(fs.readFileSync(evFile, 'utf8'));
-      if (INDIFFERENT_BB > ev.indifferentBb) throw new Error(`${stack}bb charts were written with a ${ev.indifferentBb} bb margin: widening it needs a solve`);
-      const out = fs.readFileSync(csvFile, 'utf8').split(/\r?\n/).map((line) => {
-        if (/^# (Hands|Actions) within/.test(line)) return marginLine(stack);
-        if (!line.startsWith('pro,')) return line;
-        const [, id, raise, call] = line.split(',');
-        const r = parseWeightedRange(raise);
-        const c = parseWeightedRange(call);
-        const hands = {};
-        for (const [key, [f, k, up]] of Object.entries(ev.spots[id])) {
-          const mix = { raise: r.get(key) || 0, call: c.get(key) || 0 };
-          hands[key] = purify({ fold: f, call: k, raise: up }, { ...mix, fold: Math.max(0, 1 - mix.raise - mix.call) });
-        }
-        const cells = chartCells(hands);
-        return `pro,${id},${cells.raise},${cells.call},,,`;
-      });
-      fs.writeFileSync(csvFile, out.join('\n'));
-      fs.writeFileSync(evFile, JSON.stringify({ ...ev, indifferentBb: INDIFFERENT_BB }) + '\n');
-      console.log(`${stack}bb charts rewritten at a ${INDIFFERENT_BB} bb margin`);
-    }
-  } else {
-    console.log('usage: preflop.mjs equity [--trials N] | solve --stack 100 [--iters N] | margin');
   }
+  const prior = n === 3 ? 0.24 : 0.16; // a class with few deals leans on the average intercept
+  for (let i = 2; i < K; i++) {
+    A[i][i] += 5;
+    A[i][K] += 5 * prior;
+  }
+  const b = solveLinear(A);
+  return { prod: round(b[0], 6), sum: round(b[1], 6), own: b.slice(2).map((x) => round(x, 5)) };
+}
+
+function buildEquity() {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'nlhe-equity-'));
+  try {
+    const file = path.join(tmp, 'out.bin');
+    runPreflopBin(['equity', file]);
+    const all = readF64(file);
+    const win = all.subarray(0, N * N);
+    const tie = all.subarray(N * N);
+    const eq = win.map((w, k) => w + tie[k] / 2);
+    const multiway = {};
+    const sample = { deals: 1500000, boards: 200, seed: 7 };
+    for (const n of [3, 4]) {
+      runPreflopBin(['multiway', file, '--players', n, '--deals', sample.deals, '--boards', sample.boards, '--seed', sample.seed + n]);
+      multiway[n] = fitMultiway(readF64(file), n, eq);
+    }
+    fs.writeFileSync(EQUITY_FILE, JSON.stringify({ format: 2, classes: CLASSES, sample, win: Array.from(win, (x) => round(x, 6)), tie: Array.from(tie, (x) => round(x, 6)), multiway }) + '\n');
+    console.log(`wrote ${path.relative(root, EQUITY_FILE)}`);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+}
+
+// ---- solve -----------------------------------------------------------------------------
+
+export const width = (hands, acts, act) => {
+  const k = acts.indexOf(act);
+  return k < 0 ? 0 : Object.entries(hands).reduce((x, [h, c]) => x + c.f[k] * c.reach * WEIGHTS[CLASSES.indexOf(h)], 0) / 13.26;
+};
+
+function solveFormat(format, tables, model) {
+  const t = Date.now();
+  const s = new PreflopSolution({ format, tables, model });
+  console.log(`${format.id}: ${s.nodes.length} decision nodes; ${model.source}`);
+  s.solve({ iterations: +arg('iters', DEFAULT_ITERS), every: 100, target: +arg('target', TARGET), threads: arg('threads') });
+  const gains = Object.fromEntries(s.gains.map((g, p) => [POSITIONS[p], round(g.gain * 100, 3)]));
+  console.log(`  ${s.iterations} iterations, ${((Date.now() - t) / 1000).toFixed(0)} s; best-response gain (bb/100): ${Object.entries(gains).map((x) => x.join(' ')).join(', ')}`);
+  const lines = Object.fromEntries(Object.entries(CALIBRATION_LINES).map(([name, steps]) => [name, rangesAlong(s, steps, { explore: true })]).filter(([, l]) => l));
+  fs.mkdirSync(path.dirname(linesFile(format.id)), { recursive: true });
+  fs.writeFileSync(linesFile(format.id), JSON.stringify({ format: format.id, model: model.source, iterations: s.iterations, lines }) + '\n');
+  if (process.argv.includes('--lines-only')) return;
+  const charts = extractCharts(s);
+  const evs = Object.fromEntries(Object.entries(charts).filter(([, c]) => c.exact).map(([id, c]) => [id, Object.fromEntries(Object.entries(c.hands).map(([k, x]) => [k, x.ev]))]));
+  const order = pairOrder(evs);
+  for (const x of order) console.log(`  OUT OF ORDER ${x.id}: ${x.hand} is worth ${x.by.toFixed(2)}bb less than ${x.than}`);
+  fs.mkdirSync(path.dirname(chartFile(format.id)), { recursive: true });
+  fs.writeFileSync(chartFile(format.id), JSON.stringify(encodeCharts(charts, {
+    id: format.id, model: model.source, iterations: s.iterations, gains, values: s.gains.map((g) => round(g.value * 100, 2)), margin: INDIFFERENT_BB,
+  })) + '\n');
+  console.log(`  ${Object.keys(charts).length} spots -> ${path.relative(root, chartFile(format.id))}`);
+}
+
+function show(id) {
+  const { spots, ...meta } = decodeCharts(JSON.parse(fs.readFileSync(chartFile(id), 'utf8')));
+  const only = arg('spot');
+  if (only) {
+    const c = spots[only];
+    for (const [k, x] of Object.entries(c.hands)) console.log(k.padEnd(4), c.acts.map((a, n) => `${a} ${(100 * x.f[n]).toFixed(0).padStart(3)}% ${x.ev ? x.ev[n].toFixed(2) : ''}`).join('   '));
+    return;
+  }
+  console.log(meta);
+  for (const [spot, c] of Object.entries(spots)) console.log(spot.padEnd(26), c.exact ? `to ${c.to ?? '-'}`.padEnd(9) : 'grouped  ', c.acts.map((a) => `${a} ${width(c.hands, c.acts, a).toFixed(1).padStart(5)}%`).join('  '));
+}
+
+if (path.resolve(process.argv[1] || '') === fileURLToPath(import.meta.url)) {
+  const cmd = process.argv[2];
+  const pick = arg('format', 'all');
+  if (cmd === 'equity') buildEquity();
+  else if (cmd === 'solve') {
+    const ids = pick === 'all' ? Object.keys(FORMATS) : pick.split(',');
+    const [tables, model] = [loadTables(), loadModel()];
+    for (const id of ids) {
+      if (!FORMATS[id]) throw new Error(`Unknown format "${id}": ${Object.keys(FORMATS).join(', ')}`);
+      solveFormat(FORMATS[id], tables, model);
+    }
+  } else if (cmd === 'show') show(pick);
+  else console.log('usage: preflop.mjs equity | solve --format cash-100[,...|all] [--iters N] | show --format cash-100 [--spot rfi.BTN]');
 }

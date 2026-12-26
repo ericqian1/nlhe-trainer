@@ -9,6 +9,10 @@ publish = false
 name = "nlhe-solver"
 path = "src/main.rs"
 
+[[bin]]
+name = "nlhe-preflop"
+path = "src/bin/preflop.rs"
+
 [profile.release]
 opt-level = 3
 lto = true

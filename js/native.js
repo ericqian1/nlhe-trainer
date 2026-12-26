@@ -163,7 +163,10 @@ function writeInput(file, solver, plan) {
       const tp = t - 1;
       const pa = tp ** 1.5;
       pos[t] = tp ? pa / (pa + 1) : 0;
-      avg[t] = tp ? (tp / t) ** 2 : 0;
+      // The calibration's schedule: weights cubed, and the average starts over
+      // at powers of 4, so the poor early strategies drop out.
+      if (plan.fast) avg[t] = tp && !Number.isInteger(Math.log2(tp) / 2) ? (tp / t) ** 3 : 0;
+      else avg[t] = tp ? (tp / t) ** 2 : 0;
     }
     w.u32(T);
     w.raw(pos);
@@ -238,10 +241,11 @@ function collectGarbage() {
   } catch (e) { /* not available: the memory is freed later */ }
 }
 
-function spawnNative(inFile, outFile, { threads, label }) {
+function spawnNative(inFile, outFile, { threads, label, values }) {
   const args = [inFile, outFile];
   if (threads) args.push('--threads', String(threads));
   if (label) args.push('--label', label);
+  if (values) args.push('--values');
   const r = spawnSync(NATIVE_BIN, args, { stdio: ['ignore', 'inherit', 'inherit'] });
   if (r.status !== 0) throw new Error(`Native solver failed (${r.signal || `exit ${r.status}`})`);
   fs.rmSync(inFile, { force: true });
@@ -316,6 +320,34 @@ export function nativeSolveFresh(cfg, { target = 0, maxIterations = 400, checkEv
   }
 }
 
+// Solve `cfg` and return only what each hand is worth from the root, without
+// bringing the strategies back: for calibration runs on wide ranges, whose
+// strategies are gigabytes. Returns { hands: [combo ids] x2, weights x2, values
+// x2 (js/solver.js#evaluate from the root, mode 'avg'), matched x2 (the same
+// for the chips each player had matched at the end), iterations, exploitability, ms, peakMB }.
+// fast: a discount schedule that converges in fewer iterations (not js/solver.js's).
+export function nativeValues(cfg, { target = 0, maxIterations = 400, checkEvery = 25, threads, label, fast = false } = {}) {
+  if (!nativeAvailable()) throw new Error(`Native solver missing: run npm run build:native (${NATIVE_BIN})`);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nlhe-solver-'));
+  const [cfgFile, inFile, outFile] = ['cfg.json', 'in.bin', 'out.bin'].map((f) => path.join(dir, f));
+  try {
+    fs.writeFileSync(cfgFile, JSON.stringify({ cfg: plainConfig(cfg), plan: { target, maxIterations, checkEvery, keepRegrets: false, fast }, hands: true }));
+    const prep = spawnSync(process.execPath, [fileURLToPath(import.meta.url), 'prepare', cfgFile, inFile], { stdio: ['ignore', 'pipe', 'inherit'], encoding: 'utf8', maxBuffer: 1e8 });
+    if (prep.status !== 0) throw new Error(`Preparing the native solve failed (${prep.signal || `exit ${prep.status}`})`);
+    const { hands, weights } = JSON.parse(prep.stdout);
+    spawnNative(inFile, outFile, { threads, label, values: true });
+    const b = fs.readFileSync(outFile);
+    const f = new Float64Array(b.buffer.slice(b.byteOffset, b.byteOffset + b.length));
+    let at = 4;
+    const take = () => hands.map((h) => f.subarray(at, (at += h.length)));
+    const [values, matched] = [take(), take()];
+    if (at !== f.length) throw new Error('Native solver output does not match the hands');
+    return { hands, weights, values, matched, iterations: f[0], exploitability: f[1], ms: f[2], peakMB: f[3] };
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
 // A Solver config as JSON-safe data (ranges sparse: { combo: weight }; doubles round-trip exactly).
 function plainConfig(c) {
   const sparse = (r) => Object.fromEntries([...r].map((w, k) => [k, w]).filter(([, w]) => w > 0));
@@ -380,8 +412,8 @@ export function strategyHash(solver) {
 
 // Child-process entry for nativeSolveFresh: node js/native.js prepare <cfg.json> <in.bin>
 if (process.argv[1] === fileURLToPath(import.meta.url) && process.argv[2] === 'prepare') {
-  const { cfg, plan } = JSON.parse(fs.readFileSync(process.argv[3], 'utf8'));
+  const { cfg, plan, hands } = JSON.parse(fs.readFileSync(process.argv[3], 'utf8'));
   const solver = new Solver({ ...cfg, ranges: rangesFromRecord(cfg), allocate: false });
   writeInput(process.argv[4], solver, plan);
-  process.stdout.write(JSON.stringify({ stats: solver.stats(), shape: solver.nodes.length }));
+  process.stdout.write(JSON.stringify({ stats: solver.stats(), shape: solver.nodes.length, ...(hands ? { hands: solver.hands.map((h) => [...h]), weights: solver.weights.map((w) => [...w]) } : {}) }));
 }
