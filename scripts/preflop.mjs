@@ -183,7 +183,15 @@ function show(id) {
   const only = arg('spot');
   if (only) {
     const c = spots[only];
-    for (const [k, x] of Object.entries(c.hands)) console.log(k.padEnd(4), c.acts.map((a, n) => `${a} ${(100 * x.f[n]).toFixed(0).padStart(3)}% ${x.ev ? x.ev[n].toFixed(2) : ''}`).join('   '));
+    const hand = arg('hand');
+    if (!c || (hand && !c.hands[hand])) {
+      console.error(c ? `${hand} never gets to ${only} in the ${profile ? 'adjusted' : 'solved'} charts (hands are named like AKs, AKo, TT)` : `No spot ${only} in ${id}: run without --spot for the list`);
+      process.exitCode = 1;
+      return;
+    }
+    const size = [c.bet > 1 ? `facing ${c.bet}bb` : null, c.to ? `a raise makes it ${c.to}bb` : null].filter(Boolean).join(', ');
+    if (hand && size) console.log(size);
+    for (const [k, x] of Object.entries(c.hands)) if (!hand || k === hand) console.log(k.padEnd(4), c.acts.map((a, n) => `${a} ${(100 * x.f[n]).toFixed(0).padStart(3)}% ${x.ev ? x.ev[n].toFixed(2) : ''}`).join('   '));
     return;
   }
   console.log(meta);
@@ -206,5 +214,5 @@ if (path.resolve(process.argv[1] || '') === fileURLToPath(import.meta.url)) {
     const [tables, model] = [loadTables(), loadModel()];
     for (const id of pick === 'all' ? Object.keys(FORMATS) : pick.split(',')) exploit(FORMATS[id], tables, model);
   } else if (cmd === 'show') show(pick);
-  else console.log('usage: preflop.mjs equity | solve --format cash-100[,...|all] [--iters N] | exploit --format cash-100[,...|all] | show --format cash-100 [--profile casual] [--spot rfi.BTN]');
+  else console.log('usage: preflop.mjs equity | solve --format cash-100[,...|all] [--iters N] | exploit --format cash-100[,...|all] | show --format cash-100 [--profile casual] [--spot rfi.BTN [--hand AJo]]');
 }

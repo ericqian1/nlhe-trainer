@@ -1,8 +1,8 @@
 // Heads-up postflop solver: range vs range, from the current street through
 // the river, with every turn and river card (no runout sampling).
 //
-// Algorithm: CFR+ (regret matching+, alternating updates, linearly weighted
-// average strategy), vectorised so each tree node handles whole ranges.
+// Algorithm: Discounted CFR (`algorithm: 'dcfr'`, what the bank and the app use) or
+// CFR+, alternating updates, vectorised so each tree node handles whole ranges.
 //
 // Memory and speed, all lossless:
 //   * Suit isomorphism: at each chance node, turn/river cards that are
@@ -10,10 +10,10 @@
 //     are solved once and the result is permuted for the others. Saves ~25%
 //     on two-tone flops and ~50% on monotone flops; rainbow flops have no
 //     free suit pairs.
-//   * Float32 regrets and strategy sums. River nodes only keep regrets: the
-//     average strategy is stored for the first two streets of a solve, and
-//     river play below a flop solve is evaluated with the final CFR+ current
-//     strategy (`sumStreets`), which roughly halves memory for flop solves.
+//   * Float32 regrets and strategy sums. River nodes can keep regrets only: the
+//     average strategy is stored for the first `sumStreets` streets of a solve (bank
+//     and app solves store all three); below that, play is evaluated with the final
+//     current strategy, which saves memory.
 //   * Card removal is exact: range-vs-range showdown and fold values use
 //     O(n) per-card inclusion-exclusion and a sorted sweep at the river, so
 //     no hand-vs-hand matrix is needed past the current street.
@@ -72,6 +72,21 @@ const FOLD = 1;
 const SHOW = 2;
 const CHANCE = 3;
 const EQUITY = 4;
+
+// Equity (0-1) of every combo of player p's range against the other range, both as
+// they were on `board`, once the board is `at`. The same numbers as Solver#strength,
+// without building a tree. Indexed by global combo; 0.5 for hands not in the range.
+export function rangeStrength(board, ranges, p, at = board) {
+  const s = Object.create(Solver.prototype);
+  s.board = board.map(cardToId);
+  s.nodes = [];
+  s.rivers = new Map();
+  s.setupHands(ranges);
+  s.setupBuffers();
+  const out = new Float64Array(1326).fill(0.5);
+  s.strength(p, at.map(cardToId)).forEach((x, i) => (out[s.hands[p][i]] = x));
+  return out;
+}
 
 export class Solver {
   // cfg: { board, pot, stack, ranges: [Float64Array(1326) x2],

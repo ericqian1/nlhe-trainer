@@ -33,7 +33,10 @@ export const DEFAULT_TARGET = 0.005; // exploitability, as a fraction of the pot
 // spot: { board: [...cards], pot, stack, ranges: [oop, ip] (Float64Array(1326)),
 //   heroP: 0|1, profile, heroCards, villainCards, nextCards: [turn] for a
 //   flop solve, sizes?: [oop, ip], flopSizes?: [oop, ip] (first street only),
-//   start?, nodeLocks? (see Solver) }
+//   start?, nodeLocks? (see Solver),
+//   villainRange?: Float64Array(1326), the villain's range as its profile really plays
+//   it when that differs from ranges[1 - heroP] (later streets of a drill). Only the
+//   vs-profile EVs use it; the solution is for `ranges` }
 // opts: { target, maxIterations, checkEvery, onProgress({ iterations, exploitability, ms, stats }),
 //   backend: js/native.js#nativeSolveFresh to run the iterations in Rust (Node only), label }
 export function solveSpot(spot, opts = {}) {
@@ -148,7 +151,9 @@ export function exportSolution(solver, spot, sizes) {
   // inherit a barely-trained continuation and their losses come out far too large (format 3).
   solver.evaluate(solver.root, heroP, solver.weights[villainP], 'br', null, 0, recorder(ev, evAll));
   if (spot.profile && spot.profile !== 'pro') {
-    solver.evaluate(solver.root, heroP, solver.weights[villainP], 'exploit', spot.profile, 0, recorder(xev, xevAll));
+    const v = spot.villainRange;
+    const reach = v ? Float64Array.from(solver.hands[villainP], (k) => v[k]) : solver.weights[villainP];
+    solver.evaluate(solver.root, heroP, reach, 'exploit', spot.profile, 0, recorder(xev, xevAll));
   }
 
   const exported = nodes.map((node) => {

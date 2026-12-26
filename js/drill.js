@@ -7,9 +7,14 @@
 // that aren't in it, and turn spots where the hero picks a size the turn
 // solution doesn't contain, are solved live through `solve(spot)`, which
 // returns a Promise of an export (a Web Worker in the browser).
+//
+// Two villain ranges are followed: `reach` as if it had played the solution (the
+// ranges of the next GTO solve) and `vreach` as its profile really plays (what the
+// vs-profile answers on later streets are a best response to).
 
 import { loadSolution, comboStrategy, handCombo } from './bank.js';
-import { BET_SIZES, betTo, raiseTo, COMBOS, cardToId } from './solver.js';
+import { BET_SIZES, betTo, raiseTo, COMBOS, cardToId, idToCard, rangeStrength } from './solver.js';
+import { handKey } from './cards.js';
 import { skewInfo, skewInPlace } from './tendencies.js';
 import { evaluate } from './equity.js';
 import { BB } from './sizing.js';
@@ -28,6 +33,9 @@ export const GRADES = [
 // assumes the villain answers as if the hero's whole range took it, so it can look better
 // than the solution's size. It gets its own grade and its loss is never negative.
 export const OFF_SOLUTION = 'Off-solution';
+
+// Least share of a hand kept in a range by an action the strategy gives (almost) nothing.
+const REACH_FLOOR = 1e-4;
 
 export function gradeFor(loss, pot) {
   const share = loss / Math.max(pot, 1);
@@ -58,13 +66,22 @@ export class Drill {
     this.setSolution(loadSolution(flop), 0);
   }
 
-  setSolution(sol, street) {
+  // villainRange: the profile villain's range (global combos) at this solve's start,
+  // when it isn't the solve's own.
+  setSolution(sol, street, villainRange = null) {
     this.sol = sol;
     this.solStreet = street; // the export's street 0
     this.node = 0;
     this.reach = [sol.weights[0].slice(), sol.weights[1].slice()];
+    this.vreach = villainRange ? Float64Array.from(sol.hands[this.villainP], (k) => villainRange[k]) : this.reach[this.villainP].slice();
+    this.strengths = [];
+    this.startStreet(0);
+  }
+
+  startStreet(node) {
+    this.node = node;
     this.streetPath = [];
-    this.streetStart = { reach: [sol.weights[0].slice(), sol.weights[1].slice()], node: 0 };
+    this.streetStart = { reach: this.reach.map((r) => r.slice()), vreach: this.vreach.slice(), node };
   }
 
   get board() {
@@ -147,7 +164,7 @@ export class Drill {
     const n = this.current;
     const view = this.heroView();
     const pot = this.potNow;
-    const d = { view: { sol: this.sol, node: n, reach: this.reach[this.heroP].slice(), pot: this.sol.pot }, street: STREETS[this.street], board: this.board.slice(), pot, label: opt.label, chosen: idx, types: n.t, tos: n.to, base: n.base, locked: n.locked, probs: view.probs };
+    const d = { holds: this.villainHolds(), view: { sol: this.sol, node: n, reach: this.reach[this.heroP].slice(), pot: this.sol.pot }, street: STREETS[this.street], board: this.board.slice(), pot, label: opt.label, chosen: idx, types: n.t, tos: n.to, base: n.base, locked: n.locked, probs: view.probs };
     if (view.ev) {
       const best = bestAction(view.ev, n.locked);
       d.ev = view.ev;
@@ -187,9 +204,7 @@ export class Drill {
   async apply(a) {
     const n = this.current;
     const p = n.p;
-    const nP = this.sol.hands[p].length;
-    const r = this.reach[p];
-    for (let i = 0; i < nP; i++) r[i] *= Math.max(n.strat[a * nP + i], 1e-4);
+    this.narrow(n, a);
     this.streetPath.push({ type: n.t[a], rel: n.to[a] - n.base });
     this.logAction(p, n, a);
     const kid = n.k[a];
@@ -204,9 +219,7 @@ export class Drill {
     // Next street.
     this.street++;
     if (kid.n !== undefined) {
-      this.node = kid.n;
-      this.streetPath = [];
-      this.streetStart = { reach: [this.reach[0].slice(), this.reach[1].slice()], node: kid.n };
+      this.startStreet(kid.n);
       this.blockBoard();
       return this.advance();
     }
@@ -215,13 +228,62 @@ export class Drill {
     return this.advance();
   }
 
+  // Narrow the acting player's range by the action it took at node n.
+  narrow(n, a) {
+    const p = n.p;
+    const A = n.t.length;
+    const nP = this.sol.hands[p].length;
+    const r = this.reach[p];
+    for (let i = 0; i < nP; i++) r[i] *= Math.max(n.strat[a * nP + i], REACH_FLOOR);
+    if (p !== this.villainP) return;
+    const skewed = this.profile && this.profile !== 'pro';
+    const strength = skewed ? this.villainStrength() : null;
+    const info = skewed ? skewInfo(n.t, n.locked) : null;
+    const probs = new Float64Array(A);
+    for (let i = 0; i < nP; i++) {
+      for (let b = 0; b < A; b++) probs[b] = n.strat[b * nP + i];
+      if (skewed) skewInPlace(this.profile, info, probs, strength[i]);
+      this.vreach[i] *= Math.max(probs[a], REACH_FLOOR);
+    }
+  }
+
+  // The hands the profile villain most often has here: [{ key: 'AKs', share }], at most `n`.
+  villainHolds(n = 4) {
+    const seen = new Set([...this.scn.hero, ...this.board].map(cardToId));
+    const by = new Map();
+    let all = 0;
+    this.sol.hands[this.villainP].forEach((k, i) => {
+      if (COMBOS[k].some((c) => seen.has(c))) return;
+      const key = handKey(...COMBOS[k].map(idToCard));
+      by.set(key, (by.get(key) || 0) + this.vreach[i]);
+      all += this.vreach[i];
+    });
+    return [...by].map(([key, w]) => ({ key, share: all ? w / all : 0 })).filter((x) => x.share >= 0.05)
+      .sort((a, b) => b.share - a.share).slice(0, n);
+  }
+
+  // Every villain hand's strength on the current board, as the profile skews see it:
+  // equity against the hero's range at the start of the solve.
+  villainStrength() {
+    const { sol, villainP } = this;
+    const k = this.street - this.solStreet;
+    if (!this.strengths[k]) {
+      // Not the export's rounded `eqh`: a hand at a skew's cut-off would change sides.
+      const all = rangeStrength(sol.board, this.globalRanges(sol.weights), villainP, this.board);
+      this.strengths[k] = Float64Array.from(sol.hands[villainP], (h) => all[h]);
+    }
+    return this.strengths[k];
+  }
+
   // Zero both reaches for hands that hold a board card.
   blockBoard() {
     const dead = new Set(this.board.map(cardToId));
     for (let p = 0; p < 2; p++) {
       this.sol.hands[p].forEach((k, i) => {
         const [x, y] = COMBOS[k];
-        if (dead.has(x) || dead.has(y)) this.reach[p][i] = 0;
+        if (!dead.has(x) && !dead.has(y)) return;
+        this.reach[p][i] = 0;
+        if (p === this.villainP) this.vreach[i] = 0;
       });
     }
   }
@@ -242,34 +304,35 @@ export class Drill {
     });
   }
 
-  spotFor(board, ranges, pot, stack) {
-    return {
-      board, pot, stack, ranges, heroP: this.heroP, profile: this.profile,
+  // The live solve for ranges `reach` (and the profile villain's `vreach`) on the current board.
+  spotFor(reach, vreach, pot, stack) {
+    const ranges = this.globalRanges(reach);
+    ensure(ranges[this.heroP], this.heroCombo);
+    ensure(ranges[this.villainP], this.villainCombo);
+    const spot = {
+      board: this.board, pot, stack, ranges, heroP: this.heroP, profile: this.profile,
       heroCards: this.scn.hero, villainCards: this.scn.villain, nextCards: [],
     };
+    if (this.profile && this.profile !== 'pro') {
+      const own = [];
+      own[this.villainP] = vreach;
+      own[this.heroP] = reach[this.heroP];
+      spot.villainRange = this.globalRanges(own)[this.villainP];
+      ensure(spot.villainRange, this.villainCombo);
+      keep(ranges[this.villainP], spot.villainRange);
+    }
+    return spot;
   }
 
   async solveNextStreet() {
-    this.blockBoardFor(this.board);
-    const ranges = this.globalRanges(this.reach);
-    ensure(ranges[this.heroP], this.heroCombo);
-    ensure(ranges[this.villainP], this.villainCombo);
+    this.blockBoard();
+    const spot = this.spotFor(this.reach, this.vreach, this.potStart, this.stackNow);
     this.busy = `Solving the ${STREETS[this.street]}…`;
     try {
-      const out = await this.solveLive(this.spotFor(this.board, ranges, this.potStart, this.stackNow));
-      this.setSolution(loadSolution(out), this.street);
+      const out = await this.solveLive(spot);
+      this.setSolution(loadSolution(out), this.street, spot.villainRange);
     } finally {
       this.busy = null;
-    }
-  }
-
-  blockBoardFor(board) {
-    const dead = new Set(board.map(cardToId));
-    for (let p = 0; p < 2; p++) {
-      this.sol.hands[p].forEach((k, i) => {
-        const [x, y] = COMBOS[k];
-        if (dead.has(x) || dead.has(y)) this.reach[p][i] = 0;
-      });
     }
   }
 
@@ -277,29 +340,26 @@ export class Drill {
   // the tree, then replay this street's actions so far.
   async resolveStreet(text) {
     const startNode = this.sol.nodes[this.streetStart.node];
-    const ranges = this.globalRanges(this.streetStart.reach);
-    ensure(ranges[this.heroP], this.heroCombo);
-    ensure(ranges[this.villainP], this.villainCombo);
     const pot = this.sol.pot + startNode.c[0] + startNode.c[1];
     const stack = this.sol.stack - startNode.base;
+    const spot = this.spotFor(this.streetStart.reach, this.streetStart.vreach, pot, stack);
     const path = this.streetPath.slice();
     const before = { pot: this.potStart, invested: { ...this.invested } };
     this.busy = text;
     try {
-      const out = await this.solveLive(this.spotFor(this.board, ranges, pot, stack));
+      const out = await this.solveLive(spot);
       if (this.street !== this.solStreet) {
         // Entering a new solve mid-hand: book the earlier streets' money.
         this.invested.hero += startNode.base;
         this.invested.villain += startNode.base;
         this.potStart = pot;
       }
-      this.setSolution(loadSolution(out), this.street);
+      this.setSolution(loadSolution(out), this.street, spot.villainRange);
       for (const step of path) {
         const n = this.current;
         const a = n.t.findIndex((t, i) => !n.locked[i] && t === step.type && n.to[i] - n.base === step.rel);
         const idx = a >= 0 ? a : n.t.findIndex((t, i) => t === step.type && n.to[i] - n.base === step.rel);
-        const nP = this.sol.hands[n.p].length;
-        for (let i = 0; i < nP; i++) this.reach[n.p][i] *= Math.max(n.strat[idx * nP + i], 1e-4);
+        this.narrow(n, idx);
         this.streetPath.push(step);
         this.node = n.k[idx];
       }
@@ -370,6 +430,15 @@ function argmax(xs) {
   let b = 0;
   for (let i = 1; i < xs.length; i++) if (xs[i] > xs[b]) b = i;
   return b;
+}
+
+// The solver drops hands under 1e-9 of a range's largest weight. Keep the ones the
+// profile villain still holds (a station calls hands the solution always folds) in
+// its solved range, at a weight too small to change the solution.
+function keep(range, held) {
+  const top = Math.max(...range) * 1e-8;
+  const min = Math.max(...held) * 1e-6;
+  for (let k = 0; k < range.length; k++) if (held[k] > min && range[k] < top) range[k] = top;
 }
 
 function ensure(range, combo) {

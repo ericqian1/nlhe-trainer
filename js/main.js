@@ -8,6 +8,7 @@ import { gridKey, comboCount, ALL_HANDS } from './cards.js';
 import { $, h, fill, cardEl } from './dom.js';
 import { initEquity, renderEquity } from './equity-ui.js';
 import { renderDrills } from './drill-ui.js';
+import { recordPreflop } from './history.js';
 import { renderSolver } from './solver-ui.js';
 
 const STORE_KEY = 'nlhe-trainer:table:v1';
@@ -174,6 +175,7 @@ function heroAct(action, raiseTo) {
   const hero = s.players[s.heroIdx];
   if (action === 'raise') raiseTo = Math.min(raiseTo, ctx.maxTo);
   const g = gradeDecision(ctx, hero.key, action, raiseTo);
+  recordPreflop(ctx, hero.key, action, g);
 
   if (!g.ungraded) app.stats.decisions++;
   if (g.correct && !g.ungraded) app.stats.correct++;

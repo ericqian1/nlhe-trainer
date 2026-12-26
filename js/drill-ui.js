@@ -11,21 +11,20 @@ import { mulberry32, dealScenario, POT_LABELS, TEXTURES } from './scenario.js';
 import { FORMATS, formatOf, canJam } from './formats.js';
 import { ensureFormat, ensureExploits } from './format-ui.js';
 import { COMBOS, idToCard } from './solver.js';
-import { Drill, STREETS } from './drill.js';
+import { Drill, STREETS, GRADES, OFF_SOLUTION } from './drill.js';
 import { solveInWorker } from './solver-client.js';
 import { strategyGrid, actionLabels, actionColors, freqBar, freqLegend } from './grid.js';
 import { TENDENCIES } from './tendencies.js';
 import { loadSolution } from './bank.js';
 import { repNodes, dealHand, gradeRep, RepScheduler, pickRepEntry, DealCycle } from './reps.js';
 import { scenarioFacets } from './taxonomy.js';
-import { leakProfile, focusWeight, actionKind, situationOf, handFacetsOn } from './leaks.js';
+import { leakProfile, focusWeight, actionKind, situationOf, handFacetsOn, spotName } from './leaks.js';
+import { LOCAL, localHistory, recordDecision, historyVersion } from './history.js';
 
 const USER_KEY = 'nlhe-trainer:userbank:v1';
 const MODE_KEY = 'nlhe-trainer:drillmode';
 const SKIP_PRE_KEY = 'nlhe-trainer:skippreflop';
 const REPS_KEY = 'nlhe-trainer:reps:v1';
-const HISTORY_KEY = 'nlhe-trainer:history:v1';
-const LOCAL = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
 
 const store = (key) => ({
   get() {
@@ -49,7 +48,7 @@ const st = {
   loaded: false,
   entries: [],
   filters: { pot: new Set(), pos: new Set(), stack: new Set(), profile: new Set(), texture: new Set(), source: new Set() },
-  skipPreflop: store(SKIP_PRE_KEY).get() !== false, // bank hands all reach the flop, so their preflop answer is never fold
+  skipPreflop: store(SKIP_PRE_KEY).get() !== false, // bank hands all reach the flop, so their preflop is a biased sample
   cur: null, // { entry, scn, flop }
   phase: 'idle', // 'preflop' | 'postflop' | 'done'
   pre: null,
@@ -66,10 +65,6 @@ const st = {
 };
 // ---- trainee history (see js/leaks.js, .trainer/README.md) ----------------------------
 
-function localHistory() {
-  return store(HISTORY_KEY).get() || [];
-}
-
 function allHistory() {
   const seen = new Set();
   return [...st.serverHistory, ...localHistory()].filter((r) => r && !seen.has(r.id) && seen.add(r.id))
@@ -77,17 +72,11 @@ function allHistory() {
 }
 
 let profileCache = null;
+let profileVersion = -1;
 function profile() {
-  return (profileCache ||= leakProfile(allHistory()));
-}
-
-function recordDecision(rec) {
-  const r = { id: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`, t: new Date().toISOString(), ...rec };
-  const list = localHistory();
-  list.push(r);
-  store(HISTORY_KEY).set(list.slice(-3000));
-  profileCache = null;
-  if (LOCAL) fetch('api/history', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(r) }).catch(() => {});
+  if (!profileCache || profileVersion !== historyVersion()) profileCache = leakProfile(allHistory());
+  profileVersion = historyVersion();
+  return profileCache;
 }
 
 function exportHistory() {
@@ -144,6 +133,7 @@ async function loadEntries() {
   } catch (e) { /* no bank yet */ }
   for (const item of userBank()) entries.push(entryOf(item.scenario, item.flop, 'mine'));
   st.entries = entries;
+  profileCache = null;
   if (LOCAL) {
     try {
       const res = await fetch('.trainer/history.jsonl', { cache: 'no-cache' });
@@ -200,9 +190,9 @@ function renderFilters() {
         } }, g.name(v));
       })))),
     h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: st.focus, disabled: !profile().facetLeaks.length, onchange: (e) => { st.focus = e.target.checked; render(); } }),
-      'Focus on my leaks', profile().facetLeaks.length ? null : h('span', { class: 'muted small' }, ' (after ~20 graded decisions)')),
+      'Focus on my leaks', profile().facetLeaks.length ? null : h('span', { class: 'muted small' }, ' (none clear yet)')),
     reps ? null : h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: st.skipPreflop, onchange: (e) => { st.skipPreflop = e.target.checked; store(SKIP_PRE_KEY).set(st.skipPreflop); render(); } }), 'Skip preflop'),
-    reps || st.skipPreflop ? null : h('p', { class: 'muted small' }, 'Every hand here reaches the flop, so preflop is never a fold. Unbiased preflop practice: the Pre-Flop tab.'),
+    reps || st.skipPreflop ? null : h('p', { class: 'muted small' }, 'The hand goes to the flop whatever you choose, even where the chart folds. Only the Pre-Flop tab counts toward your preflop leaks.'),
     h('div', { class: 'row' },
       h('button', { class: 'primary', disabled: !list.length, onclick: () => (reps ? dealRep(repList()) : deal(matches())) }, reps ? `Deal rep (${plural(list.length, 'scenario')})` : `Deal (${list.length})`),
       h('a', { href: '#solver', class: 'small' }, 'Generate new →')),
@@ -215,13 +205,22 @@ function renderFilters() {
 
 function leaksBlock() {
   const p = profile();
-  if (!p.decisions) return null;
+  const pre = p.preflop;
+  if (!p.decisions && !p.offSolution && !pre.decisions) return null;
   const top = p.facetLeaks.slice(0, 3);
   const pats = p.patterns.slice(0, 2);
+  const share = (x) => `${(x * 100).toFixed(1)}%`;
   return h('details', { class: 'small leaks' },
-    h('summary', null, `Your leaks (${p.decisions} decisions, avg loss ${(p.avgLossPot * 100).toFixed(1)}% pot)`),
-    top.length ? h('ul', null, top.map((g) => h('li', null, `${g.dim} ${g.value}: ${(g.avgLossPot * 100).toFixed(1)}% pot lost (${g.n})`))) : h('p', { class: 'muted' }, 'Need 5+ decisions per spot type.'),
+    h('summary', null, `Your leaks (${plural(p.decisions + p.offSolution + pre.decisions, 'decision')})`),
+    p.decisions || p.offSolution ? h('p', null, p.decisions ? `Postflop: avg loss ${share(p.avgLossPot)} pot over ${p.decisions}.` : 'Postflop:',
+      p.offSolution ? h('span', { class: 'muted' }, ` ${p.offSolution} off-solution, not counted.`) : null) : null,
+    top.length ? h('ul', null, top.map((g) => h('li', null, `${g.dim} ${g.value}: ${share(g.avgLossPot)} pot lost (${g.n})`)))
+      : p.decisions ? h('p', { class: 'muted' }, 'No spot type stands out: differences are within luck.') : null,
     pats.length ? h('ul', null, pats.map((x) => h('li', null, `${x.label}: ${x.hits} of ${x.n}`))) : null,
+    pre.decisions ? h('p', null, `Preflop: ${share(pre.mistakeRate)} mistakes over ${pre.decisions}.`) : null,
+    pre.leaks.length || pre.patterns.length ? h('ul', null,
+      pre.leaks.slice(0, 2).map((g) => h('li', null, `${spotName(g.spot)}: ${share(g.mistakeRate)} mistakes (${g.n})`)),
+      pre.patterns.slice(0, 2).map((x) => h('li', null, `${x.label}: ${x.hits} of ${x.n}`))) : null,
     h('button', { class: 'linkish', onclick: exportHistory }, 'Export history'));
 }
 
@@ -235,17 +234,23 @@ function repStatsLine() {
   const s = st.repStats;
   const all = sched().stats();
   return h('div', { class: 'small muted' },
-    s.n ? h('p', null, `This session: ${plural(s.n, 'rep')} · avg EV loss ${(s.loss / s.n / BB).toFixed(2)}bb · `,
+    s.n ? h('p', null, `This session: ${plural(s.n, 'rep')} · ${avgLoss(s, s.n)} · `,
       Object.entries(s.grades).map(([g, n]) => `${n} ${g.toLowerCase()}`).join(', ')) : null,
     all.reps ? h('p', null, `All time: ${plural(all.reps, 'rep')} over ${plural(all.spots, 'spot')} · ${all.mastered} mastered · ${all.due} due`) : null);
 }
 
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 
+// Average EV loss of a session's graded decisions; off-solution sizes have none.
+function avgLoss(s, n) {
+  const graded = n - (s.grades[OFF_SOLUTION] || 0);
+  return graded ? `avg EV loss ${(s.loss / graded / BB).toFixed(2)}bb` : 'none graded';
+}
+
 function statsLine() {
   const s = st.stats;
   if (!s.decisions) return null;
-  return h('p', { class: 'small muted' }, `${s.decisions} postflop decisions · avg EV loss ${(s.loss / s.decisions / BB).toFixed(2)}bb · `,
+  return h('p', { class: 'small muted' }, `${s.decisions} postflop decisions · ${avgLoss(s, s.decisions)} · `,
     Object.entries(s.grades).map(([g, n]) => `${n} ${g.toLowerCase()}`).join(', '));
 }
 
@@ -355,7 +360,7 @@ async function runDrill(fn) {
 function countDecision(d) {
   if (d.loss === undefined) return;
   st.stats.decisions++;
-  st.stats.loss += d.loss;
+  if (d.grade !== OFF_SOLUTION) st.stats.loss += d.loss;
   st.stats.grades[d.grade] = (st.stats.grades[d.grade] || 0) + 1;
 }
 
@@ -542,7 +547,7 @@ function repAct(a) {
   });
   const s = st.repStats;
   s.n++;
-  s.loss += R.result.loss;
+  if (R.result.grade !== OFF_SOLUTION) s.loss += R.result.loss;
   s.grades[R.result.grade] = (s.grades[R.result.grade] || 0) + 1;
   render();
 }
@@ -714,7 +719,7 @@ function renderRepFeedback() {
     h('div', { class: 'fb-head' }, h('span', { class: 'verdict' }, g.grade), h('span', { class: 'muted' }, `flop · ${labels[R.chosen]} · ${keyOf(R.hand.cards)}`)),
     h('p', null, h('strong', null, 'GTO '), gto || '—'),
     h('p', null, lossLine(g, labels, R.chosen, node.locked)),
-    g.xev && prof !== 'pro' ? h('p', null, h('strong', null, `vs ${PROFILES[prof].label} `), xLine(g.xbest, g.xloss, R.chosen, labels, node.locked))
+    g.xev && prof !== 'pro' ? h('p', null, h('strong', null, `vs ${PROFILES[prof].label} `), xLine(g, R.chosen, labels, node.locked))
       : prof !== 'pro' ? h('p', { class: 'muted' }, `vs ${PROFILES[prof].label}: no read here (they rarely play this line, or your cards block the hands that do), so GTO is the reference.`) : null,
     h('div', { class: 'table-scroll' }, h('table', { class: 'ev-table small' },
       h('tr', null, h('th', null, 'EV (bb)'), node.t.map((_, a) => h('th', null, labels[a]))),
@@ -816,7 +821,7 @@ function renderActions() {
   if (d.over) {
     const r = d.result;
     const net = r.net;
-    const lost = st.drill.decisions.reduce((a, x) => a + (x.loss || 0), 0);
+    const lost = st.drill.decisions.reduce((a, x) => a + (x.grade === OFF_SOLUTION ? 0 : x.loss || 0), 0);
     return fill(box,
       h('p', { class: 'result-line' }, resultText(r)),
       h('p', { class: 'small muted' }, `EV lost vs GTO this hand: ${bbs(lost)}`),
@@ -889,7 +894,18 @@ function lossLine(g, labels, chosen, locked) {
 }
 
 // vs-profile line: never call the profile's best play "yours" unless it is.
-function xLine(xbest, xloss, chosen, labels, locked) {
+// `g`: a graded decision (xev, xbest, xloss, best, pot in dollars). A small edge over the GTO
+// play is within what the profile model can tell, so it isn't given as a reason to leave GTO.
+function thinEdge(g) {
+  return g.xbest !== g.best && g.xev[g.xbest] - g.xev[g.best] <= GRADES[1].max * g.pot;
+}
+
+function xLine(g, chosen, labels, locked) {
+  const { xbest, xloss } = g;
+  if (thinEdge(g)) {
+    const yours = chosen === xbest || chosen === g.best;
+    return `${labels[g.best]} or ${labels[xbest]}: about even${yours ? '' : locked[chosen] ? ' (your size is off-solution)' : ` (+${bbs(xloss)} over yours)`}`;
+  }
   if (locked[chosen]) return `${labels[xbest]} (your size is off-solution, so its EV here is unverified)`;
   if (xbest === chosen) return `${labels[xbest]} (yours)`;
   return `${labels[xbest]}${xloss >= 0.1 ? ` (+${bbs(xloss)} over yours)` : ' (same EV as yours)'}`;
@@ -911,7 +927,8 @@ function postCard(f) {
       h('span', { class: 'muted' }, `${d.street} · ${d.label}`)),
     h('p', null, h('strong', null, 'GTO '), gto),
     d.ev ? h('p', null, lossLine(d, labels, d.chosen, node.locked)) : null,
-    d.xev && xprof !== 'pro' ? h('p', null, h('strong', null, `vs ${PROFILES[xprof].label} `), xLine(d.xbest, d.xloss, d.chosen, labels, node.locked)) : null,
+    d.xev && xprof !== 'pro' ? h('p', null, h('strong', null, `vs ${PROFILES[xprof].label} `), xLine(d, d.chosen, labels, node.locked)) : null,
+    d.xev && xprof !== 'pro' && d.xbest !== d.best && !thinEdge(d) && d.holds.reduce((x, y) => x + y.share, 0) >= 0.5 ? h('p', { class: 'small muted' }, `${PROFILES[xprof].label} mostly gets here with: ${d.holds.map((x) => `${x.key} ${Math.round(x.share * 100)}%`).join(', ')}`) : null,
     h('details', null, h('summary', null, 'Your range here'),
       freqBar(rangeOf(f.snap), colors, labels, { hide }),
       freqLegend(rangeOf(f.snap), colors, labels, { hide }),

@@ -60,7 +60,7 @@ function main() {
     const date = new Date().toISOString().slice(0, 10);
     const specs = leakSpecs(profile, Number(opt('plan')));
     if (!specs.length) {
-      console.log('No leaks yet to target (need 5+ graded decisions per facet).');
+      console.log('No clear postflop leak to target yet: keep playing a mixed set.');
       return;
     }
     const file = path.join(dir, 'plans', `leaks-${date}.json`);
