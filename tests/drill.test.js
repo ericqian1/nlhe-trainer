@@ -4,8 +4,10 @@ import fs from 'fs';
 import { loadCharts, lookup } from '../js/profiles.js';
 import { createHand, advance, getContext } from '../js/engine.js';
 import { generateScenario, textureTags, playPreflop, headsUpVillain, flopRanges, mulberry32 } from '../js/scenario.js';
-import { comboOf } from '../js/solver.js';
-import { solveSpot } from '../js/bank.js';
+import { comboOf, rangeStrength, COMBOS, idToCard, cardToId } from '../js/solver.js';
+import { solveSpot, loadSolution, comboStrategy } from '../js/bank.js';
+import { skew } from '../js/tendencies.js';
+import { evaluate } from '../js/equity.js';
 import { Drill, gradeFor } from '../js/drill.js';
 import { BB } from '../js/sizing.js';
 
@@ -175,6 +177,96 @@ test('an off-solution size on the turn re-solves and is played', async () => {
     }
   }
   assert.ok(resolvedOnTurn > 0, 'reached a turn re-solve');
+});
+
+// The river answer vs a profile must be a best response to the range that profile really
+// arrives with, not to the solution's. Checked by brute force: a call's EV over folding,
+// counted hand by hand against the villain's own range and betting frequencies.
+test('river vs-profile EVs use the range the profile really has', async () => {
+  const cards = (k) => COMBOS[k].map((c) => idToCard(c));
+  let checked = 0;
+  const dir = new URL('../data/bank/', import.meta.url);
+  const bank = JSON.parse(fs.readFileSync(new URL('index.json', dir), 'utf8')).scenarios.filter((e) => /^3BP/.test(e.file));
+  const opts = { target: 0.02, maxIterations: 60 };
+  for (const profile of ['casual', 'omc', 'tilted']) {
+    let faced = 0;
+    for (const entry of bank.filter((e) => e.profile === profile)) {
+      if (!faced) faced = await playFile(profile, JSON.parse(fs.readFileSync(new URL(entry.file, dir), 'utf8')));
+    }
+    assert.ok(faced, `${profile} was faced on the river`);
+  }
+  async function playFile(profile, data) {
+    const flop = loadSolution(data.flop);
+    const heroP = flop.heroP;
+    const V = 1 - heroP;
+    const ranges = flop.weights.map((w, p) => {
+      const r = new Float64Array(1326);
+      flop.hands[p].forEach((k, i) => (r[k] = w[i]));
+      return r;
+    });
+    const strength = [0, 1].map((k) => rangeStrength(flop.board, ranges, V, data.scenario.board.slice(0, 3 + k)));
+    // Give the villain its strongest hand on the turn, so that it bets the river often enough.
+    const taken = [...data.scenario.hero, ...data.scenario.board];
+    const held = [...flop.hands[V]].filter((k, i) => flop.weights[V][i] > 0.1 && !cards(k).some((c) => taken.includes(c)))
+      .reduce((x, k) => (strength[1][k] > strength[1][x] ? k : x));
+    const scn = { ...data.scenario, villain: cards(held) };
+    const out = { ...data.flop, vs: strength.map((st) => st[held]) };
+    let faced = 0;
+    for (let seed = 1; seed <= 6 && !faced; seed++) {
+      const sent = [];
+      const d = new Drill(scn, out, { solve: async (sp) => { sent.push(sp); return solveSpot(sp, opts).out; }, rng: mulberry32(seed) });
+      // Follow the villain's range by hand, with skew() on each of its actions.
+      const own = flop.weights[V].slice();
+      const apply = d.apply.bind(d);
+      d.apply = (a) => {
+        const n = d.current;
+        if (d.sol.board.length === 3 && n.p === V) {
+          flop.hands[V].forEach((k, i) => {
+            own[i] *= Math.max(1e-4, skew(profile, n.t, comboStrategy(d.sol, n, k), strength[d.street][k], n.locked)[a]);
+          });
+        }
+        return apply(a);
+      };
+      await d.advance();
+      for (let k = 0; k < 12 && !d.over; k++) {
+        const o = d.options();
+        const pick = o.find((x) => x.kind === 'check' || x.kind === 'call');
+        const facing = d.street === 2 && pick.kind === 'call';
+        const at = { vreach: d.vreach, hands: d.sol.hands[V], pot: d.potNow, node: d.current, board: d.board };
+        await d.heroAct(pick);
+        if (!facing) continue;
+        faced++;
+        const x = d.decisions.at(-1);
+        const price = at.node.c[V] - at.node.c[heroP];
+        const score = (h) => evaluate([...h, ...at.board].map(cardToId), 7);
+        const mine = score(scn.hero);
+        let [win, all] = [0, 0];
+        at.hands.forEach((k, i) => {
+          const c = cards(k);
+          if (c.some((y) => scn.hero.includes(y))) return;
+          const theirs = score(c);
+          win += at.vreach[i] * (mine > theirs ? 1 : mine === theirs ? 0.5 : 0);
+          all += at.vreach[i];
+        });
+        const [call, fold] = [x.types.indexOf('call'), x.types.indexOf('fold')];
+        close(x.xev[call] - x.xev[fold], (win / all) * (at.pot + price) - price, at.pot * 0.01, `${profile} call vs fold`);
+      }
+      if (!sent.length) continue;
+      checked++;
+      const range = sent[0].villainRange;
+      const top = Math.max(...own);
+      flop.hands[V].forEach((k, i) => {
+        if (k === d.villainCombo || cards(k).some((c) => scn.board.slice(3).includes(c))) return;
+        close(range[k] / top, own[i] / top, 0.02, `${profile} ${cards(k).join('')}`);
+      });
+      // The solution itself doesn't move, only the vs-profile EVs.
+      if (checked > 1) continue;
+      const [a, b] = [sent[0], { ...sent[0], villainRange: undefined }].map((sp) => solveSpot(sp, opts).out);
+      assert.deepStrictEqual(a.nodes.map((n) => [n.q, n.ev]), b.nodes.map((n) => [n.q, n.ev]));
+    }
+    return faced;
+  }
+  assert.ok(checked >= 3);
 });
 
 function close(a, b, tol, what) {

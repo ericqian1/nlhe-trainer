@@ -31,6 +31,7 @@ function getWorker() {
 function send(type, spot, opts, onEvent) {
   const id = ++seq;
   const plain = { ...spot, ranges: spot.ranges.map((r) => Array.from(r)) };
+  if (spot.villainRange) plain.villainRange = Array.from(spot.villainRange);
   return new Promise((resolve, reject) => {
     pending.set(id, { resolve, reject, onEvent });
     getWorker().postMessage({ id, type, spot: plain, opts });

@@ -9,21 +9,20 @@ import { gradeDecision, mixText, evText } from './grade.js';
 import { targetRaise, BB } from './sizing.js';
 import { mulberry32, POT_LABELS, TEXTURES } from './scenario.js';
 import { COMBOS, idToCard } from './solver.js';
-import { Drill, STREETS } from './drill.js';
+import { Drill, STREETS, OFF_SOLUTION } from './drill.js';
 import { solveInWorker } from './solver-client.js';
 import { strategyGrid, actionLabels, actionColors, freqBar, freqLegend } from './grid.js';
 import { TENDENCIES } from './tendencies.js';
 import { loadSolution } from './bank.js';
 import { repNodes, dealHand, gradeRep, RepScheduler, pickRepEntry, DealCycle } from './reps.js';
 import { scenarioFacets } from './taxonomy.js';
-import { leakProfile, focusWeight, actionKind, situationOf, handFacetsOn } from './leaks.js';
+import { leakProfile, focusWeight, actionKind, situationOf, handFacetsOn, spotName } from './leaks.js';
+import { LOCAL, localHistory, recordDecision, recordPreflop, historyVersion } from './history.js';
 
 const USER_KEY = 'nlhe-trainer:userbank:v1';
 const MODE_KEY = 'nlhe-trainer:drillmode';
 const SKIP_PRE_KEY = 'nlhe-trainer:skippreflop';
 const REPS_KEY = 'nlhe-trainer:reps:v1';
-const HISTORY_KEY = 'nlhe-trainer:history:v1';
-const LOCAL = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
 
 const store = (key) => ({
   get() {
@@ -62,10 +61,6 @@ const st = {
 };
 // ---- trainee history (see js/leaks.js, .trainer/README.md) ----------------------------
 
-function localHistory() {
-  return store(HISTORY_KEY).get() || [];
-}
-
 function allHistory() {
   const seen = new Set();
   return [...st.serverHistory, ...localHistory()].filter((r) => r && !seen.has(r.id) && seen.add(r.id))
@@ -73,17 +68,11 @@ function allHistory() {
 }
 
 let profileCache = null;
+let profileVersion = -1;
 function profile() {
-  return (profileCache ||= leakProfile(allHistory()));
-}
-
-function recordDecision(rec) {
-  const r = { id: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`, t: new Date().toISOString(), ...rec };
-  const list = localHistory();
-  list.push(r);
-  store(HISTORY_KEY).set(list.slice(-3000));
-  profileCache = null;
-  if (LOCAL) fetch('api/history', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(r) }).catch(() => {});
+  if (!profileCache || profileVersion !== historyVersion()) profileCache = leakProfile(allHistory());
+  profileVersion = historyVersion();
+  return profileCache;
 }
 
 function exportHistory() {
@@ -140,6 +129,7 @@ async function loadEntries() {
   } catch (e) { /* no bank yet */ }
   for (const item of userBank()) entries.push(entryOf(item.scenario, item.flop, 'mine'));
   st.entries = entries;
+  profileCache = null;
   if (LOCAL) {
     try {
       const res = await fetch('.trainer/history.jsonl', { cache: 'no-cache' });
@@ -196,7 +186,7 @@ function renderFilters() {
         } }, g.name(v));
       })))),
     h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: st.focus, disabled: !profile().facetLeaks.length, onchange: (e) => { st.focus = e.target.checked; render(); } }),
-      'Focus on my leaks', profile().facetLeaks.length ? null : h('span', { class: 'muted small' }, ' (after ~20 graded decisions)')),
+      'Focus on my leaks', profile().facetLeaks.length ? null : h('span', { class: 'muted small' }, ' (none clear yet)')),
     reps ? null : h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: st.skipPreflop, onchange: (e) => { st.skipPreflop = e.target.checked; store(SKIP_PRE_KEY).set(st.skipPreflop); render(); } }), 'Skip preflop'),
     reps || st.skipPreflop ? null : h('p', { class: 'muted small' }, 'Every hand here reaches the flop, so preflop is never a fold. Unbiased preflop practice: the Pre-Flop tab.'),
     h('div', { class: 'row' },
@@ -211,13 +201,22 @@ function renderFilters() {
 
 function leaksBlock() {
   const p = profile();
-  if (!p.decisions) return null;
+  const pre = p.preflop;
+  if (!p.decisions && !p.offSolution && !pre.decisions) return null;
   const top = p.facetLeaks.slice(0, 3);
   const pats = p.patterns.slice(0, 2);
+  const share = (x) => `${(x * 100).toFixed(1)}%`;
   return h('details', { class: 'small leaks' },
-    h('summary', null, `Your leaks (${p.decisions} decisions, avg loss ${(p.avgLossPot * 100).toFixed(1)}% pot)`),
-    top.length ? h('ul', null, top.map((g) => h('li', null, `${g.dim} ${g.value}: ${(g.avgLossPot * 100).toFixed(1)}% pot lost (${g.n})`))) : h('p', { class: 'muted' }, 'Need 5+ decisions per spot type.'),
+    h('summary', null, `Your leaks (${plural(p.decisions + pre.decisions, 'decision')})`),
+    p.decisions ? h('p', null, `Postflop: avg loss ${share(p.avgLossPot)} pot over ${p.decisions}.`,
+      p.offSolution ? h('span', { class: 'muted' }, ` ${p.offSolution} off-solution, not counted.`) : null) : null,
+    top.length ? h('ul', null, top.map((g) => h('li', null, `${g.dim} ${g.value}: ${share(g.avgLossPot)} pot lost (${g.n})`)))
+      : p.decisions ? h('p', { class: 'muted' }, 'No spot type stands out: differences are within luck.') : null,
     pats.length ? h('ul', null, pats.map((x) => h('li', null, `${x.label}: ${x.hits} of ${x.n}`))) : null,
+    pre.decisions ? h('p', null, `Preflop: ${share(pre.mistakeRate)} mistakes over ${pre.decisions}.`) : null,
+    pre.leaks.length || pre.patterns.length ? h('ul', null,
+      pre.leaks.slice(0, 2).map((g) => h('li', null, `${spotName(g.spot)}: ${share(g.mistakeRate)} mistakes (${g.n})`)),
+      pre.patterns.slice(0, 2).map((x) => h('li', null, `${x.label}: ${x.hits} of ${x.n}`))) : null,
     h('button', { class: 'linkish', onclick: exportHistory }, 'Export history'));
 }
 
@@ -231,17 +230,23 @@ function repStatsLine() {
   const s = st.repStats;
   const all = sched().stats();
   return h('div', { class: 'small muted' },
-    s.n ? h('p', null, `This session: ${plural(s.n, 'rep')} · avg EV loss ${(s.loss / s.n / BB).toFixed(2)}bb · `,
+    s.n ? h('p', null, `This session: ${plural(s.n, 'rep')} · ${avgLoss(s, s.n)} · `,
       Object.entries(s.grades).map(([g, n]) => `${n} ${g.toLowerCase()}`).join(', ')) : null,
     all.reps ? h('p', null, `All time: ${plural(all.reps, 'rep')} over ${plural(all.spots, 'spot')} · ${all.mastered} mastered · ${all.due} due`) : null);
 }
 
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 
+// Average EV loss of a session's graded decisions; off-solution sizes have none.
+function avgLoss(s, n) {
+  const graded = n - (s.grades[OFF_SOLUTION] || 0);
+  return graded ? `avg EV loss ${(s.loss / graded / BB).toFixed(2)}bb` : 'none graded';
+}
+
 function statsLine() {
   const s = st.stats;
   if (!s.decisions) return null;
-  return h('p', { class: 'small muted' }, `${s.decisions} postflop decisions · avg EV loss ${(s.loss / s.decisions / BB).toFixed(2)}bb · `,
+  return h('p', { class: 'small muted' }, `${s.decisions} postflop decisions · ${avgLoss(s, s.decisions)} · `,
     Object.entries(s.grades).map(([g, n]) => `${n} ${g.toLowerCase()}`).join(', '));
 }
 
@@ -312,6 +317,7 @@ function preflopStep(choice) {
   const line = st.cur.scn.heroLine[st.pre.k++] || { action: 'fold' };
   if (choice) {
     const g = gradeDecision(ctx, hero.key, choice.action, choice.raiseTo);
+    recordPreflop(ctx, hero.key, choice.action, g, st.cur.entry.id);
     st.feedback.push({ kind: 'pre', ctx, choice, line, g, key: hero.key });
   }
   applyAction(s, s.heroIdx, line.action, line.raiseTo);
@@ -349,7 +355,7 @@ async function runDrill(fn) {
 function countDecision(d) {
   if (d.loss === undefined) return;
   st.stats.decisions++;
-  st.stats.loss += d.loss;
+  if (d.grade !== OFF_SOLUTION) st.stats.loss += d.loss;
   st.stats.grades[d.grade] = (st.stats.grades[d.grade] || 0) + 1;
 }
 
@@ -536,7 +542,7 @@ function repAct(a) {
   });
   const s = st.repStats;
   s.n++;
-  s.loss += R.result.loss;
+  if (R.result.grade !== OFF_SOLUTION) s.loss += R.result.loss;
   s.grades[R.result.grade] = (s.grades[R.result.grade] || 0) + 1;
   render();
 }
