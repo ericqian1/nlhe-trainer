@@ -107,17 +107,17 @@ test('preflop decisions become records with their own profile', () => {
     const key = s.players[s.heroIdx].key;
     const chart = gradeDecision(ctx, key, 'fold');
     const action = ctx.pos === 'BB' && !ctx.checkOption ? 'call' : chart.best;
-    const r = preflopRecord(ctx, key, action, gradeDecision(ctx, key, action, chart.target?.to), null);
+    const r = preflopRecord(ctx, key, action, gradeDecision(ctx, key, action, chart.target?.to));
     assert.ok(Number.isFinite(r.lossPot) && r.lossPot >= 0 && r.spot && r.pos === ctx.pos, JSON.stringify(r));
     rs.push({ id: `p${rs.length}`, t: '2026-12-26', ...r });
   }
   const p = leakProfile([...rs, rec(1, { suits: 'rainbow' })]);
   assert.strictEqual(p.decisions, 1, 'preflop stays out of the postflop numbers');
   assert.strictEqual(p.preflop.decisions, 200);
-  assert.ok(p.preflop.leaks.some((g) => g.spot.includes('BB')), JSON.stringify(p.preflop.leaks));
+  assert.ok(p.preflop.leaks.some((g) => g.spot === 'BB vsOpen' || g.also.includes('BB vsOpen')), JSON.stringify(p.preflop.leaks));
   assert.ok(!p.preflop.leaks.some((g) => /^(UTG|LJ|HJ|CO|BTN|SB)/.test(g.spot)), JSON.stringify(p.preflop.leaks));
   assert.strictEqual(p.preflop.patterns[0].key, 'pre-too-loose');
-  assert.ok(profileMarkdown(p).includes('BB facing an open'));
+  assert.ok(profileMarkdown(p).includes('Leak: BB'));
 });
 
 test('browser history keeps the newest of each kind', () => {

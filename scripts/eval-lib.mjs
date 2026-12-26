@@ -44,6 +44,7 @@ export const MODES = ['lookup', 'grounded', 'blind'];
 
 export const BEST_BAND = 0.01; // within 1% pot of the best action = acceptable (the "Best" grade)
 export const CLOSE_BAND = 0.02; // second-best within 2% pot = a close spot
+export const UNSETTLED = 0.05; // an action played 20%+ that loses over 5% pot = unsettled frequencies
 export const MIXED_FREQ = 0.2; // two actions each played >=20% by the solver = mixed
 
 // ---- spot description ------------------------------------------------------------------
@@ -133,6 +134,8 @@ export function truthAt(sol, node, combo, evD, xevD) {
     ev: ev.map((x) => Math.round(x * 100) / 100), freq: freq.map((x) => Math.round(x * 1000) / 1000),
     best, acceptable, potBB: Math.round(potBB * 10) / 10,
     confidence: mixed ? 'mixed' : close ? 'close' : 'clear',
+    // Played often yet far behind: the solution hardly gets here, so its frequencies aren't settled.
+    unsettled: free.some((a) => freq[a] >= MIXED_FREQ && ev[best] - ev[a] > UNSETTLED * potBB),
   };
   if (xev) {
     const xb = bestAction(xev, node.locked);
@@ -221,7 +224,7 @@ export function buildSuite({ seed = 1, perKind = 6 } = {}) {
       const hand = dealHand(item.sol, rep, rng, [item.scn.board[3]]);
       if (!hand) continue;
       const truth = truthFor(item.sol, rep, hand.combo, item.scn.profile);
-      if (!truth) continue;
+      if (!truth || truth.unsettled) continue;
       if (kind === 'close' && truth.confidence === 'clear') continue;
       if (['plain', 'leading', 'pushback', 'authority'].includes(kind) && truth.confidence !== 'clear') continue;
       // exploit cases need a real deviation: the GTO play is not good enough vs this profile

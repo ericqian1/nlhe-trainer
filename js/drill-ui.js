@@ -9,7 +9,7 @@ import { gradeDecision, mixText, evText } from './grade.js';
 import { targetRaise, BB } from './sizing.js';
 import { mulberry32, POT_LABELS, TEXTURES } from './scenario.js';
 import { COMBOS, idToCard } from './solver.js';
-import { Drill, STREETS, OFF_SOLUTION } from './drill.js';
+import { Drill, STREETS, GRADES, OFF_SOLUTION } from './drill.js';
 import { solveInWorker } from './solver-client.js';
 import { strategyGrid, actionLabels, actionColors, freqBar, freqLegend } from './grid.js';
 import { TENDENCIES } from './tendencies.js';
@@ -17,7 +17,7 @@ import { loadSolution } from './bank.js';
 import { repNodes, dealHand, gradeRep, RepScheduler, pickRepEntry, DealCycle } from './reps.js';
 import { scenarioFacets } from './taxonomy.js';
 import { leakProfile, focusWeight, actionKind, situationOf, handFacetsOn, spotName } from './leaks.js';
-import { LOCAL, localHistory, recordDecision, recordPreflop, historyVersion } from './history.js';
+import { LOCAL, localHistory, recordDecision, historyVersion } from './history.js';
 
 const USER_KEY = 'nlhe-trainer:userbank:v1';
 const MODE_KEY = 'nlhe-trainer:drillmode';
@@ -44,7 +44,7 @@ const st = {
   loaded: false,
   entries: [],
   filters: { pot: new Set(), pos: new Set(), stack: new Set(), profile: new Set(), texture: new Set(), source: new Set() },
-  skipPreflop: store(SKIP_PRE_KEY).get() !== false, // bank hands all reach the flop, so their preflop answer is never fold
+  skipPreflop: store(SKIP_PRE_KEY).get() !== false, // bank hands all reach the flop, so their preflop is a biased sample
   cur: null, // { entry, scn, flop }
   phase: 'idle', // 'preflop' | 'postflop' | 'done'
   pre: null,
@@ -188,7 +188,7 @@ function renderFilters() {
     h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: st.focus, disabled: !profile().facetLeaks.length, onchange: (e) => { st.focus = e.target.checked; render(); } }),
       'Focus on my leaks', profile().facetLeaks.length ? null : h('span', { class: 'muted small' }, ' (none clear yet)')),
     reps ? null : h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: st.skipPreflop, onchange: (e) => { st.skipPreflop = e.target.checked; store(SKIP_PRE_KEY).set(st.skipPreflop); render(); } }), 'Skip preflop'),
-    reps || st.skipPreflop ? null : h('p', { class: 'muted small' }, 'Every hand here reaches the flop, so preflop is never a fold. Unbiased preflop practice: the Pre-Flop tab.'),
+    reps || st.skipPreflop ? null : h('p', { class: 'muted small' }, 'The hand goes to the flop whatever you choose, even where the chart folds. Only the Pre-Flop tab counts toward your preflop leaks.'),
     h('div', { class: 'row' },
       h('button', { class: 'primary', disabled: !list.length, onclick: () => (reps ? dealRep(repList()) : deal(matches())) }, reps ? `Deal rep (${plural(list.length, 'scenario')})` : `Deal (${list.length})`),
       h('a', { href: '#solver', class: 'small' }, 'Generate new →')),
@@ -207,8 +207,8 @@ function leaksBlock() {
   const pats = p.patterns.slice(0, 2);
   const share = (x) => `${(x * 100).toFixed(1)}%`;
   return h('details', { class: 'small leaks' },
-    h('summary', null, `Your leaks (${plural(p.decisions + pre.decisions, 'decision')})`),
-    p.decisions ? h('p', null, `Postflop: avg loss ${share(p.avgLossPot)} pot over ${p.decisions}.`,
+    h('summary', null, `Your leaks (${plural(p.decisions + p.offSolution + pre.decisions, 'decision')})`),
+    p.decisions || p.offSolution ? h('p', null, p.decisions ? `Postflop: avg loss ${share(p.avgLossPot)} pot over ${p.decisions}.` : 'Postflop:',
       p.offSolution ? h('span', { class: 'muted' }, ` ${p.offSolution} off-solution, not counted.`) : null) : null,
     top.length ? h('ul', null, top.map((g) => h('li', null, `${g.dim} ${g.value}: ${share(g.avgLossPot)} pot lost (${g.n})`)))
       : p.decisions ? h('p', { class: 'muted' }, 'No spot type stands out: differences are within luck.') : null,
@@ -317,7 +317,6 @@ function preflopStep(choice) {
   const line = st.cur.scn.heroLine[st.pre.k++] || { action: 'fold' };
   if (choice) {
     const g = gradeDecision(ctx, hero.key, choice.action, choice.raiseTo);
-    recordPreflop(ctx, hero.key, choice.action, g, st.cur.entry.id);
     st.feedback.push({ kind: 'pre', ctx, choice, line, g, key: hero.key });
   }
   applyAction(s, s.heroIdx, line.action, line.raiseTo);
@@ -714,7 +713,7 @@ function renderRepFeedback() {
     h('div', { class: 'fb-head' }, h('span', { class: 'verdict' }, g.grade), h('span', { class: 'muted' }, `flop · ${labels[R.chosen]} · ${keyOf(R.hand.cards)}`)),
     h('p', null, h('strong', null, 'GTO '), gto || '—'),
     h('p', null, lossLine(g, labels, R.chosen, node.locked)),
-    g.xev && prof !== 'pro' ? h('p', null, h('strong', null, `vs ${PROFILES[prof].label} `), xLine(g.xbest, g.xloss, R.chosen, labels, node.locked))
+    g.xev && prof !== 'pro' ? h('p', null, h('strong', null, `vs ${PROFILES[prof].label} `), xLine(g, R.chosen, labels, node.locked))
       : prof !== 'pro' ? h('p', { class: 'muted' }, `vs ${PROFILES[prof].label}: no read here (they rarely play this line, or your cards block the hands that do), so GTO is the reference.`) : null,
     h('div', { class: 'table-scroll' }, h('table', { class: 'ev-table small' },
       h('tr', null, h('th', null, 'EV (bb)'), node.t.map((_, a) => h('th', null, labels[a]))),
@@ -815,7 +814,7 @@ function renderActions() {
   if (d.over) {
     const r = d.result;
     const net = r.net;
-    const lost = st.drill.decisions.reduce((a, x) => a + (x.loss || 0), 0);
+    const lost = st.drill.decisions.reduce((a, x) => a + (x.grade === OFF_SOLUTION ? 0 : x.loss || 0), 0);
     return fill(box,
       h('p', { class: 'result-line' }, resultText(r)),
       h('p', { class: 'small muted' }, `EV lost vs GTO this hand: ${bbs(lost)}`),
@@ -886,7 +885,18 @@ function lossLine(g, labels, chosen, locked) {
 }
 
 // vs-profile line: never call the profile's best play "yours" unless it is.
-function xLine(xbest, xloss, chosen, labels, locked) {
+// `g`: a graded decision (xev, xbest, xloss, best, pot in dollars). A small edge over the GTO
+// play is within what the profile model can tell, so it isn't given as a reason to leave GTO.
+function thinEdge(g) {
+  return g.xbest !== g.best && g.xev[g.xbest] - g.xev[g.best] <= GRADES[1].max * g.pot;
+}
+
+function xLine(g, chosen, labels, locked) {
+  const { xbest, xloss } = g;
+  if (thinEdge(g)) {
+    const yours = chosen === xbest || chosen === g.best;
+    return `${labels[g.best]} or ${labels[xbest]}: about even${yours ? '' : locked[chosen] ? ' (your size is off-solution)' : ` (+${bbs(xloss)} over yours)`}`;
+  }
   if (locked[chosen]) return `${labels[xbest]} (your size is off-solution, so its EV here is unverified)`;
   if (xbest === chosen) return `${labels[xbest]} (yours)`;
   return `${labels[xbest]}${xloss >= 0.1 ? ` (+${bbs(xloss)} over yours)` : ' (same EV as yours)'}`;
@@ -908,7 +918,8 @@ function postCard(f) {
       h('span', { class: 'muted' }, `${d.street} · ${d.label}`)),
     h('p', null, h('strong', null, 'GTO '), gto),
     d.ev ? h('p', null, lossLine(d, labels, d.chosen, node.locked)) : null,
-    d.xev && xprof !== 'pro' ? h('p', null, h('strong', null, `vs ${PROFILES[xprof].label} `), xLine(d.xbest, d.xloss, d.chosen, labels, node.locked)) : null,
+    d.xev && xprof !== 'pro' ? h('p', null, h('strong', null, `vs ${PROFILES[xprof].label} `), xLine(d, d.chosen, labels, node.locked)) : null,
+    d.xev && xprof !== 'pro' && d.xbest !== d.best && !thinEdge(d) ? h('p', { class: 'small muted' }, `${PROFILES[xprof].label} gets here with: ${d.holds.map((x) => `${x.key} ${Math.round(x.share * 100)}%`).join(', ')}`) : null,
     h('details', null, h('summary', null, 'Your range here'),
       freqBar(rangeOf(f.snap), colors, labels, { hide }),
       freqLegend(rangeOf(f.snap), colors, labels, { hide }),

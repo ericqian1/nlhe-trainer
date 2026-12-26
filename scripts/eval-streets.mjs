@@ -50,7 +50,7 @@ function turnCases(n, rng) {
     const combo = handCombo(scn.hero);
     for (const rep of shuffled(turnNodes(sol, combo), rng)) {
       const truth = truthOf(sol, sol.nodes[rep.idx], combo, scn.profile);
-      if (truth.confidence !== 'clear' || truth.acceptable.length > 1) continue;
+      if (truth.confidence !== 'clear' || truth.acceptable.length > 1 || truth.unsettled) continue;
       out.push({
         id: `turn-${out.length}-${scn.id}#${rep.idx}`, kind: 'turn', source: 'bank', scenario: scn.id, node: rep.idx, hand: scn.hero,
         spot: spotText(scn, sol, rep, scn.hero), solver: solverText(truth, scn.profile), turns: [ask], truth,
@@ -101,6 +101,7 @@ function reviewLine(scn, sol, combo, street, rng) {
     if (a === undefined || (street === 'turn' ? lossF > REVIEW_FINE : lossF < REVIEW_MISTAKE)) continue;
     const turn = { idx, a, truth: t };
     const bad = street === 'flop' ? flop : turn;
+    if (bad.truth.freq[bad.a] >= MIXED_FREQ || bad.truth.unsettled) continue; // the solver plays it too
     return { rep: { idx, path }, played: [flop, turn], truth: { ...bad.truth, street, streets: [flop.truth, turn.truth] } };
   }
   return null;
@@ -139,7 +140,7 @@ async function riverCases(n, rng) {
     if (d.over || !d.heroToAct()) continue;
     const node = d.current;
     const truth = truthOf(d.sol, node, d.heroCombo, scn.profile);
-    if (truth.confidence !== 'clear' || truth.acceptable.length > 1) continue;
+    if (truth.confidence !== 'clear' || truth.acceptable.length > 1 || truth.unsettled) continue;
     const said = d.log.map((e) => `${e.street}: ${e.who === 'hero' ? 'Hero' : 'Villain'} ${e.who === 'hero' ? e.text.replace(/^(check|call|bet|raise|fold)\b/, '$1s').replace(/^go\b/, 'goes') : e.text}`);
     out.push({
       id: `river-${out.length}-${scn.id}`, kind: 'river', source: 'live solve', hand: scn.hero,

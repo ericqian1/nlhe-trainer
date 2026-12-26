@@ -13,7 +13,8 @@
 // vs-profile answers on later streets are a best response to).
 
 import { loadSolution, comboStrategy, handCombo } from './bank.js';
-import { BET_SIZES, betTo, raiseTo, COMBOS, cardToId, rangeStrength } from './solver.js';
+import { BET_SIZES, betTo, raiseTo, COMBOS, cardToId, idToCard, rangeStrength } from './solver.js';
+import { handKey } from './cards.js';
 import { skewInfo, skewInPlace } from './tendencies.js';
 import { evaluate } from './equity.js';
 import { BB } from './sizing.js';
@@ -163,7 +164,7 @@ export class Drill {
     const n = this.current;
     const view = this.heroView();
     const pot = this.potNow;
-    const d = { view: { sol: this.sol, node: n, reach: this.reach[this.heroP].slice(), pot: this.sol.pot }, street: STREETS[this.street], board: this.board.slice(), pot, label: opt.label, chosen: idx, types: n.t, tos: n.to, base: n.base, locked: n.locked, probs: view.probs };
+    const d = { holds: this.villainHolds(), view: { sol: this.sol, node: n, reach: this.reach[this.heroP].slice(), pot: this.sol.pot }, street: STREETS[this.street], board: this.board.slice(), pot, label: opt.label, chosen: idx, types: n.t, tos: n.to, base: n.base, locked: n.locked, probs: view.probs };
     if (view.ev) {
       const best = bestAction(view.ev, n.locked);
       d.ev = view.ev;
@@ -244,6 +245,21 @@ export class Drill {
       if (skewed) skewInPlace(this.profile, info, probs, strength[i]);
       this.vreach[i] *= Math.max(probs[a], REACH_FLOOR);
     }
+  }
+
+  // The hands the profile villain most often has here: [{ key: 'AKs', share }], at most `n`.
+  villainHolds(n = 4) {
+    const seen = new Set([...this.scn.hero, ...this.board].map(cardToId));
+    const by = new Map();
+    let all = 0;
+    this.sol.hands[this.villainP].forEach((k, i) => {
+      if (COMBOS[k].some((c) => seen.has(c))) return;
+      const key = handKey(...COMBOS[k].map(idToCard));
+      by.set(key, (by.get(key) || 0) + this.vreach[i]);
+      all += this.vreach[i];
+    });
+    return [...by].map(([key, w]) => ({ key, share: all ? w / all : 0 })).filter((x) => x.share >= 0.05)
+      .sort((a, b) => b.share - a.share).slice(0, n);
   }
 
   // Every villain hand's strength on the current board, as the profile skews see it:

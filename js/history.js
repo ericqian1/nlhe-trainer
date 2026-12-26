@@ -35,7 +35,9 @@ export function recordDecision(rec) {
   if (LOCAL) fetch('api/history', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(r) }).catch(() => {});
 }
 
-// A preflop decision graded by js/grade.js#gradeDecision. `scenario`: the bank spot, in drills.
-export function recordPreflop(ctx, key, action, g, scenario) {
-  recordDecision(preflopRecord(ctx, key, action, g, scenario));
+// A decision of the Pre-Flop tab, graded by js/grade.js#gradeDecision. Drills don't record
+// theirs: bank hands always see a flop, some on lines the charts fold, so they would show
+// leaks that aren't there. Nor is a hand Pro never holds here a mistake of this decision.
+export function recordPreflop(ctx, key, action, g) {
+  if (!g.offRange) recordDecision(preflopRecord(ctx, key, action, g));
 }

@@ -11,8 +11,7 @@
 //   facets, heroHand, heroDraw for the dealt hand on that street's board } }
 //   Grade 'Off-solution' (a size the solver didn't solve) has no real loss: such
 //   records are counted but left out of every average.
-// Preflop record (`preflopRecord`): { id, t, mode: 'pre', street: 'preflop', scenario (null in
-//   the Pre-Flop trainer), format, spot (chart spot id), situation (its kind), pos, chosen,
+// Preflop record (`preflopRecord`): { id, t, mode: 'pre', street: 'preflop', format, spot (chart spot id), situation (its kind), pos, chosen,
 //   best, freq, loss (bb, null when the chart has no EV), lossPot, grade, size, hand }
 
 import { heroHandFacets } from './taxonomy.js';
@@ -46,11 +45,11 @@ export function handFacetsOn(cards, board) {
 }
 
 // The history record of a graded preflop decision (js/grade.js#gradeDecision).
-export function preflopRecord(ctx, key, action, g, scenario = null) {
+export function preflopRecord(ctx, key, action, g) {
   const grade = g.close ? 'Good' : g.correct ? 'Best' : g.loss !== null && g.loss <= SMALL_MISTAKE_BB ? 'Inaccuracy' : 'Mistake';
   const [kind, pos] = g.chart.spot.split('.');
   return {
-    mode: 'pre', street: 'preflop', scenario,
+    mode: 'pre', street: 'preflop',
     format: ctx.format || (ctx.deep ? 'live-200' : 'live-100'),
     spot: g.chart.spot, situation: kind, pos: ctx.pos || pos,
     chosen: g.action || action, best: g.best, freq: Math.round(g.freq * 1000) / 1000,
@@ -61,6 +60,8 @@ export function preflopRecord(ctx, key, action, g, scenario = null) {
 
 const MIN_N = 5; // decisions a spot type needs ...
 const MIN_SPOTS = 3; // ... from at least this many different scenarios
+const MIN_HITS = 3; // times a mistake pattern has to show
+const SAME = 0.8; // groups sharing this much of their decisions are one leak
 const CHANCE = 0.1; // chance that a player without any leak is told of one
 const SHUFFLES = 400;
 
@@ -152,12 +153,28 @@ function groupBy(rs, keysOf) {
   return groups;
 }
 
+// Different names for (nearly) the same decisions are one leak: keep the first of them,
+// with the other names in `also`. leaks: [{ key, rs }], worst first.
+function mergeSame(leaks) {
+  const out = [];
+  for (const g of leaks) {
+    const twin = out.find((x) => {
+      const has = new Set(x.rs);
+      const both = g.rs.filter((r) => has.has(r)).length;
+      return both / (g.rs.length + x.rs.length - both) >= SAME;
+    });
+    if (twin) twin.also.push(g.key);
+    else out.push({ ...g, also: [] });
+  }
+  return out.map(({ rs, key, ...g }) => g);
+}
+
 function countPatterns(rs, patterns, bad) {
   return patterns.map((p) => {
     const pool = rs.filter(p.applies);
     const hits = pool.filter((r) => bad(r) && p.hit(r));
     return { key: p.key, label: p.label, n: pool.length, hits: hits.length, rate: pool.length ? hits.length / pool.length : 0, lossPot: hits.reduce((a, r) => a + r.lossPot, 0) };
-  }).filter((p) => p.hits >= 2);
+  }).filter((p) => p.hits >= MIN_HITS);
 }
 
 function countGrades(rs) {
@@ -174,13 +191,13 @@ export function leakProfile(records, { window = 1000, minN = MIN_N } = {}) {
   const base = mean(rs.map((r) => r.lossPot));
   const keysOf = (r) => [...Object.entries(r.facets).filter(([, v]) => v !== undefined), ['situation', r.situation], ['street', r.street]].map(([d, v]) => `${d}=${v}`);
   const real = standouts(distinct(rs).map(({ r, value }) => ({ value, groups: keysOf(r), spot: r.scenario })), { minN });
-  const facetLeaks = [...groupBy(rs, keysOf)]
+  const facetLeaks = mergeSame([...groupBy(rs, keysOf)]
     .filter(([k]) => real.has(k))
     .map(([k, g]) => {
       const avg = mean(g.map((r) => r.lossPot));
       const at = k.indexOf('=');
       return {
-        dim: k.slice(0, at), value: k.slice(at + 1), n: g.length,
+        key: k, rs: g, dim: k.slice(0, at), value: k.slice(at + 1), n: g.length,
         avgLossPot: avg,
         mistakeRate: badRate(g),
         // EV lost beyond the player's own average, summed: where fixing pays most.
@@ -188,7 +205,7 @@ export function leakProfile(records, { window = 1000, minN = MIN_N } = {}) {
       };
     })
     .filter((g) => g.excess > 0)
-    .sort((a, b) => b.excess - a.excess);
+    .sort((a, b) => b.excess - a.excess));
   return {
     decisions: rs.length,
     offSolution: all.length - rs.length,
@@ -217,9 +234,10 @@ function preflopProfile(rs, minN) {
     offSizes: rs.filter((r) => r.size === 'off').length,
     raises: rs.filter((r) => r.size).length,
     grades: countGrades(rs),
-    leaks: [...groupBy(rs, keysOf)].filter(([k]) => real.has(k))
-      .map(([k, g]) => ({ spot: k, n: g.length, mistakeRate: badRate(g), excess: (badRate(g) - rate) * g.length }))
-      .sort((a, b) => b.excess - a.excess).slice(0, 6),
+    leaks: mergeSame([...groupBy(rs, keysOf)].filter(([k]) => real.has(k))
+      .map(([k, g]) => ({ key: k, rs: g, spot: k, n: g.length, mistakeRate: badRate(g), excess: (badRate(g) - rate) * g.length }))
+      // Between two names for the same decisions, the more specific one.
+      .sort((a, b) => b.excess - a.excess || b.spot.length - a.spot.length)).slice(0, 6),
     patterns: countPatterns(rs, PRE_PATTERNS, wrong).sort((a, b) => b.hits - a.hits),
   };
 }
@@ -263,10 +281,10 @@ export function profileMarkdown(p, { brief = false } = {}) {
   if (leaks.length) {
     lines.push(`Spot types where this player loses more than their own average, by more than luck explains (a player without leaks sees one here ${Math.round(CHANCE * 100)}% of the time). Overlapping types can be one leak. Excess = extra pot-shares lost in total.`, '');
     lines.push('| Facet | Decisions | Avg loss (pot) | Inaccuracy+ rate | Excess |', '|---|---:|---:|---:|---:|');
-    for (const g of leaks) lines.push(`| ${g.dim} = ${g.value} | ${g.n} | ${pct(g.avgLossPot)} | ${pct(g.mistakeRate)} | ${g.excess.toFixed(2)} |`);
+    for (const g of leaks) lines.push(`| ${g.dim} = ${g.value}${g.also.length ? ` (same decisions: ${g.also.join(', ')})` : ''} | ${g.n} | ${pct(g.avgLossPot)} | ${pct(g.mistakeRate)} | ${g.excess.toFixed(2)} |`);
   } else lines.push(NO_LEAK);
   lines.push('', '### Mistake patterns', '');
-  if (!pats.length) lines.push('None with 2+ occurrences yet.');
+  if (!pats.length) lines.push(`None with ${MIN_HITS}+ occurrences yet.`);
   for (const x of pats) lines.push(`- ${x.label}: ${x.hits} of ${x.n} (${Math.round(x.rate * 100)}%), ${x.lossPot.toFixed(2)} pots lost`);
   lines.push('', '## Preflop', '');
   if (!pre.decisions) lines.push('No graded decisions yet.');

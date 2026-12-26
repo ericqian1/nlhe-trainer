@@ -45,7 +45,7 @@ if (opt('node') === undefined) {
   const own = combo === handCombo(scn.hero);
   const truth = truthFor(sol, rep, combo, scn.profile) || (own && node.ev ? truthAt(sol, node, combo, node.ev, scn.profile !== 'pro' ? node.xev || null : null) : null);
   const freq = comboStrategy(sol, node, combo);
-  if (truth) console.log(`${solverText(truth, scn.profile)}\nThe spot is ${truth.confidence}.`);
+  if (truth) console.log(`${solverText(truth, scn.profile)}\nThe spot is ${truth.unsettled ? 'one the solution hardly ever reaches with this hand: its frequencies are not settled, so go by the EVs' : truth.confidence}.\nPot ${truth.potBB}bb. EVs count from the start of the flop, so folding costs what went in since.${scn.profile !== 'pro' && !truth.xev ? ` No EV vs ${scn.profile}: that profile never plays this line.` : ''}`);
   else if (freq) console.log(`GTO frequencies: ${node.t.map((_, a) => `${actionLabel(node, a, sol.pot)} ${Math.round(freq[a] * 100)}%`).join(', ')}. No EVs are stored for this hand here.`);
   else console.log('This hand is not in the hero\'s range here, so there is no solver answer for it.');
 }
