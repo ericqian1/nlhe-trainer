@@ -10,7 +10,7 @@
 // aren't stored: the app solves them live.
 
 import { bankItems, spotText, solverText, truthFor, truthAt, actionLabel } from './eval-lib.mjs';
-import { pathTo, reachOf, RARE } from './eval-streets.mjs';
+import { pathTo, reachOf, villainShare, RARE } from './eval-streets.mjs';
 import { handCombo, comboStrategy } from '../js/bank.js';
 
 const [id, ...rest] = process.argv.slice(2);
@@ -46,7 +46,7 @@ if (opt('node') === undefined) {
   const truth = truthFor(sol, rep, combo, scn.profile) || (own && node.ev ? truthAt(sol, node, combo, node.ev, scn.profile !== 'pro' ? node.xev || null : null) : null);
   const freq = comboStrategy(sol, node, combo);
   if (truth && reachOf(sol, rep.path, combo) < RARE) truth.unsettled = true;
-  if (truth) console.log(`${solverText(truth, scn.profile)}\n${truth.unsettled ? 'Judge the spot by its EVs' : `The spot is ${truth.confidence}`}.\nPot ${truth.potBB}bb. EVs count from the start of the flop, so folding costs what went in since.${scn.profile !== 'pro' && !truth.xev ? ` No EV vs ${scn.profile}: that profile never plays this line.` : ''}`);
+  if (truth) console.log(`${solverText(truth, scn.profile)}\n${truth.unsettled ? 'Judge the spot by its EVs' : `The spot is ${truth.confidence}`}.\nPot ${truth.potBB}bb. EVs count from the start of the flop, so folding costs what went in since.${scn.profile !== 'pro' && !truth.xev ? ` No EV vs ${scn.profile}: that profile never plays this line.` : ''}${node.s && villainShare(sol, rep.path) < RARE ? '\nThe villain hardly ever gets here in the solution, so these stored EVs can be far off: play the line in the Drills tab, which solves this turn live, before calling anything here a mistake.' : ''}`);
   else if (freq) console.log(`GTO frequencies: ${node.t.map((_, a) => `${actionLabel(node, a, sol.pot)} ${Math.round(freq[a] * 100)}%`).join(', ')}. No EVs are stored for this hand here.`);
   else console.log('This hand is not in the hero\'s range here, so there is no solver answer for it.');
 }

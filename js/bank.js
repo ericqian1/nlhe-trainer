@@ -223,8 +223,28 @@ export function exportSolution(solver, spot, sizes) {
 
 // ---- loading ------------------------------------------------------------------
 
-// Decode an export into typed arrays (strategies normalised per hand).
-export function loadSolution(out) {
+// A solution's frequencies mean little where play hardly ever gets: a hand that never takes
+// a line keeps the first, untrained iterations there (often an even split). The EVs hold up
+// better: solving 45 such turns again confirmed the best EV play in 42 and the most-played
+// action in 12. So an action played SETTLE.share+ that loses more than SETTLE.loss of the
+// pot is a contradiction, and the actions losing that much are taken out of the hand's mix.
+export const SETTLE = { share: 0.1, loss: 0.03 };
+
+// probs, ev (dollars), locked: per action; pot in dollars at the decision.
+// Returns the corrected probabilities, or null when frequencies and EVs agree.
+export function settle(probs, ev, locked, pot) {
+  const free = probs.map((_, a) => a).filter((a) => !locked[a]);
+  const best = free.reduce((b, a) => (ev[a] > ev[b] ? a : b), free[0]);
+  const costly = (a) => ev[best] - ev[a] > SETTLE.loss * pot;
+  if (!free.some((a) => probs[a] >= SETTLE.share && costly(a))) return null;
+  const left = free.filter((a) => !costly(a));
+  const sum = left.reduce((x, a) => x + probs[a], 0);
+  return probs.map((x, a) => (!left.includes(a) ? 0 : sum > 0 ? x / sum : a === best ? 1 : 0));
+}
+
+// Decode an export into typed arrays (strategies normalised per hand, and settled where the
+// export has the hand's EVs; `raw` keeps them as solved, e.g. after a node lock).
+export function loadSolution(out, { raw = false } = {}) {
   const hands = out.hands.map((s) => Int32Array.from(fromB64(s, Uint16Array)));
   const weights = out.weights.map((s) => Float64Array.from(fromB64(s, Float32Array)));
   const local = hands.map((hs) => {
@@ -245,10 +265,24 @@ export function loadSolution(out) {
     const node = { ...e, strat, locked: e.lk ? e.lk.map(Boolean) : e.t.map(() => false) };
     if (e.eh) node.evh = decodeEVs(e.eh, out.evStep);
     if (e.xeh) node.xevh = decodeEVs(e.xeh, out.evStep);
+    if (node.evh && !raw) settleNode(node, nP, out.pot + e.c[0] + e.c[1]);
     return node;
   });
   const eqh = out.eqh ? out.eqh.map((s) => Float32Array.from(fromB64(s, Uint8Array), (x) => x / 255)) : null;
   return { ...out, hands, weights, local, nodes, eqh };
+}
+
+function settleNode(node, nP, pot) {
+  const acts = node.t.map((_, a) => a);
+  node.unsettled = new Uint8Array(nP); // hands whose frequencies were corrected
+  for (let i = 0; i < nP; i++) {
+    const ev = acts.map((a) => node.evh[a * nP + i]);
+    if (ev.some(Number.isNaN)) continue;
+    const p = settle(acts.map((a) => node.strat[a * nP + i]), ev, node.locked, pot);
+    if (!p) continue;
+    node.unsettled[i] = 1;
+    p.forEach((x, a) => (node.strat[a * nP + i] = x));
+  }
 }
 
 function decodeEVs(str, step = EV_STEP) {
@@ -275,6 +309,14 @@ export function comboStrategy(sol, node, combo) {
   if (i < 0) return null;
   const nP = sol.hands[node.p].length;
   return node.t.map((_, a) => node.strat[a * nP + i]);
+}
+
+// The same for the hand whose EVs (dollars) are known: { probs, unsettled }.
+export function settledStrategy(sol, node, combo, ev) {
+  const probs = comboStrategy(sol, node, combo);
+  if (!probs) return { probs, unsettled: false };
+  const fixed = ev ? settle(probs, ev, node.locked, sol.pot + node.c[0] + node.c[1]) : null;
+  return { probs: fixed || probs, unsettled: !!fixed || !!(node.unsettled && node.unsettled[sol.local[node.p][combo]]) };
 }
 
 export const handCombo = (cards) => comboOf(cards[0], cards[1]);

@@ -51,6 +51,7 @@ function turnCases(n, rng) {
     if (out.length >= n) break;
     const combo = handCombo(scn.hero);
     for (const rep of shuffled(turnNodes(sol, combo), rng)) {
+      if (villainShare(sol, rep.path) < RARE) continue;
       const truth = truthOf(sol, sol.nodes[rep.idx], combo, scn.profile);
       if (truth.confidence !== 'clear' || truth.acceptable.length > 1 || truth.unsettled) continue;
       out.push({
@@ -93,7 +94,7 @@ function reviewLine(scn, sol, combo, street, rng) {
     if (node.s !== 1 || node.p !== sol.heroP || !node.ev) continue;
     const path = pathTo(sol, idx);
     const mine = path && path.filter((p) => p.who === 'hero' && sol.nodes[p.node].s === 0);
-    if (!mine || !mine.length || path.some((p) => sol.nodes[p.node].locked[p.a])) continue;
+    if (!mine || !mine.length || path.some((p) => sol.nodes[p.node].locked[p.a]) || villainShare(sol, path) < RARE) continue;
     const f = mine[mine.length - 1];
     const flop = { idx: f.node, a: f.a, truth: truthOf(sol, sol.nodes[f.node], combo, scn.profile) };
     const t = truthOf(sol, node, combo, scn.profile);
@@ -113,6 +114,16 @@ function reviewLine(scn, sol, combo, street, rng) {
 // How often the hero's hand takes its own side of a line.
 export function reachOf(sol, path, combo) {
   return path.reduce((r, p) => (p.who === 'hero' ? r * comboStrategy(sol, sol.nodes[p.node], combo)[p.a] : r), 1);
+}
+
+// The share of the villain's range that takes its side of a line. Under RARE, the stored turn
+// EVs are rough (js/drill.js solves such a turn live), so they are no reference.
+export function villainShare(sol, path) {
+  const range = sol.weights[1 - sol.heroP].slice();
+  const sum = () => range.reduce((x, y) => x + y, 0);
+  const all = sum();
+  for (const { node, a, who } of path) if (who !== 'hero') range.forEach((_, i) => (range[i] *= sol.nodes[node].strat[a * range.length + i]));
+  return sum() / all;
 }
 
 // The line to a node of a solution: [{ node, a, who }], or null.

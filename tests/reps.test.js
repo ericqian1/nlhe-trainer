@@ -3,7 +3,7 @@ import assert from 'assert';
 import fs from 'fs';
 import { loadCharts } from '../js/profiles.js';
 import { generateScenario, playPreflop, headsUpVillain, flopRanges, flopSizesFor, mulberry32 } from '../js/scenario.js';
-import { solveSpot, loadSolution, comboEVs, handCombo } from '../js/bank.js';
+import { solveSpot, loadSolution, comboEVs, handCombo, settle } from '../js/bank.js';
 import { repNodes, dealHand, gradeRep, RepScheduler, BOX_GAPS, pickRepEntry, DealCycle, AGAIN_GAPS } from '../js/reps.js';
 
 loadCharts((f) => fs.readFileSync(new URL(`../${f}`, import.meta.url), 'utf8'));
@@ -69,6 +69,42 @@ test('rep nodes, dealing and grading', () => {
     const lk = node.locked.findIndex(Boolean);
     if (lk >= 0) assert.strictEqual(gradeRep(sol, rep, hand.combo, lk).grade, 'Off-solution', 'a locked size is never graded Best');
   }
+});
+
+test('frequencies that contradict the EVs are taken from the EVs', () => {
+  const free = [false, false, false];
+  assert.strictEqual(settle([0.6, 0.4, 0], [0, 2, -5], free, 100), null, 'a mix within 3% of the pot stays');
+  assert.strictEqual(settle([0.05, 0.95, 0], [0, 20, -5], free, 100), null, 'so do traces of a bad action');
+  assert.deepStrictEqual(settle([0.66, 0.34, 0], [0, 20, -5], free, 100), [0, 1, 0]);
+  assert.deepStrictEqual(settle([0.4, 0.15, 0.45], [19, 20, -5], free, 100).map((x) => +x.toFixed(2)), [0.73, 0.27, 0]);
+  assert.deepStrictEqual(settle([1, 0, 0], [0, 20, 90], [false, false, true], 100), [0, 1, 0], 'a locked size is no reference');
+});
+
+test('no bank flop hand shows an action that its EVs call a mistake', () => {
+  const dir = new URL('../data/bank/', import.meta.url);
+  let fixed = 0;
+  let hands = 0;
+  for (const e of JSON.parse(fs.readFileSync(new URL('index.json', dir), 'utf8')).scenarios.filter((_, k) => k % 8 === 0)) {
+    const { flop } = JSON.parse(fs.readFileSync(new URL(e.file, dir), 'utf8'));
+    const [raw, shown] = [loadSolution(flop, { raw: true }), loadSolution(flop)];
+    shown.nodes.forEach((n, x) => {
+      if (!n.evh) return;
+      const N = shown.hands[n.p].length;
+      const pot = shown.pot + n.c[0] + n.c[1];
+      for (let i = 0; i < N; i++) {
+        const at = (arr) => n.t.map((_, a) => arr[a * N + i]);
+        const [p, q, ev] = [at(n.strat), at(raw.nodes[x].strat), at(n.evh)];
+        if (ev.some(Number.isNaN)) continue;
+        hands++;
+        const top = Math.max(...ev.filter((_, a) => !n.locked[a]));
+        p.forEach((f, a) => assert.ok(n.locked[a] || f < 0.1 || top - ev[a] <= 0.03 * pot + 1e-6, `${e.file} node ${x}`));
+        assert.ok(Math.abs(p.reduce((a, b) => a + b, 0) - 1) < 1e-3);
+        if (n.unsettled[i]) fixed++;
+        else assert.deepStrictEqual(p, q, 'other hands keep the solved mix');
+      }
+    });
+  }
+  assert.ok(fixed > 0 && fixed < hands / 4, `${fixed} of ${hands} corrected`);
 });
 
 test('spaced repetition', () => {
