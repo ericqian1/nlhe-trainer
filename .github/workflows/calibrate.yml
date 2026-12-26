@@ -12,7 +12,8 @@ name: Preflop calibration
 # A full round takes 4-6 hours. Stop when the EVs stop moving.
 # Triggers: a push whose head commit message contains [calibrate], or a manual
 # dispatch. [calibrate cash-100,mtt-50] measures only those formats; [resolve]
-# skips the flops and only fits and solves.
+# skips the flops and only fits and solves; [resolve RUN_ID] also takes the flops an earlier
+# run solved but has not committed.
 
 on:
   push:
@@ -21,6 +22,7 @@ on:
 
 permissions:
   contents: write
+  actions: read # flop solves of an earlier run
 
 concurrency:
   group: calibrate-${{ github.ref }}
@@ -31,12 +33,13 @@ env:
 
 jobs:
   plan:
-    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[calibrate') || contains(github.event.head_commit.message, '[resolve]')
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[calibrate') || contains(github.event.head_commit.message, '[resolve')
     runs-on: ubuntu-latest
     outputs:
       matrix: ${{ steps.m.outputs.matrix }}
       formats: ${{ steps.m.outputs.formats }}
       flops: ${{ steps.m.outputs.flops }}
+      from: ${{ steps.m.outputs.from }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -47,7 +50,8 @@ jobs:
           only=$(printf '%s' "$MSG" | grep -o '\[calibrate [a-z0-9,-]*\]' | head -1 | sed 's/\[calibrate //; s/\]$//' || true)
           echo "matrix=$(node scripts/calibrate.mjs matrix --formats "$only")" >> "$GITHUB_OUTPUT"
           echo "formats=$(node -e "import('./js/formats.js').then((m) => console.log(JSON.stringify(Object.keys(m.FORMATS))))")" >> "$GITHUB_OUTPUT"
-          case "$MSG" in *'[resolve]'*) echo "flops=no" ;; *) echo "flops=yes" ;; esac >> "$GITHUB_OUTPUT"
+          case "$MSG" in *'[resolve'*) echo "flops=no" ;; *) echo "flops=yes" ;; esac >> "$GITHUB_OUTPUT"
+          echo "from=$(printf '%s' "$MSG" | grep -o '\[resolve [0-9]*\]' | head -1 | tr -dc 0-9 || true)" >> "$GITHUB_OUTPUT"
 
   flops:
     needs: plan
@@ -89,6 +93,14 @@ jobs:
           pattern: cal-*
           path: data/preflop/calibration
           merge-multiple: true
+      - uses: actions/download-artifact@v4
+        if: needs.plan.outputs.from != ''
+        with:
+          pattern: cal-*
+          path: data/preflop/calibration
+          merge-multiple: true
+          run-id: ${{ needs.plan.outputs.from }}
+          github-token: ${{ github.token }}
       - run: node scripts/calibrate.mjs fit
       - uses: actions/upload-artifact@v4
         with:
