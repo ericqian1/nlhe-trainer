@@ -18,7 +18,6 @@ import { heroHandFacets } from './taxonomy.js';
 import { mulberry32 } from './scenario.js';
 import { BB } from './sizing.js';
 import { OFF_SOLUTION } from './drill.js';
-import { SMALL_MISTAKE_BB } from './grade.js';
 
 export const SITUATIONS = ['first-to-act', 'vs-check', 'facing-bet', 'facing-raise'];
 
@@ -46,7 +45,7 @@ export function handFacetsOn(cards, board) {
 
 // The history record of a graded preflop decision (js/grade.js#gradeDecision).
 export function preflopRecord(ctx, key, action, g) {
-  const grade = g.close ? 'Good' : g.correct ? 'Best' : g.loss !== null && g.loss <= SMALL_MISTAKE_BB ? 'Inaccuracy' : 'Mistake';
+  const grade = g.close ? 'Good' : g.correct ? 'Best' : g.loss !== null && g.loss <= g.small ? 'Inaccuracy' : 'Mistake';
   const [kind, pos] = g.chart.spot.split('.');
   return {
     mode: 'pre', street: 'preflop',

@@ -951,9 +951,10 @@ export const CALIBRATION_LINES = {
 // loses relative to the pot.
 const EXPLORE = 0.3;
 const EXPLORE_LOSS = 0.04; // of the pot
-// Big hands that a line always raises are kept in its calls at a token weight:
-// trapping with them is a play people ask about, and nothing else measures it.
-const TRAPS = new Set(['AA', 'KK', 'QQ', 'JJ', 'AKs', 'AKo'].map((k) => CLASSES.indexOf(k)));
+// Big and middle pairs and AK are kept in every line's calls at a token weight. A line
+// that always raises the big ones never measures trapping with them, and the live
+// BB folds 77-99 to early opens while it calls 33-66, which looks like model error.
+const TRAPS = new Set(['AA', 'KK', 'QQ', 'JJ', 'TT', '99', '88', '77', 'AKs', 'AKo'].map((k) => CLASSES.indexOf(k)));
 const TRAP_REACH = 0.1; // scripts/calibrate.mjs#MIN_REACH: less is not measured
 
 // Follow a line (everyone not named folds) through the average strategy.

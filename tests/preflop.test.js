@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { loadTables } from '../scripts/preflop.mjs';
-import { dealFlops, mergeParts, targets, fitMatchups, flopSlopes, flopEquities } from '../scripts/calibrate.mjs';
+import { dealFlops, mergeParts, targets, fitMatchups, flopSlopes, flopEquities, fallingFit } from '../scripts/calibrate.mjs';
 import { mulberry32 } from '../js/scenario.js';
 import { FORMATS } from '../js/formats.js';
 import { icm, tableValue, ICM_BUBBLE } from '../js/icm.js';
@@ -297,6 +297,10 @@ test('pair targets use the exact odds of flopping a set', () => {
   // Half the sampled flops are sets; the target still weights them at 11.8%.
   assert.ok(Math.abs(targets(rows, [hit, miss]).y[0] - (0.11755 * 2 - 0.88245 * 0.2)) < 1e-4);
   assert.equal(targets(rows, [miss]).w[0], 0, 'no target without both kinds');
+});
+test('fallingFit pools what is out of order', () => {
+  assert.deepEqual(fallingFit([5, 3, 4, 1], [1, 1, 3, 1]), [5, 3.75, 3.75, 1]);
+  assert.deepEqual(fallingFit([1, 2, 3], [1, 1, 2]), [2.25, 2.25, 2.25]);
 });
 test('targets take off what the sampled flops gave a hand beyond its equity', () => {
   const c = idx('43o');
