@@ -87,20 +87,19 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - uses: actions/download-artifact@v4
-        if: needs.plan.outputs.flops == 'yes'
-        with:
-          pattern: cal-*
-          path: data/preflop/calibration
-          merge-multiple: true
-      - uses: actions/download-artifact@v4
-        if: needs.plan.outputs.from != ''
-        with:
-          pattern: cal-*
-          path: data/preflop/calibration
-          merge-multiple: true
-          run-id: ${{ needs.plan.outputs.from }}
-          github-token: ${{ github.token }}
+      # Not actions/download-artifact: it lists at most 100 artifacts of another run.
+      - name: Fetch the flop solves
+        if: needs.plan.outputs.flops == 'yes' || needs.plan.outputs.from != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ needs.plan.outputs.from || github.run_id }}
+        run: |
+          n=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$RUN/artifacts?per_page=100" --jq '.artifacts[].name' | grep -c '^cal-')
+          gh run download "$RUN" --pattern 'cal-*' --dir "$RUNNER_TEMP/cal"
+          got=$(ls "$RUNNER_TEMP/cal" | wc -l)
+          echo "$got of $n artifacts"
+          test "$got" -eq "$n"
+          find "$RUNNER_TEMP/cal" -name '*.json' -exec cp {} data/preflop/calibration/ \;
       - run: node scripts/calibrate.mjs fit
       - uses: actions/upload-artifact@v4
         with:
