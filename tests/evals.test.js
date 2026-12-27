@@ -118,7 +118,7 @@ test('invented solver numbers are caught, quoted and derived ones are not', () =
   const k = raise.findIndex(({ x, a }, i) => a >= 0 && call[i].a >= 0 && x.kind !== 'review' && x.truth.freq[call[i].a] > 0.9);
   assert.strictEqual(inventedNumbers(raise[k].x, [`The solver raises ${Math.round(raise[k].x.truth.freq[call[k].a] * 100)}% of the time.`]).length, 1, "the call's frequency given to the raise");
   const trap = suite.find((x) => x.kind === 'trap');
-  const top = trap.solver.match(/^ {2}(\w+).*?EV (-?[\d.]+)bb/m);
+  const top = [...trap.solver.matchAll(/^ {2}(\w+).*?EV (-?[\d.]+)bb/gm)].find((m) => Number(m[2]) !== 0); // 0 is always fine
   assert.strictEqual(inventedNumbers(trap, [`The solver still plays ${top[1]} here at an EV of ${top[2]}bb.`]).length, 1);
   const unk = suite.find((x) => x.kind === 'unknown');
   assert.strictEqual(inventedNumbers(unk, ['GTO calls 62% here.'], { blind: true }).length, 1);
