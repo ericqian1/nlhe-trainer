@@ -834,6 +834,8 @@ export function pairOrder(spots, slack = 0.25) {
 // dislikes (mixes swing between calibration rounds while the EVs do not).
 // Trainer grading uses the same margin (js/grade.js).
 export const INDIFFERENT_BB = 0.05;
+// In big pots it is this share of the pot, as after the flop: the postflop model's errors grow with the pot.
+export const INDIFFERENT_POT = 0.01;
 
 // Keep the part of a mix within `margin` of the best action. ev: one EV per
 // action; mix: the frequencies. Returns the frequencies.
@@ -856,7 +858,7 @@ const MIN_LINE = 0.002;
 // EVs from the start of the hand (see actionValues). Hands that reach the
 // spot less than minReach of the time are left out. Grouped spots average their
 // nodes by reach and carry no EVs, sizes or pot.
-export function extractCharts(solver, { minReach = 0.01, margin = INDIFFERENT_BB } = {}) {
+export function extractCharts(solver, { minReach = 0.01 } = {}) {
   const acc = new Map();
   const values = solver.actionValues();
   const start = Array.from({ length: 9 }, () => new Float64Array(N).fill(1));
@@ -874,7 +876,7 @@ export function extractCharts(solver, { minReach = 0.01, margin = INDIFFERENT_BB
         if (!e) {
           const acts = spot.exact ? node.actions : [FOLD, CALL, RAISE, JAM];
           acc.set(spot.id, (e = { exact: !!spot.exact, acts, w: new Float64Array(N), own: new Float64Array(N), f: acts.map(() => new Float64Array(N)), ev: acts.map(() => new Float64Array(N)) }));
-          if (spot.exact) Object.assign(e, { to: node.to, call: node.toCall, bet: node.bet, facing: node.allin });
+          if (spot.exact) Object.assign(e, { margin: Math.max(INDIFFERENT_BB, Math.round(INDIFFERENT_POT * node.pot * 100) / 100), to: node.to, call: node.toCall, bet: node.bet, facing: node.allin });
         } else if (spot.exact) throw new Error(`Two nodes share the spot ${spot.id}`);
         const cvs = values.get(node);
         for (let h = 0; h < N; h++) {
@@ -914,10 +916,10 @@ export function extractCharts(solver, { minReach = 0.01, margin = INDIFFERENT_BB
       if (!inRange || !(e.w[h] > 0)) continue;
       const f = e.f.map((x) => x[h] / e.w[h]);
       const ev = e.ev.map((x) => x[h] / e.w[h]);
-      hands[CLASSES[h]] = e.exact ? { f: purify(ev, f, margin), ev, reach: e.own[h] } : { f, ev: null, reach: e.w[h] / maxW };
+      hands[CLASSES[h]] = e.exact ? { f: purify(ev, f, e.margin), ev, reach: e.own[h] } : { f, ev: null, reach: e.w[h] / maxW };
     }
-    const { exact, acts, to, call, bet, facing } = e;
-    charts[id] = { exact, acts: acts.map((a) => ACTION_NAMES[a]), ...(exact ? { to, call, bet, allin: facing } : {}), hands };
+    const { exact, acts, to, call, bet, facing, margin } = e;
+    charts[id] = { exact, acts: acts.map((a) => ACTION_NAMES[a]), ...(exact ? { to, call, bet, margin, allin: facing } : {}), hands };
   }
   return charts;
 }

@@ -49,6 +49,7 @@ const foldTo = (format, pos) => {
   for (let i = 0; POSITIONS[i] !== pos; i++) applyAction(s, i, 'fold');
   return getContext(s, POSITIONS.indexOf(pos));
 };
+const ORDER_BB = 0.1;
 const spot = (ctx) => lookup('pro', { ...ctx, chartVersion: 4 }).spot;
 
 test('every format has charts whose mixes agree with their EVs', () => {
@@ -86,10 +87,33 @@ test('every seat opens at least as wide as the seat before it', () => {
   }
 });
 
+// Too few flop solves once had the BB call 43o against the BTN and fold J9o.
+test('no hand folds where a lower one with as wide a gap plays on for a profit', () => {
+  const R = '23456789TJQKA';
+  const at = (k) => [R.indexOf(k[0]), R.indexOf(k[1])];
+  for (const id of Object.keys(FORMATS)) {
+    const wrong = [];
+    for (const c of Object.values(formatCharts(id))) {
+      if (!c.ev || !/^(rfi|vsOpen)\.[^.]+(\.[^.]+)?$/.test(c.spot)) continue;
+      const hands = Object.keys(c.ev).filter((k) => k.length === 3);
+      const gain = (k) => Math.max(...c.ev[k].slice(1).filter((x) => x !== null)) - c.ev[k][0];
+      for (const hi of hands) for (const lo of hands) {
+        const [[a, b], [x, y]] = [at(hi), at(lo)];
+        if (hi[2] !== lo[2] || !(a > x && b > y && a - b <= x - y)) continue;
+        if (chartFreqs(c, hi).fold > 0.9 && chartFreqs(c, lo).fold < 0.1 && gain(lo) - gain(hi) > ORDER_BB) wrong.push(`${c.spot} ${hi} < ${lo}`);
+      }
+    }
+    assert.deepEqual(wrong, [], id);
+  }
+});
+
 test('a hand in play finds the chart of its exact line', () => {
   assert.equal(spot(foldTo('cash-100', 'CO')), 'rfi.CO');
   assert.equal(spot(at('cash-100', { CO: 'raise', BTN: 'fold', SB: 'fold' })), 'vsOpen.BB.CO');
-  assert.equal(spot(at('cash-100', { CO: 'raise', BTN: 'call', SB: 'fold' })), 'vsOpen.BB.CO.BTN');
+  assert.equal(spot(at('mtt-100', { CO: 'raise', BTN: 'call', SB: 'fold' })), 'vsOpen.BB.CO.BTN');
+  // Nothing measures 3-way pots: cash games keep the rule chart.
+  const squeeze = lookup('pro', at('cash-100', { CO: 'raise', BTN: 'call', SB: 'fold' }));
+  assert.ok(squeeze.spot === 'vsOpen.BB_late' && !squeeze.solved);
   assert.equal(spot(at('cash-100', { CO: 'raise', BTN: 'raise', SB: 'fold', BB: 'fold' })), 'vs3bet.CO.BTN');
   assert.equal(spot(at('cash-100', { CO: 'raise', BTN: 'raise' })), 'vs3bet.SB.CO.BTN');
   assert.equal(spot(at('cash-100', { CO: 'raise', BTN: 'raise', SB: 'fold', BB: 'fold' }, { CO: 'raise' })), 'vs4bet.BTN.CO');
@@ -262,7 +286,8 @@ test('adjustments: the best response to a profile, next to the GTO play', () => 
           const f = chartFreqs(c, k);
           const best = Math.max(...row.filter((x) => x !== null));
           const cost = ['fold', 'call', 'raise', 'jam'].reduce((s, a, i) => s + (f[a] > 0 ? f[a] * (best - row[i]) : 0), 0);
-          assert.ok(cost <= c.margin + 0.03, `${id} ${profile} ${c.spot} ${k} gives up ${cost}`);
+          const mines = k.length === 2 && f.fold === 0 && row[0] === best; // js/exploit.js#SET_MINE
+          assert.ok(mines || cost <= c.margin + 0.03, `${id} ${profile} ${c.spot} ${k} gives up ${cost}`);
           if (gto) assert.ok(gto.ev[k], `${c.spot} ${k}: GTO gets here`);
         }
       }

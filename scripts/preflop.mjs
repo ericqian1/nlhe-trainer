@@ -131,6 +131,11 @@ export const width = (hands, acts, act) => {
   return k < 0 ? 0 : Object.entries(hands).reduce((x, [h, c]) => x + c.f[k] * c.reach * WEIGHTS[CLASSES.indexOf(h)], 0) / 13.26;
 };
 
+// An open and a caller: nothing measures the value of 3-way pots, and the solver's
+// callers hold only big hands, so it folds TT there. Cash and live games keep the
+// rule-based charts; tournaments have no others.
+const OPEN_AND_CALLER = /^vsOpen\.(\w+_\w+|[^.]+\.[^.]+\.[^.]+)$/;
+
 function solveFormat(format, tables, model) {
   const t = Date.now();
   const s = new PreflopSolution({ format, tables, model });
@@ -143,6 +148,7 @@ function solveFormat(format, tables, model) {
   fs.writeFileSync(linesFile(format.id), JSON.stringify({ format: format.id, model: model.source, iterations: s.iterations, lines }) + '\n');
   if (process.argv.includes('--lines-only')) return;
   const charts = extractCharts(s);
+  if (format.ante === 0) for (const id of Object.keys(charts)) if (OPEN_AND_CALLER.test(id)) delete charts[id];
   const evs = Object.fromEntries(Object.entries(charts).filter(([, c]) => c.exact).map(([id, c]) => [id, Object.fromEntries(Object.entries(c.hands).map(([k, x]) => [k, x.ev]))]));
   const order = pairOrder(evs);
   for (const x of order) console.log(`  OUT OF ORDER ${x.id}: ${x.hand} is worth ${x.by.toFixed(2)}bb less than ${x.than}`);
@@ -166,7 +172,7 @@ function exploit(format, tables, model) {
     const charts = {};
     for (let seat = 0; seat < 9; seat++) {
       for (const [id, spot] of Object.entries(bestResponse(table, seat))) {
-        const c = adjust(spot, gto[id] || null);
+        const c = adjust(spot, gto[id] || null, format.stack);
         if (Object.keys(c.hands).length) charts[id] = c;
       }
     }
@@ -185,12 +191,12 @@ function show(id) {
     const c = spots[only];
     const hand = arg('hand');
     if (!c || (hand && !c.hands[hand])) {
-      console.error(c ? `${hand} never gets to ${only} in the ${profile ? 'adjusted' : 'solved'} charts (hands are named like AKs, AKo, TT)` : `No spot ${only} in ${id}: run without --spot for the list`);
+      console.error(c ? `${hand} never gets to ${only} in the ${profile ? 'adjusted' : 'solved'} charts (hands are named like AKs, AKo, TT)` : `No spot ${only} in ${id}: run without --spot for the list${OPEN_AND_CALLER.test(only) ? '. An open and a caller is not solved in cash games' : ''}`);
       process.exitCode = 1;
       return;
     }
     const size = [c.bet > 1 ? `facing ${c.bet}bb` : null, c.to ? `a raise makes it ${c.to}bb` : null].filter(Boolean).join(', ');
-    if (hand && size) console.log(size);
+    if (hand) console.log([size, `EVs in bb from the start of the hand, within ${c.margin ?? meta.margin ?? 0.05}bb is a tie`].filter(Boolean).join('; '));
     for (const [k, x] of Object.entries(c.hands)) if (!hand || k === hand) console.log(k.padEnd(4), c.acts.map((a, n) => `${a} ${(100 * x.f[n]).toFixed(0).padStart(3)}% ${x.ev ? x.ev[n].toFixed(2) : ''}`).join('   '));
     return;
   }

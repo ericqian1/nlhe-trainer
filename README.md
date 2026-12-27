@@ -21,16 +21,16 @@ The other formats' sizes are in [`js/formats.js`](js/formats.js). "Exact" means 
 
 ### Preflop grading
 
-The Pro charts come from our 9-handed preflop solver, which stores the EV of every action for every hand when you are first in, facing a raise (with at most one caller in between), or trading raises with one opponent:
+The Pro charts come from our 9-handed preflop solver, which stores the EV of every action for every hand when you are first in, facing a raise (in tournaments with at most one caller in between), or trading raises with one opponent:
 
-- **Correct** — within 0.05bb ($0.10) of the best action. When several actions are that close, either is fine.
-- **Close** — within 0.05bb too, but Pro almost never does it (a weak open, a break-even 4-bet bluff). It counts as correct; the card tells you what Pro does.
-- **Small mistake** — costs up to 0.15bb ($0.30).
+- **Correct** — within 0.05bb ($0.10) of the best action, or 1% of the pot in a big one. When several actions are that close, either is fine.
+- **Close** — within that margin too, but Pro almost never does it (a weak open, a break-even 4-bet bluff). It counts as correct; the card tells you what Pro does.
+- **Small mistake** — costs up to 0.15bb ($0.30), or 3% of the pot in a big one.
 - **Mistake** — costs more, or isn't part of the strategy (open-limping outside the small blind).
 
-Everywhere else there is no EV to grade with, and any action the Pro chart takes at least 10% of the time is correct: limpers other than the small blind (rule-based charts), and pots with more players in (solved, but averaged over many lines).
+Everywhere else there is no EV to grade with, and any action the Pro chart takes at least 10% of the time is correct: limpers other than the small blind, and in cash and live games a raise with a caller (rule-based charts, because nothing measures 3-way pots yet), and pots with more players in (solved, but averaged over many lines).
 
-Against a `casual`, `omc` or `tilted` opponent (cash and live games) the card also shows the **adjustment**: the most profitable play against a table of that profile, and what it gains over yours. It assumes they play their chart nine times in ten and GTO the tenth, and a hand leaves GTO only for more than 4% of the pot. Your grade stays GTO. The Ranges tab has the full adjusted charts under each profile's **How to adjust**. They count preflop mistakes only, so hands that profit from outplaying a weak player later (small pairs, suited connectors) are undervalued. There are none with three or more limpers in, or in tournaments: the profiles describe live cash players.
+Against a `casual`, `omc` or `tilted` opponent (cash and live games) the card also shows the **adjustment**: the most profitable play against a table of that profile, and what it gains over yours. It assumes they play their chart nine times in ten and GTO the tenth, and a hand leaves GTO only for more than 4% of the pot. Pairs that GTO plays never fold to a bet of under 8% of the stack, since they can flop a set. Your grade stays GTO. The Ranges tab has the full adjusted charts under each profile's **How to adjust**. They count preflop mistakes only, so hands that profit from outplaying a weak player later (small pairs, suited connectors) are undervalued. There are none with three or more limpers in, or in tournaments: the profiles describe live cash players.
 
 What the solved charts assume:
 

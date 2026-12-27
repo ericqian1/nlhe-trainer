@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { loadTables } from '../scripts/preflop.mjs';
-import { dealFlops, mergeParts, targets, fitMatchups } from '../scripts/calibrate.mjs';
+import { dealFlops, mergeParts, targets, fitMatchups, flopSlopes, flopEquities } from '../scripts/calibrate.mjs';
 import { mulberry32 } from '../js/scenario.js';
 import { FORMATS } from '../js/formats.js';
 import { icm, tableValue, ICM_BUBBLE } from '../js/icm.js';
@@ -298,6 +298,26 @@ test('pair targets use the exact odds of flopping a set', () => {
   assert.ok(Math.abs(targets(rows, [hit, miss]).y[0] - (0.11755 * 2 - 0.88245 * 0.2)) < 1e-4);
   assert.equal(targets(rows, [miss]).w[0], 0, 'no target without both kinds');
 });
+test('targets take off what the sampled flops gave a hand beyond its equity', () => {
+  const c = idx('43o');
+  const flop = (q) => {
+    const z = () => ({ W: new Float64Array(169), R: new Float64Array(169), Q: new Float64Array(169) });
+    const f = { board: ['Kd', '9c', '2h'], players: [z(), z()] };
+    f.players[0].W[c] = 2;
+    f.players[0].Q[c] = q;
+    f.players[0].R[c] = 2 * (1.5 * (q - 0.3) - 0.05); // -0.05 at its true equity of 0.3
+    return f;
+  };
+  const flops = [flop(0.35), flop(0.6)];
+  const slopes = flopSlopes([{ line: 'srp-btn-bb', flops }]).srp;
+  near(slopes[0][0], 1.5, 1e-6);
+  near(targets([{ p: 0, c, q: 0.3 }], flops, slopes).y[0], -0.05, 1e-6);
+  // The equities themselves: AA against KK on a dry flop, and card removal.
+  const range = (...hands) => { const r = new Array(169).fill(0); hands.forEach((h) => (r[idx(h)] = 1)); return r; };
+  const [a, k] = flopEquities(['7c', '5d', '2h'], [range('AA'), range('KK', 'AA')]);
+  near(a[idx('AA')], (6 * 0.915 + 0.5) / 7, 0.005); // meets six KK and one AA
+  near(k[idx('KK')], 0.085, 0.01);
+});
 
 test('purify keeps only actions within the margin', () => {
   const p = (ev, mix) => purify(ev, mix, 0.05).map((x) => +x.toFixed(6));
@@ -344,7 +364,7 @@ if (!preflopNativeAvailable()) {
     for (const c of Object.values(charts)) {
       for (const x of Object.values(c.hands)) {
         near(x.f.reduce((a, b) => a + b, 0), 1, 1e-6);
-        if (x.ev) x.f.forEach((f, k) => assert.ok(f === 0 || x.ev[k] >= Math.max(...x.ev) - INDIFFERENT_BB - 1e-6));
+        if (x.ev) x.f.forEach((f, k) => assert.ok(f === 0 || x.ev[k] >= Math.max(...x.ev) - c.margin - 1e-6));
       }
     }
   });

@@ -20,6 +20,7 @@ import { fileURLToPath } from 'node:url';
 import { chooseSizes, equityMatrix, COMBOS, idToCard, cardToId } from '../js/solver.js';
 import { nativeValues } from '../js/native.js';
 import { handKey } from '../js/cards.js';
+import { evaluate } from '../js/equity.js';
 import { mulberry32 } from '../js/scenario.js';
 import { CLASSES, N_CLASSES, WEIGHTS, COMPAT, CALIBRATION_LINES, TERMS, BASES, termValues, realization, handStrength, MATCHUP_GROUPS, GROUP_OF, equityTables } from '../js/preflop.js';
 import { FORMATS } from '../js/formats.js';
@@ -82,6 +83,65 @@ function solveFlop({ board, ranges, pot, stack, flopSizes, target, maxIterations
     out.push({ W, R, EQ });
   }
   return { sizes, exploitability: s.exploitability, iterations: s.iterations, ms: s.ms, mb: Math.round(s.peakMB), matched: chips / mass / pot, hands: [n0, n1], players: out };
+}
+
+// Each class's mean equity on a flop against the other range, per player: what
+// the control variate in `targets` needs. Over every turn and river, hands in
+// order of strength: a hand beats the range below it, less the combos its own cards block.
+export function flopEquities(board, ranges) {
+  const b = board.map(cardToId);
+  const live = [...COMBOS.keys()].filter((k) => !COMBOS[k].some((c) => b.includes(c)) && ranges.some((r) => r[CLASS_OF[k]] > 0));
+  const w = ranges.map((r) => Float64Array.from(live, (k) => r[CLASS_OF[k]]));
+  const won = ranges.map(() => new Float64Array(live.length)); // over the runouts
+  const met = ranges.map(() => new Float64Array(live.length));
+  const deck = Array.from({ length: 52 }, (_, c) => c).filter((c) => !b.includes(c));
+  const cards = Int32Array.from([0, 0, ...b, 0, 0]);
+  const order = new Float64Array(live.length);
+  const [below, tied] = [new Float64Array(53), new Float64Array(53)]; // by card; [52] is everything
+  const add = (to, k, x) => {
+    const [c, d] = COMBOS[live[k]];
+    to[c] += x;
+    to[d] += x;
+    to[52] += x;
+  };
+  const facing = (mass, k) => mass[52] - mass[COMBOS[live[k]][0]] - mass[COMBOS[live[k]][1]];
+  for (let t = 0; t < deck.length; t++) for (let r = t + 1; r < deck.length; r++) {
+    cards[5] = deck[t];
+    cards[6] = deck[r];
+    let n = 0;
+    for (let k = 0; k < live.length; k++) {
+      const [c, d] = COMBOS[live[k]];
+      if (c === deck[t] || d === deck[t] || c === deck[r] || d === deck[r]) continue;
+      cards[0] = c;
+      cards[1] = d;
+      order[n++] = evaluate(cards, 7) * 2048 + k;
+    }
+    const sorted = order.subarray(0, n).sort();
+    for (let p = 0; p < 2; p++) {
+      const opp = w[1 - p];
+      below.fill(0);
+      for (let i = 0; i < n;) {
+        const rank = Math.floor(sorted[i] / 2048);
+        let end = i;
+        tied.fill(0);
+        for (; end < n && Math.floor(sorted[end] / 2048) === rank; end++) add(tied, sorted[end] % 2048, opp[sorted[end] % 2048]);
+        for (; i < end; i++) {
+          const k = sorted[i] % 2048;
+          won[p][k] += facing(below, k) + (facing(tied, k) + opp[k]) / 2; // the same two cards are blocked twice
+        }
+        for (let c = 0; c < 53; c++) below[c] += tied[c];
+      }
+      for (let i = 0; i < n; i++) met[p][sorted[i] % 2048] += facing(below, sorted[i] % 2048) + opp[sorted[i] % 2048];
+    }
+  }
+  return ranges.map((_, p) => {
+    const [x, m] = [new Float64Array(N), new Float64Array(N)];
+    live.forEach((k, i) => {
+      x[CLASS_OF[k]] += w[p][i] * won[p][i];
+      m[CLASS_OF[k]] += w[p][i] * met[p][i];
+    });
+    return Array.from(x, (v, c) => (m[c] > 0 ? Math.round((1e4 * v) / m[c]) / 1e4 : 0));
+  });
 }
 
 // ---- run: sampled flops for one line ---------------------------------------------------
@@ -152,12 +212,25 @@ function run() {
       format, line: name, part, parts, pot: L.pot, behind: L.behind, spr: L.spr, preflopModel: lines.model, target, seed,
       flops: done.map(([r, board]) => ({
         board, sizes: r.sizes, exploitability: round(r.exploitability), iterations: r.iterations, ms: Math.round(r.ms), mb: r.mb, matched: round(r.matched),
-        players: r.players.map((x) => ({ W: Array.from(x.W, round), R: Array.from(x.R, round) })),
+        players: r.players.map((x) => ({ W: Array.from(x.W, round), R: Array.from(x.R, round), Q: Array.from(x.EQ, (e, c) => (x.W[c] > 0 ? Math.round((1e4 * e) / x.W[c]) / 1e4 : 0)) })),
       })),
       players,
     }) + '\n');
     console.log(`wrote ${path.relative(root, file)}`);
   });
+}
+
+// Adds each class's flop equity (Q) to the files that lack it: 0.4 s a flop.
+function addEquities() {
+  const [part, parts] = [+arg('part', 0), +arg('parts', 1)];
+  for (const file of fs.readdirSync(calDir).filter((f) => f.endsWith('.json')).sort().filter((_, i) => i % parts === part)) {
+    const text = fs.readFileSync(path.join(calDir, file), 'utf8');
+    const cal = JSON.parse(text);
+    if (cal.flops.every((f) => f.players[0].Q)) continue;
+    for (const f of cal.flops) flopEquities(f.board, cal.players.map((x) => x.range)).forEach((Q, p) => (f.players[p].Q = Q));
+    fs.writeFileSync(path.join(calDir, file), JSON.stringify(cal) + '\n');
+    console.log(`${file}: equities of ${cal.flops.length} flops`);
+  }
 }
 
 // A round: minutes of one 4-core runner per line, per format. Wide ranges and
@@ -208,14 +281,16 @@ function design(cal, eq, hs) {
     for (let c = 0; c < N; c++) {
       if (!(me.range[c] > 0)) continue;
       let m = 0;
+      let q = 0; // equity over every flop
       const T = new Float64Array(TERMS.length);
       for (let j = 0; j < N; j++) {
         const x = opp.range[j] * COMPAT[c * N + j];
         if (!x) continue;
         termValues(eq[c * N + j], c, j, d, a, hs).forEach((t, k) => (T[k] += x * t));
         m += x;
+        q += x * eq[c * N + j];
       }
-      if (m > 0) rows.push({ p, c, a, up, x: [...T].flatMap((t) => basis.map((g) => (g * t) / m)) });
+      if (m > 0) rows.push({ p, c, a, up, q: q / m, x: [...T].flatMap((t) => basis.map((g) => (g * t) / m)) });
     }
   }
   return rows;
@@ -228,22 +303,27 @@ const SET_ODDS = 1 - (48 * 47 * 46) / (50 * 49 * 48);
 // gap on the 12% of flops that make a set, which a dozen flops over- or
 // under-sample: their set and no-set flops are averaged separately and combined
 // at the exact odds (a pair that saw only one kind has no target).
-export function targets(rows, flops) {
+// slopes (flopSlopes): a control variate. A hand's gap rises with its equity on
+// the flop, and its mean equity over all flops is known exactly, so what the
+// sampled flops gave it above or below that is taken off again.
+export function targets(rows, flops, slopes = null) {
   const zero = () => [0, 1].map(() => [new Float64Array(N), new Float64Array(N)]);
   const W = zero(); // [player][set flopped][class]
   const R = zero();
+  const Q = zero();
   for (const f of flops) {
     const ranks = new Set(f.board.map((card) => card[0]));
     for (let p = 0; p < 2; p++) for (let c = 0; c < N; c++) {
       const set = CLASSES[c].length === 2 && ranks.has(CLASSES[c][0]) ? 1 : 0;
       W[p][set][c] += f.players[p].W[c];
       R[p][set][c] += f.players[p].R[c];
+      if (slopes) Q[p][set][c] += f.players[p].Q[c] * f.players[p].W[c];
     }
   }
   const tot = W.map((kinds) => kinds.reduce((s, a) => s + a.reduce((x, y) => x + y, 0), 0));
   const y = [];
   const w = [];
-  for (const { p, c } of rows) {
+  for (const { p, c, q } of rows) {
     const [miss, set] = [W[p][0][c], W[p][1][c]];
     const pair = CLASSES[c].length === 2;
     if (!(miss + set > 0) || (pair && !(miss > 0 && set > 0))) {
@@ -251,10 +331,34 @@ export function targets(rows, flops) {
       w.push(0);
       continue;
     }
-    y.push(pair ? (1 - SET_ODDS) * R[p][0][c] / miss + SET_ODDS * R[p][1][c] / set : R[p][0][c] / miss);
+    const mean = (x) => (pair ? (1 - SET_ODDS) * x[p][0][c] / miss + SET_ODDS * x[p][1][c] / set : x[p][0][c] / miss);
+    y.push(mean(R) - (slopes ? slopes[p][+pair] * (mean(Q) - q) : 0));
     w.push((miss + set) / tot[p]);
   }
   return { y, w };
+}
+
+// How much a hand's gap moves with its equity from flop to flop, per pot type
+// (srp, 3bp, ...), player, and pair or not: { srp: [[unpaired, pair], ...] }.
+export function flopSlopes(cals) {
+  const acc = {};
+  for (const { flops, line } of cals) {
+    const s = (acc[line.split('-')[0]] ||= [0, 1].map(() => [0, 1].map(() => [0, 0])));
+    for (let p = 0; p < 2; p++) for (let c = 0; c < N; c++) {
+      const pair = +(CLASSES[c].length === 2);
+      const seen = flops.filter((f) => f.players[p].W[c] > 0);
+      for (const kind of pair ? [0, 1] : [0]) {
+        const pts = seen.filter((f) => !pair || +f.board.some((card) => card[0] === CLASSES[c][0]) === kind).map((f) => [f.players[p].Q[c], f.players[p].R[c] / f.players[p].W[c]]);
+        if (pts.length < 2) continue;
+        const [mq, my] = [0, 1].map((k) => pts.reduce((x, pt) => x + pt[k], 0) / pts.length);
+        for (const [q, y] of pts) {
+          s[p][pair][0] += WEIGHTS[c] * (q - mq) * (y - my);
+          s[p][pair][1] += WEIGHTS[c] * (q - mq) ** 2;
+        }
+      }
+    }
+  }
+  return Object.fromEntries(Object.entries(acc).map(([k, s]) => [k, s.map((x) => x.map(([xy, xx]) => (xx > 0 ? round(xy / xx) : 0)))]));
 }
 
 // Weight of a file in the fit: its flops, or 0 when a player's range is under
@@ -302,8 +406,11 @@ const LINE_MATCHUP = {
 const SPR_REACH = 0.8; // how far apart, in log(spr), pots stay alike
 const OTHER_FAMILY = 0.5; // weight of another family's ranges at the same SPR
 const GROUPS = Object.keys(MATCHUP_GROUPS);
-// Chosen by held-out rounds (hand-by-hand R^2 0.757; 0.745-0.757 over the ranges tried).
-const SHRINK = 300; // combos x flops of evidence a hand needs to count half on its own
+// Combos x flops of evidence a hand needs to count half on its own: in the fit over
+// every format, and in a format's own step away from it. Chosen on held-out flops
+// of the lines with 3-30 flops.
+const SHRINK = 300;
+const SHRINK_OWN = 1000;
 const REACH = 3; // ranks over which hands of a kind stay alike
 const KINSHIP = 0.5; // how alike a suited hand and its offsuit twin are
 const similarity = (i, j) => {
@@ -385,8 +492,8 @@ export function fitMatchups(cals, beta) {
     return parts.get(c);
   };
   // Corrections around `start`: argmin of the penalty on (v - start) plus the errors.
-  const solve = (files, start) => {
-    const M = Array.from({ length: K }, (_, i) => Float64Array.from({ length: K + 1 }, (__, j) => (j < K && (i < N) === (j < N) ? SHRINK * P[i % N][j % N] : 0)));
+  const solve = (files, start, shrink) => {
+    const M = Array.from({ length: K }, (_, i) => Float64Array.from({ length: K + 1 }, (__, j) => (j < K && (i < N) === (j < N) ? shrink * P[i % N][j % N] : 0)));
     for (const [c, w] of files) {
       const { A, b } = partOf(c);
       for (let i = 0; i < K; i++) {
@@ -408,7 +515,7 @@ export function fitMatchups(cals, beta) {
       const { family } = FORMATS[id];
       const { spr } = mine[0].cal;
       const near = of.map((c) => [c, Math.exp(-(Math.log(c.cal.spr / spr) ** 2) / (2 * SPR_REACH ** 2)) * (FORMATS[c.cal.format].family === family ? 1 : OTHER_FAMILY)]).filter(([, w]) => w > 0.02);
-      const v = solve(mine.map((c) => [c, 1]), solve(near, new Float64Array(K)));
+      const v = solve(mine.map((c) => [c, 1]), solve(near, new Float64Array(K), SHRINK), SHRINK_OWN);
       ((out[family] ||= {})[matchup] ||= []).push({ spr, caller: Array.from(v.slice(0, N), round), raiser: Array.from(v.slice(N), round) });
     }
   }
@@ -476,7 +583,7 @@ function heldOut(cals, beta) {
   const pots = {};
   const subset = (c, keep) => {
     const flops = c.cal.flops.filter((_, i) => keep(i % FOLDS));
-    return { ...c, cal: { ...c.cal, flops }, t: targets(c.rows, flops), groupRows: undefined };
+    return { ...c, cal: { ...c.cal, flops }, t: targets(c.rows, flops, c.slope), groupRows: undefined };
   };
   for (let k = 0; k < FOLDS; k++) {
     const matchups = fitMatchups(cals.filter((c) => c.cal.flops.length >= FOLDS).map((c) => subset(c, (i) => i !== k)), beta);
@@ -521,7 +628,7 @@ function checkGroups(cals, beta, matchups, byLine = false) {
     for (const [key, list] of rows) {
       if (!acc.has(key)) acc.set(key, []);
       const w = list.reduce((s, x) => s + x[1], 0);
-      acc.get(key).push({ w, miss: list.reduce((s, x) => s + x[1] * x[2], 0) / w, variance: flopVariance(c.cal.flops, list.map(([r]) => r)) });
+      acc.get(key).push({ w, miss: list.reduce((s, x) => s + x[1] * x[2], 0) / w, variance: flopVariance(c.cal.flops, list.map(([r]) => r), c.slope) });
     }
   }
   return [...acc].map(([key, files]) => {
@@ -536,14 +643,14 @@ function checkGroups(cals, beta, matchups, byLine = false) {
 }
 
 // Variance of the mean gap of some hands over a file's flops, or null with one flop.
-function flopVariance(flops, rows) {
+function flopVariance(flops, rows, slopes) {
   const means = flops.map((f) => {
     let [w, y] = [0, 0];
-    for (const { p, c } of rows) {
+    for (const { p, c, q } of rows) {
       const mass = f.players[p].W[c];
       if (!(mass > 0)) continue;
       w += WEIGHTS[c];
-      y += (WEIGHTS[c] * f.players[p].R[c]) / mass;
+      y += WEIGHTS[c] * (f.players[p].R[c] / mass - slopes[p][+(CLASSES[c].length === 2)] * (f.players[p].Q[c] - q));
     }
     return w ? y / w : null;
   }).filter((x) => x !== null);
@@ -593,9 +700,12 @@ function fit() {
     cal.format ||= `live-${cal.depth}`; // rounds before there were formats
     return { file, cal };
   });
-  const cals = mergeParts(loaded).map(({ file, cal }) => {
+  const merged = mergeParts(loaded);
+  const slopes = flopSlopes(merged.map(({ cal }) => cal));
+  const cals = merged.map(({ file, cal }) => {
     const rows = design(cal, eq, hs);
-    return { file, cal, rows, t: targets(rows, cal.flops), weight: fileWeight(cal) };
+    const slope = slopes[cal.line.split('-')[0]];
+    return { file, cal, rows, slope, t: targets(rows, cal.flops, slope), weight: fileWeight(cal) };
   });
   const used = cals.filter((c) => c.weight > 0);
   console.log(`${used.length} of ${cals.length} files used (a range under ${MIN_WIDTH * 100}% of hands excludes a file)`);
@@ -636,7 +746,11 @@ function fit() {
 if (path.resolve(process.argv[1] || '') === fileURLToPath(import.meta.url)) {
   const cmd = process.argv[2];
   if (cmd === 'run') run();
-  else if (cmd === 'fit') fit();
+  else if (cmd === 'equities') addEquities();
+  else if (cmd === 'fit') {
+    addEquities();
+    fit();
+  }
   else if (cmd === 'matrix') console.log(JSON.stringify(matrix()));
   else console.log('usage: calibrate.mjs run --format cash-100 --line srp-btn-bb | fit | matrix');
 }

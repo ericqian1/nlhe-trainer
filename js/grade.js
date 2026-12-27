@@ -14,7 +14,7 @@ export const FAR_TOO_BIG = 2;
 // Facing a raise this many times bigger or smaller than the solved one, the chart says
 // nothing: the decision is not graded.
 export const OTHER_SPOT = 1.75;
-// An EV loss above the chart's margin and up to this many bb is a small mistake.
+// An EV loss above the chart's margin and up to this many bb, or 3 margins, is a small mistake.
 export const SMALL_MISTAKE_BB = 0.15;
 // Rule-based charts: an action taken at least this often is a correct part of the mix;
 // rarer ones are graded as mistakes (you would be over-playing a tiny mix-in).
@@ -70,8 +70,8 @@ export function gradeDecision(ctx, key, action, raiseTo) {
       const loss = (a) => Math.round((ev[legal[0]] - ev[a]) * 100) / 100;
       res.ev = ev;
       res.margin = chart.margin;
-      res.best = legal[0];
       const even = legal.filter((a) => loss(a) <= chart.margin + 1e-9);
+      res.best = even.reduce((a, b) => (freqs[b] > freqs[a] ? b : a)); // of equal plays, the usual one
       res.fine = even.filter((a) => freqs[a] >= MIX_MIN - 1e-9);
       res.mixed = res.fine.length > 1;
       res.loss = ev[action] === null || ev[action] === undefined ? null : loss(action);
@@ -101,7 +101,8 @@ export function adjustment(ctx, key, g) {
   const ev = Object.fromEntries(['fold', 'call', 'raise', 'jam'].map((a, k) => [a, a === 'raise' || a === 'jam' ? (ctx.canRaise ? row[k] : null) : row[k]]));
   const legal = ACTIONS.filter((a) => ev[a] !== null && ev[a] !== undefined);
   const top = legal.reduce((a, b) => (ev[b] > ev[a] ? b : a));
-  const best = ev[g.best] !== null && ev[top] - ev[g.best] <= chart.margin ? g.best : top;
+  const f = chartFreqs(chart, key);
+  const best = ev[g.best] !== null && ev[top] - ev[g.best] <= chart.margin ? g.best : legal.reduce((a, b) => (f[b] > f[a] ? b : a));
   const cents = (x) => Math.round(x * 100) / 100;
   return {
     profile: chart.versus, best, ev, chart,
@@ -124,7 +125,7 @@ function verdict(g) {
   if (g.tooBig && (g.loss === null || g.loss <= (g.margin || 0))) return g.freq >= MIX_MIN - 1e-9 ? 'Right play, far too big' : 'Far too big';
   if (g.close) return `Close — Pro ${DID[g.proActs[0]]}`;
   if (g.correct) return g.mixed ? 'Correct — mixed' : 'Correct';
-  if (g.loss !== null && g.loss <= SMALL_MISTAKE_BB) return 'Small mistake';
+  if (g.loss !== null && g.loss <= Math.max(SMALL_MISTAKE_BB, 3 * g.margin)) return 'Small mistake';
   return g.ev === null && g.freq > 0 ? 'Mistake — rare mix-in' : 'Mistake';
 }
 
