@@ -3,7 +3,7 @@
 // committed) to our own postflop solves. Needs the Rust backend (npm run build:native).
 //
 //   node scripts/calibrate.mjs run --format cash-100 --line srp-btn-bb [--minutes 50] [--flops N]
-//       [--seed 1] [--target 0.01] [--part 0 --parts 1]
+//       [--seed 1] [--target 0.025] [--part 0 --parts 1]
 //       Solve sampled flops for one preflop line (ranges from data/preflop/lines/<format>.json,
 //       written by `preflop.mjs solve`) until the time or the flops run out, and record, per
 //       hand class, how far each player's solved EV share of the pot lands from its raw
@@ -101,6 +101,10 @@ export function dealFlops(rng, n) {
   return flops;
 }
 
+// Exploitability to solve a flop to, as a share of the pot. A hand's value moves
+// by about 0.1 pot from flop to flop, so more flops beat closer solves.
+const TARGET = 0.025;
+
 function run() {
   const format = arg('format');
   const line = arg('line');
@@ -111,7 +115,7 @@ function run() {
   const parts = +arg('parts', 1);
   const budget = +arg('minutes', 50) * 60000;
   const maxFlops = +arg('flops', 100);
-  const target = +arg('target', 0.01);
+  const target = +arg('target', TARGET);
   const t0 = Date.now();
   // Several lines share the time of one job equally.
   line.split(',').forEach((name, k, all) => {
@@ -157,17 +161,18 @@ function run() {
 }
 
 // A round: minutes of one 4-core runner per line, per format. Wide ranges and
-// deep stacks take 5-20 minutes a flop, 3-bet and 4-bet pots well under one.
+// deep stacks take 3-15 minutes a flop, 4-bet pots well under one.
 const LINE_MINUTES = {
   'srp-btn-bb': 100, 'srp-sb-bb': 100, 'limp-sb-bb': 100, 'srp-co-btn': 60, 'srp-utg-bb': 50, 'srp-utg-btn': 40,
   '3bp-btn-bb,3bp-sb-bb': 50, '3bp-co-btn,3bp-utg-btn,3bp-utg-bb': 50, '4bp-btn-sb,4bp-co-btn': 25,
 };
-const JOB_MINUTES = 50;
-const FORMAT_SHARE = { 'mtt-20': 0.5, 'live-100': 0, 'live-200': 0, 'live-400': 0.5, 'live-800': 0.5 };
+const JOB_MINUTES = 100;
+// The live formats have 2,000 flops from the first rounds, short stacks solve fast.
+const FORMAT_SHARE = { 'mtt-20': 0.4, 'mtt-50': 0.7, 'live-100': 0.25, 'live-200': 0.25, 'live-400': 0.8, 'live-800': 0.8 };
 function matrix() {
-  const scale = +arg('scale', 1);
+  const scale = +arg('scale', 1.4);
   // Bubble tables use the MTT measurements: the flops are played for the same chips.
-  const only = arg('formats', '').split(',').filter(Boolean);
+  const only = arg('formats', '').split(',').filter((id) => id && id !== 'true');
   const formats = only.length ? only : Object.keys(FORMATS).filter((id) => FORMATS[id].family !== 'bubble' && FORMAT_SHARE[id] !== 0);
   return formats.flatMap((format) => Object.entries(LINE_MINUTES).flatMap(([line, m]) => {
     const total = m * scale * (FORMAT_SHARE[format] || 1);
@@ -500,32 +505,52 @@ export const HAND_GROUPS = MATCHUP_GROUPS;
 const MAX_BIAS = 0.05; // of the pot
 
 // Mean of measured - fitted share per group and role (and line), weighted by
-// combos and flops. se: standard error between files, null with one file. A
-// line's group fails only when it is off by more than noise (2 se).
+// combos and flops. se: standard error from flop to flop. A line's group fails
+// only when it is off by more than noise (2 se).
 function checkGroups(cals, beta, matchups, byLine = false) {
   const acc = new Map();
   for (const c of cals) {
     if (!c.weight) continue;
+    const rows = new Map(); // key -> [[row, combos x flops, miss]]
     c.rows.forEach((r, n) => {
       if (GROUP_OF[r.c] < 0 || !measured(c, r, n)) return;
       const key = [r.up ? 'raiser' : 'caller', GROUPS[GROUP_OF[r.c]], ...(byLine ? [c.cal.format, c.cal.line] : [])].join('|');
-      const files = acc.get(key) || acc.set(key, new Map()).get(key);
-      const f = files.get(c.file) || files.set(c.file, [0, 0]).get(c.file);
-      const w = c.cal.flops.length * WEIGHTS[r.c];
-      f[0] += w;
-      f[1] += w * (c.t.y[n] - predict(r, beta) - correction(c, n, matchups));
+      if (!rows.has(key)) rows.set(key, []);
+      rows.get(key).push([r, c.cal.flops.length * WEIGHTS[r.c], c.t.y[n] - predict(r, beta) - correction(c, n, matchups)]);
     });
+    for (const [key, list] of rows) {
+      if (!acc.has(key)) acc.set(key, []);
+      const w = list.reduce((s, x) => s + x[1], 0);
+      acc.get(key).push({ w, miss: list.reduce((s, x) => s + x[1] * x[2], 0) / w, variance: flopVariance(c.cal.flops, list.map(([r]) => r)) });
+    }
   }
   return [...acc].map(([key, files]) => {
     const [role, group, format, line] = key.split('|');
-    const fs_ = [...files.values()];
-    const W = fs_.reduce((s, f) => s + f[0], 0);
-    const bias = fs_.reduce((s, f) => s + f[1], 0) / W;
-    const n = fs_.length;
-    const se = n > 1 ? Math.sqrt((fs_.reduce((s, f) => s + (f[1] - f[0] * bias) ** 2, 0) / W ** 2) * (n / (n - 1))) : null;
+    const W = files.reduce((s, f) => s + f.w, 0);
+    const bias = files.reduce((s, f) => s + f.w * f.miss, 0) / W;
+    // One flop says nothing about the spread.
+    const se = files.some((f) => f.variance === null) ? null : Math.sqrt(files.reduce((s, f) => s + (f.w / W) ** 2 * f.variance, 0));
     const ok = Math.abs(bias) <= MAX_BIAS || (byLine && (se === null || Math.abs(bias) <= 2 * se));
     return { role, group, ...(byLine ? { format, line } : {}), bias: round(bias), se: se === null ? null : round(se), ok };
   });
+}
+
+// Variance of the mean gap of some hands over a file's flops, or null with one flop.
+function flopVariance(flops, rows) {
+  const means = flops.map((f) => {
+    let [w, y] = [0, 0];
+    for (const { p, c } of rows) {
+      const mass = f.players[p].W[c];
+      if (!(mass > 0)) continue;
+      w += WEIGHTS[c];
+      y += (WEIGHTS[c] * f.players[p].R[c]) / mass;
+    }
+    return w ? y / w : null;
+  }).filter((x) => x !== null);
+  const n = means.length;
+  if (n < 2) return null;
+  const mean = means.reduce((s, x) => s + x, 0) / n;
+  return means.reduce((s, x) => s + (x - mean) ** 2, 0) / (n * (n - 1));
 }
 
 // The parts of one line and round are one deal with the same ranges: join their

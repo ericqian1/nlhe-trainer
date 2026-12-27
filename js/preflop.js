@@ -949,6 +949,10 @@ export const CALIBRATION_LINES = {
 // loses relative to the pot.
 const EXPLORE = 0.3;
 const EXPLORE_LOSS = 0.04; // of the pot
+// Big hands that a line always raises are kept in its calls at a token weight:
+// trapping with them is a play people ask about, and nothing else measures it.
+const TRAPS = new Set(['AA', 'KK', 'QQ', 'JJ', 'AKs', 'AKo'].map((k) => CLASSES.indexOf(k)));
+const TRAP_REACH = 0.1; // scripts/calibrate.mjs#MIN_REACH: less is not measured
 
 // Follow a line (everyone not named folds) through the average strategy.
 // Returns the two players (out of position first), their class reach, the
@@ -982,6 +986,7 @@ export function rangesAlong(solver, steps, { drop = 0.005, explore = false } = {
           const loss = (best - cvs[a][h]) / (weight * others);
           const floor = EXPLORE * Math.exp(-loss / (EXPLORE_LOSS * pot));
           if (floor > 0.03) p = Math.max(p, floor);
+          if (node.actions[a] === CALL && TRAPS.has(h)) p = Math.max(p, Math.min(1, TRAP_REACH / (r[h] || 1)));
         }
         r[h] *= p;
       }
