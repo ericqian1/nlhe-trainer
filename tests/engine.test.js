@@ -127,7 +127,7 @@ test('20k simulated hands keep chip and turn invariants', () => {
       const to = action === 'raise' ? targetRaise(ctx).to : undefined;
       const g = gradeDecision(ctx, hero.key, action, to);
       assert.ok(g.proActs.length >= 1);
-      if (action === 'raise') assert.strictEqual(g.sizing.grade, 'exact');
+      if (action === 'raise' && !g.ungraded) assert.strictEqual(g.sizing.grade, 'exact');
       applyAction(s, s.heroIdx, action, to);
       ctx = advance(s, rng);
     }

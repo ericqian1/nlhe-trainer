@@ -13,6 +13,7 @@
 // from the stored scenario).
 
 import { evaluate, cardId } from './equity.js';
+import { formatOf } from './formats.js';
 
 const R = '23456789TJQKA';
 const rank = (c) => R.indexOf(c[0]);
@@ -30,7 +31,8 @@ export const DIMENSIONS = {
     values: [...MATCHUPS, 'limped'],
     doc: 'Seat groups, last preflop aggressor first (EP UTG-UTG+2, MP LJ-HJ, LP CO-BTN, SB, BB). BBvSB = BB raised SB.',
   },
-  stack: { values: ['100bb', '200bb'], doc: 'Starting stack depth.' },
+  game: { values: ['live', 'cash', 'mtt'], doc: 'Game format (js/formats.js): $1/$2 live with 5bb opens, cash with 2.5-3bb opens, tournament with a big blind ante.' },
+  stack: { values: ['20bb', '50bb', '100bb', '200bb', '400bb', '800bb'], doc: 'Starting stack depth.' },
   spr: { values: ['<2', '2-4', '4-8', '8+'], doc: 'Effective stack / pot on the flop.' },
   profile: { values: ['pro', 'casual', 'omc', 'tilted'], doc: 'Villain profile.' },
   // Flop
@@ -152,7 +154,7 @@ export function turnFacet(flop, turn) {
 
 // ---- scenario facets --------------------------------------------------------------------
 
-const isRaise = (e) => / to \$\d+/.test(e.text) && !/^calls/.test(e.text);
+const isRaise = (e) => / to (\$\d+|[\d.]+bb)/.test(e.text) && !/^calls/.test(e.text);
 
 export function preflopFacets(scn) {
   const raises = scn.preflopLog.filter(isRaise);
@@ -172,6 +174,7 @@ export function preflopFacets(scn) {
     position: scn.heroIP ? 'IP' : 'OOP',
     role,
     matchup,
+    game: scn.format ? formatOf(scn.format).family : 'live',
     stack: `${scn.stackBB}bb`,
     spr: r < 2 ? '<2' : r < 4 ? '2-4' : r < 8 ? '4-8' : '8+',
     profile: scn.profile,
@@ -207,5 +210,5 @@ export function satisfies(f, req) {
 }
 
 // Dimensions that depend only on the preflop / only on the board.
-export const PREFLOP_DIMS = ['potType', 'position', 'role', 'matchup', 'stack', 'spr', 'profile'];
+export const PREFLOP_DIMS = ['potType', 'position', 'role', 'matchup', 'game', 'stack', 'spr', 'profile'];
 export const BOARD_DIMS = ['suits', 'pairing', 'highCard', 'connectivity', 'heroHand', 'heroDraw', 'turn'];

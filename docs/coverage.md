@@ -206,6 +206,7 @@ Fill gaps: `npm run coverage -- --suggest 12 --out plans/gaps.json`, check with 
 - **position**: IP 41, OOP 40
 - **role**: aggressor 46, caller 35
 - **matchup**: EPvEP 3, EPvMP 9, EPvLP 4, EPvSB 2, EPvBB 4, MPvEP 9, MPvMP 2, MPvLP 5, MPvSB 2, MPvBB 4, LPvEP 2, LPvMP 5, LPvLP 1, LPvSB 6, LPvBB 3, SBvEP 3, SBvMP 1, SBvLP 6, SBvBB 2, BBvEP 1, BBvMP 4, BBvLP 2, BBvSB 1
+- **game**: live 81
 - **stack**: 100bb 42, 200bb 39
 - **spr**: <2 55, 2-4 7, 4-8 4, 8+ 15
 - **profile**: pro 20, casual 22, omc 22, tilted 17

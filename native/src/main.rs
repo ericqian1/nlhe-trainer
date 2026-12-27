@@ -15,7 +15,8 @@
 // by card; each card's values are summed in card order afterwards, so the
 // result doesn't depend on the thread count either.
 //
-// Usage: nlhe-solver <in.bin> <out.bin> [--threads N] [--label text]
+// Usage: nlhe-solver <in.bin> <out.bin> [--threads N] [--label text] [--values]
+// --values writes each hand's value instead of the strategies (js/native.js#nativeValues).
 
 use std::io::Write;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -379,6 +380,7 @@ impl Ctx {
 enum Mode {
     Cfr(f64),
     Br,
+    Avg, // both players play the average strategy (--values)
 }
 
 struct Disc {
@@ -392,6 +394,7 @@ struct Solver<'t> {
     reg: Ptr,
     sum: Ptr,
     disc: Option<Disc>,
+    matched: bool, // terminals pay the chips each player put in and had matched
     threads: usize,
     pool: Vec<Mutex<Ctx>>,
 }
@@ -494,6 +497,18 @@ impl<'t> Solver<'t> {
         let t = self.t;
         let np = t.n[p];
         self.blocked_sums(&mut cx.cs, p, r, out);
+        if self.matched {
+            let (chips, score) = match node {
+                Node::Fold { c, .. } => (c[0].min(c[1]), None),
+                Node::Show { c, river } => (*c, Some(&t.rivers[*river as usize].score[p])),
+                Node::Equity { c } => (*c, None),
+                _ => unreachable!(),
+            };
+            for i in 0..np {
+                out[i] *= if score.is_some_and(|s| s[i] < 0) { 0.0 } else { chips };
+            }
+            return;
+        }
         match node {
             Node::Fold { folder, c } => {
                 let payoff = if *folder == p { -c[p] } else { t.pot + c[1 - p] };
@@ -667,7 +682,7 @@ impl<'t> Solver<'t> {
             Node::Chance(ch) => self.chance(cx, ch, p, r_opp, if let Mode::Cfr(_) = mode { Some(r_self) } else { None }, mode, d),
             Node::Act(nd) => match mode {
                 Mode::Cfr(t) => self.cfr_act(cx, nd, p, r_opp, r_self, t, d),
-                Mode::Br => self.br_act(cx, nd, p, r_opp, r_self, d),
+                Mode::Br | Mode::Avg => self.br_act(cx, nd, p, r_opp, r_self, mode, d),
             },
             _ => {
                 let mut b = cx.take(d);
@@ -958,15 +973,26 @@ impl<'t> Solver<'t> {
         cx.put(d, b);
     }
 
-    // Best-response values (js/solver.js#evaluate, mode 'br').
-    fn br_act(&self, cx: &mut Ctx, nd: &Act, p: usize, r_opp: &[f64], r_self: &[f64], d: usize) {
+    // Best-response values (js/solver.js#evaluate, mode 'br'; Mode::Avg is its 'avg').
+    fn br_act(&self, cx: &mut Ctx, nd: &Act, p: usize, r_opp: &[f64], r_self: &[f64], mode: Mode, d: usize) {
         let mut b = cx.take(d);
         let a_n = nd.a;
         let np = self.t.n[nd.player];
         if nd.player == p {
             for a in 0..a_n {
-                self.visit(cx, nd.children[a], p, r_opp, r_self, Mode::Br, d + 1);
+                self.visit(cx, nd.children[a], p, r_opp, r_self, mode, d + 1);
                 b.child[a][..np].copy_from_slice(&cx.bufs[d + 1].vals[..np]);
+            }
+            if let Mode::Avg = mode {
+                self.strategy(nd, &mut b.sigma);
+                b.vals[..np].fill(0.0);
+                for a in 0..a_n {
+                    for i in 0..np {
+                        b.vals[i] += b.sigma[a * np + i] * b.child[a][i];
+                    }
+                }
+                cx.put(d, b);
+                return;
             }
             b.vals[..np].fill(f64::NEG_INFINITY);
             for a in 0..a_n {
@@ -1010,7 +1036,7 @@ impl<'t> Solver<'t> {
             if !any {
                 continue;
             }
-            self.visit(cx, nd.children[a], p, &b.reach[..np], r_self, Mode::Br, d + 1);
+            self.visit(cx, nd.children[a], p, &b.reach[..np], r_self, mode, d + 1);
             let v = &cx.bufs[d + 1].vals;
             for i in 0..nme {
                 b.vals[i] += v[i];
@@ -1034,6 +1060,14 @@ impl<'t> Solver<'t> {
             den += w[i] * z[i];
         }
         num / den
+    }
+
+    // Every hand's value under the average strategies, times the opponent's
+    // compatible weight (js/solver.js#evaluate from the root, mode 'avg').
+    fn hand_values(&self, cx: &mut Ctx, p: usize) -> Vec<f64> {
+        let t = self.t;
+        self.visit(cx, 0, p, &t.weights[1 - p], &t.weights[p], Mode::Avg, 0);
+        cx.bufs[0].vals[..t.n[p]].to_vec()
     }
 
     fn exploitability(&self, cx: &mut Ctx) -> f64 {
@@ -1070,7 +1104,7 @@ fn peak_rss_mb() -> f64 {
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     if args.len() < 3 {
-        eprintln!("usage: nlhe-solver <in.bin> <out.bin> [--threads N] [--label text]");
+        eprintln!("usage: nlhe-solver <in.bin> <out.bin> [--threads N] [--label text] [--values]");
         std::process::exit(2);
     }
     let opt = |name: &str| args.iter().position(|a| a == name).and_then(|i| args.get(i + 1)).cloned();
@@ -1087,6 +1121,7 @@ fn main() {
         reg: Ptr(reg.as_mut_ptr()),
         sum: Ptr(sum.as_mut_ptr()),
         disc: None,
+        matched: false,
         threads,
         pool: (0..threads).map(|_| Mutex::new(Ctx::new(maxn, tree.max_a))).collect(),
     };
@@ -1125,6 +1160,24 @@ fn main() {
         }
     }
     let ms = t0.elapsed().as_secs_f64() * 1000.0;
+    if args.iter().any(|a| a == "--values") {
+        // Instead of the strategies: iterations, exploitability, ms, peak MB, then per
+        // player each hand's value and each hand's matched chips (f64).
+        let mut out: Vec<u8> = Vec::new();
+        for x in [iter as f64, expl, ms, peak_rss_mb()] {
+            out.extend_from_slice(&x.to_le_bytes());
+        }
+        for matched in [false, true] {
+            solver.matched = matched;
+            for p in 0..2 {
+                for x in solver.hand_values(&mut cx, p) {
+                    out.extend_from_slice(&x.to_le_bytes());
+                }
+            }
+        }
+        std::fs::write(&args[2], out).expect("write output");
+        return;
+    }
     drop(solver);
     // Output: header, history, then the arrays JavaScript needs.
     let mut out: Vec<u8> = Vec::new();

@@ -152,7 +152,13 @@ test('a drill plays to the end and conserves money', async () => {
 });
 
 test('an off-solution size on the turn re-solves and is played', async () => {
-  const scn = generateScenario({ profile: 'pro', pot: '3BP', stackBB: 100, seed: 11 });
+  // A stored hand (generated on chart version 3), so that new charts don't change what the
+  // drill gets to see. AKo in the BB, 3-bet pot vs CO.
+  const scn = {
+    version: 1, seed: 844154886, button: 6, heroSeat: 8, seatProfiles: Array(9).fill('pro'), stackBB: 100, heroLine: [{ action: 'raise', raiseTo: 40 }],
+    chartVersion: 3, profile: 'pro', heroIdx: 8, villainIdx: 5, heroIP: false, potType: '3BP', hero: ['Ks', 'Ah'], villain: ['Qd', 'Ad'],
+    board: ['Th', 'As', '5s', 'Qc', 'Kd'], pot: 81, stacks: { hero: 160, villain: 160 },
+  };
   const { s } = playPreflop(scn);
   const r = flopRanges(s, headsUpVillain(s));
   const heroP = scn.heroIP ? 1 : 0;

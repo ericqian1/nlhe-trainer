@@ -3,12 +3,14 @@
 // charts (data/preflop/, generated); this module parses the files and picks
 // the right chart for a given spot.
 
-import { parseRange, parseWeightedRange, RANKS, rankIndex } from './cards.js';
+import { parseRange, parseWeightedRange, RANKS, rankIndex, ALL_HANDS, comboCount } from './cards.js';
+import { decodeCharts, spotsFor } from './charts.js';
+import { FORMATS, POSITIONS } from './formats.js';
 
 export const PROFILES = {
   casual: {
     label: 'Casual',
-    desc: 'Recreational. Limps and overlimps a lot, calls raises wide, rarely 3-bets.',
+    desc: 'Recreational. Limps and calls raises wide, raises only big hands.',
   },
   omc: {
     label: 'OMC',
@@ -20,7 +22,7 @@ export const PROFILES = {
   },
   tilted: {
     label: 'Tilted',
-    desc: 'Steaming. Opens and 3-bets far too wide, oversizes, rarely folds to aggression.',
+    desc: 'Steaming. Opens and 3-bets far too wide and oversizes, then gives up the junk when raised.',
   },
 };
 export const PROFILE_ORDER = ['casual', 'omc', 'pro', 'tilted'];
@@ -65,11 +67,20 @@ const QUALIFIER_LABEL = {
   invested: 'already in the pot', cold: 'cold', vs5bet: 'after your 4-bet',
 };
 
+const FACING = { Open: 'open', '3bet': '3-bet', '4bet': '4-bet', '5bet': '5-bet', '6bet': '6-bet', '7bet': '7-bet', '8bet': '8-bet', '9bet': '9-bet' };
+
 export function spotLabel(spot) {
-  const [kind, qual, opponent] = spot.split('.');
+  const [kind, qual, opponent, third] = spot.split('.');
+  const facing = kind.match(/^vs(Limp)?(Open|Raise|[3-9]bet)(Jam)?$/);
+  if (facing && POSITIONS.includes(qual)) {
+    const [, limp, raise, jam] = facing;
+    const what = `${jam ? 'all-in ' : ''}${raise === 'Raise' ? 'raise after limping' : FACING[raise]}${limp && raise !== 'Raise' ? ' in a limped pot' : ''}`;
+    if (!third) return `${qual} vs ${opponent} ${what}`;
+    return raise === 'Open' ? `${qual} vs ${opponent} ${what}, ${third} calls` : `${qual} vs ${opponent} open, ${third} ${what}`;
+  }
+  if (/limp$/.test(opponent)) return `${qual} vs ${parseInt(opponent, 10)} limper${opponent[0] === '1' ? '' : 's'}`;
   if (opponent) {
-    const facing = kind === 'vsOpen' ? 'open' : kind === 'vs3bet' ? '3-bet' : kind === 'vsLimpRaise' ? 'raise after limping' : kind === 'limped' ? 'limp' : kind;
-    return `${qual} vs ${opponent} ${facing}`;
+    return `${qual} vs ${opponent} ${kind === 'limped' ? 'limp' : kind}`;
   }
   const base = KIND_LABEL[kind] || kind;
   if (!qual) return `${base} — any position`;
@@ -79,9 +90,8 @@ export function spotLabel(spot) {
 
 // ---- CSV loading -------------------------------------------------------------
 
-let CHARTS = null; // { profile: { spot: { spot, label, freq, map, columns } } }
-
-export const ACTIONS = ['raise', 'call', 'fold'];
+// 'jam' (all-in next to a smaller raise) only appears in the solved tournament charts.
+export const ACTIONS = ['jam', 'raise', 'call', 'fold'];
 const EPS = 1e-9;
 
 // Hand -> legal actions with a non-zero frequency, in ACTIONS order.
@@ -133,12 +143,148 @@ function parseCharts(csvText, source) {
   return charts;
 }
 
-// Everything the charts are read from. loadCharts(read) gets each file's text
-// from read(path), a path relative to the repo root.
+// What the charts are read from at start-up. loadCharts(read) gets each file's text
+// from read(path), a path relative to the repo root. The solved charts of a
+// format load on first use through the same function when it can read them (Node);
+// the browser fetches them ahead with loadFormat.
 export const CHART_FILES = ['data/ranges.csv', 'data/preflop/pro-100.csv', 'data/preflop/ev-100.json', 'data/preflop/pro-200.csv', 'data/preflop/ev-200.json'];
 export function loadCharts(read) {
+  READ = read;
   const at = (d) => ({ csv: read(`data/preflop/pro-${d}.csv`), ev: JSON.parse(read(`data/preflop/ev-${d}.json`)) });
   return loadRanges(read('data/ranges.csv'), { 100: at(100), 200: at(200) });
+}
+
+let READ = null;
+const BY_FORMAT = {}; // format id -> { spot id: chart }
+
+export const formatFile = (id) => `data/preflop/charts/${id}.json`;
+export const formatLoaded = (id) => !!BY_FORMAT[id];
+
+// The solved charts of a format, from its file's text. Charts read like the CSV
+// ones, plus: format, margin (bb within which actions count as equal), acts,
+// bet (the raise faced), to (what a raise makes it), both in bb, and in spots with
+// one exact line `ev` ({ hand: [fold, call, raise, jam] } in bb from the start of
+// the hand, null = not an action there). Grouped spots have no EVs: they average
+// different positions and sizes.
+export function loadFormat(id, text) {
+  BY_FORMAT[id] = readCharts(id, text);
+}
+
+function readCharts(id, text) {
+  const file = decodeCharts(JSON.parse(text));
+  const out = {};
+  for (const [spot, s] of Object.entries(file.spots)) {
+    const freq = new Map();
+    const ev = {};
+    const reach = {}; // how often each hand gets here
+    const hands = Object.entries(s.hands);
+    // Grouped spots list every action: keep the ones that happen.
+    const acts = s.exact ? s.acts : s.acts.filter((a, k) => a !== 'jam' || hands.some(([, x]) => x.f[k] > 0));
+    for (const [key, x] of hands) {
+      reach[key] = x.reach;
+      const f = { raise: 0, call: 0, fold: 0 };
+      acts.forEach((a) => (f[a] = x.f[s.acts.indexOf(a)]));
+      if (f.raise || f.call || f.jam) freq.set(key, f);
+      if (x.ev) ev[key] = ['fold', 'call', 'raise', 'jam'].map((a) => (s.acts.includes(a) ? x.ev[s.acts.indexOf(a)] : null));
+    }
+    out[spot] = {
+      profile: 'pro', spot, label: spotLabel(spot), freq, map: actionMap(freq), columns: {},
+      solved: FORMATS[id].stack, format: id, margin: s.margin ?? file.margin, acts, bet: s.bet, to: s.to, reach,
+      ...(s.exact ? { ev } : {}),
+    };
+  }
+  return out;
+}
+
+// Adjustments to a profile (js/exploit.js): the same chart objects, with the best
+// response's EVs against a table of that profile.
+const EXPLOITS = {};
+export const exploitFile = (id, profile) => `data/preflop/exploits/${id}-${profile}.json`;
+export function loadExploit(id, profile, text) {
+  EXPLOITS[`${id}-${profile}`] = Object.fromEntries(Object.entries(readCharts(id, text)).map(([spot, c]) => [spot, { ...c, versus: profile }]));
+}
+// { spot id: chart }, or null when not loaded.
+export function exploitCharts(id, profile) {
+  const key = `${id}-${profile}`;
+  const text = !EXPLOITS[key] && READ ? READ(exploitFile(id, profile)) : null; // nothing in the browser, which fetches
+  if (text) loadExploit(id, profile, text);
+  return EXPLOITS[key] || null;
+}
+
+// Limpers the adjustments' tree allows (js/exploit.js); spots exist for fewer than that.
+export const MAX_LIMPERS = 3;
+// Profiles describe live cash players: no adjustments in tournaments.
+export const adjustable = (format) => FORMATS[format].ante === 0;
+
+// What a profile's charts add up to, in % of hands (the raise size does not matter to
+// them). fold3: opens it folds to a 3-bet; foldLimp: limps it folds to a raise.
+export function profileFacts(profile) {
+  const raised = { kind: 'vsOpen', pos: 'BTN', openerPos: 'CO', invested: false, toCall: 1, canRaise: true, level: 2, limpers: 0, callers: 0 };
+  const at = { first: { ...raised, kind: 'rfi', level: 1 }, raised, bet3: { ...raised, kind: 'vs3bet', level: 3, invested: true } };
+  const t = { all: 0, open: 0, limp: 0, bet3: 0, fold: 0, fold3: 0, foldLimp: 0 };
+  for (const key of ALL_HANDS) {
+    const n = comboCount(key);
+    const [first, open, bet3] = [at.first, at.raised, at.bet3].map((ctx) => freqsFor(profile, ctx, key));
+    t.all += n;
+    t.open += n * first.raise;
+    t.limp += n * first.call;
+    t.bet3 += n * open.raise;
+    t.fold += n * open.fold;
+    t.fold3 += n * first.raise * bet3.fold;
+    t.foldLimp += n * first.call * open.fold;
+  }
+  const pct = (x, of) => (of ? Math.round((1000 * x) / of) / 10 : 0);
+  return { open: pct(t.open, t.all), limp: pct(t.limp, t.all), bet3: pct(t.bet3, t.all), fold: pct(t.fold, t.all), fold3: pct(t.fold3, t.open), foldLimp: pct(t.foldLimp, t.limp) };
+}
+const pc = (x) => `${x < 10 ? x : Math.round(x)}%`;
+export function factsText(profile) {
+  const f = profileFacts(profile);
+  return `Opens ${pc(f.open)} of hands${f.limp ? ` and limps ${pc(f.limp)}` : ''}. Facing an open, 3-bets ${pc(f.bet3)} and folds ${pc(f.fold)}. Folds ${pc(f.fold3)} of its opens to a 3-bet${f.limp ? ` and ${pc(f.foldLimp)} of its limps to a raise` : ''}.`;
+}
+
+// The one that matters at a decision (ctx.level: 1 unopened, 2 facing an open, ...), for a feedback card.
+export function factFor(profile, ctx) {
+  const f = profileFacts(profile);
+  const { label } = PROFILES[profile];
+  if (ctx.level === 1 && ctx.limpers) return f.limp ? `${label} folds ${pc(f.foldLimp)} of limps to a raise.` : '';
+  if (ctx.level === 1) return `${label} folds ${pc(f.fold)} to an open.`;
+  if (ctx.level === 2) return `${label} opens ${pc(f.open)} and folds ${pc(f.fold3)} of that to a 3-bet.`;
+  return ctx.level === 3 ? `${label} 3-bets ${pc(f.bet3)}.` : '';
+}
+
+// The profile an adjustment would target here: the raiser's, else that of the
+// limpers and everyone still to act; null when they differ or it is the Pro (who gets GTO).
+export function targetProfile(ctx) {
+  const who = ctx.level > 1 ? [ctx.raiserProfile] : [...(ctx.limperProfiles || []), ...(ctx.behindProfiles || [])];
+  const [profile] = who || [];
+  return profile && profile !== 'pro' && who.every((p) => p === profile) ? profile : null;
+}
+
+// The adjusted chart against that profile, or null.
+export function exploitChart(ctx) {
+  const profile = targetProfile(ctx);
+  const charts = profile && ctx.format && adjustable(ctx.format) && exploitCharts(ctx.format, profile);
+  if (!charts) return null;
+  if (ctx.level === 1 && ctx.limpers) return charts[`limped.${ctx.pos}.${ctx.limpers}limp`] || null;
+  const [spot] = spotsFor({ player: ctx.idx, level: ctx.level - 1, hist: ctx.hist, allin: ctx.facingAllin, vol: ctx.vol });
+  return (spot && charts[spot.id]) || null;
+}
+
+// { spot id: chart } of a format's solved charts.
+export function formatCharts(id) {
+  if (!BY_FORMAT[id]) {
+    if (!FORMATS[id]) throw new Error(`Unknown format "${id}"`);
+    const text = READ && READ(formatFile(id));
+    if (!text) throw new Error(`The ${FORMATS[id].label} charts are not loaded`);
+    loadFormat(id, text);
+  }
+  return BY_FORMAT[id];
+}
+
+// Every chart a profile plays in a format: { spot id: chart }.
+export function chartsIn(format, profile) {
+  const base = allCharts(CHART_VERSION, FORMATS[format].stack >= DEEP_BB)[profile];
+  return profile === 'pro' ? { ...formatCharts(format), ...Object.fromEntries(Object.entries(base).filter(([id]) => !(id in formatCharts(format)))) } : base;
 }
 
 // Solver charts that average many multiway pots. Nothing calibrates 3-way
@@ -156,7 +302,9 @@ function tighten(chart) {
   return { ...chart, freq, map: actionMap(freq) };
 }
 
-// The solved Pro charts at one depth. Heads-up and first-in spots also carry
+const tightRules = (pro = {}) => ({ ...pro, ...Object.fromEntries(TIGHTER_SPOTS.filter((id) => pro[id]).map((id) => [id, tighten(pro[id])])) });
+
+// Version 3's solved Pro charts at one depth. Heads-up and first-in spots also carry
 // `ev` ({ hand: [fold, call, raise] } in bb, null = not an action there) and
 // `margin` (bb within which actions count as equal); grouped spots don't,
 // because their EVs average different positions and sizes.
@@ -187,25 +335,30 @@ export function loadRanges(csvText, solved = null) {
     // Solved spots replace the version 2 Pro charts; the rest (facing
     // limpers, multiway pots, cold 4-bets, other all-ins) keep version 2's,
     // some of them tightened.
-    const rules = { ...mixed.pro };
-    for (const id of TIGHTER_SPOTS) if (rules[id]) rules[id] = tighten(rules[id]);
+    const rules = tightRules(mixed.pro);
     SETS[3] = {
       charts: { ...mixed, pro: { ...rules, ...solvedCharts(solved[100], 100) } },
       deep: { pro: { ...deepAll({ pro: rules }).pro, ...solvedCharts(solved[200], 200) } },
     };
   }
-  CHARTS = (SETS[CHART_VERSION] || SETS[2]).charts;
-  return CHARTS;
+  // Version 4 plays the solved charts of the hand's format (formatCharts) and
+  // these rule charts where the solver has none.
+  const rules = tightRules(mixed.pro);
+  SETS[4] = { charts: { ...mixed, pro: rules }, deep: deepAll({ pro: rules }) };
+  return SETS[CHART_VERSION].charts;
 }
 
 // ---- chart versions --------------------------------------------------------------
 // Version 1 is the CSV as written (two-way cells split 50/50). Version 2 adds
 // MIX_RULES to the Pro charts. Version 3 replaces the Pro charts of first-in
 // and heads-up spots with the preflop solve (js/preflop.js) at 100bb and
-// 200bb. Seeded scenarios store the version they were generated with and replay with it (scenario.chartVersion, missing = 1), so
+// 200bb. Version 4 uses the solve of the hand's game format (js/formats.js), which
+// also covers most multiway spots. Seeded scenarios store the version they were
+// generated with and replay with it (scenario.chartVersion, missing = 1), so
 // bank files keep reproducing until they are rebuilt. Grading, the trainer
 // and new scenarios use CHART_VERSION.
-export const CHART_VERSION = 3;
+export const CHART_VERSION = 4;
+export const DEEP_BB = 150; // from this depth the rule charts use DEEP_RULES
 let SETS = null;
 
 // ---- raise mix-ins ----------------------------------------------------------------
@@ -332,10 +485,10 @@ function deepen(chart) {
   return { ...chart, freq, map: actionMap(freq), label: `${chart.label} (200bb adjusted)`, deep: true };
 }
 
-// Every chart at a version (default: the current one), by profile then spot
-// id; deep: the 200bb charts.
+// Every CSV and rule chart at a version (default: the current one), by profile
+// then spot id; deep: the 200bb charts. Version 4's solved ones are in formatCharts.
 export function allCharts(version = CHART_VERSION, deep = false) {
-  if (!deep) return version === CHART_VERSION ? CHARTS : SETS[version].charts;
+  if (!deep) return SETS[version].charts;
   const set = SETS[version] || SETS[2];
   return { ...set.charts, ...set.deep };
 }
@@ -375,6 +528,10 @@ export function lookup(profile, ctx) {
   const version = ctx.chartVersion || CHART_VERSION;
   const set = SETS[version];
   if (!set) throw new Error(`Chart version ${version} is not loaded (version 3 needs data/preflop/pro-100.csv and pro-200.csv)`);
+  if (version >= 4 && profile === 'pro' && ctx.format) {
+    const solved = formatCharts(ctx.format);
+    for (const { id } of spotsFor({ player: ctx.idx, level: ctx.level - 1, hist: ctx.hist, allin: ctx.facingAllin, vol: ctx.vol })) if (solved[id]) return solved[id];
+  }
   const charts = (ctx.deep && set.deep[profile]) || set.charts[profile] || {};
   for (const id of spotCandidates(ctx)) if (charts[id]) return charts[id];
   throw new Error(`No ${profile} chart for ${spotCandidates(ctx).join(' / ')}`);
@@ -386,10 +543,10 @@ export function normalize(acts, ctx) {
   const out = new Set();
   for (let a of acts) {
     if (a === 'fold' && ctx.toCall === 0) a = 'call';
-    if (a === 'raise' && !ctx.canRaise) a = 'call';
+    if ((a === 'raise' || a === 'jam') && !ctx.canRaise) a = 'call';
     out.add(a);
   }
-  return ['raise', 'call', 'fold'].filter((a) => out.has(a));
+  return ACTIONS.filter((a) => out.has(a));
 }
 
 export function actionsFor(profile, ctx, key) {
@@ -399,19 +556,20 @@ export function actionsFor(profile, ctx, key) {
 
 const PURE_FOLD = Object.freeze({ raise: 0, call: 0, fold: 1 });
 
-// A chart's { raise, call, fold } frequencies for a hand, before legality.
+// A chart's { raise, call, fold, jam? } frequencies for a hand, before legality.
 export const chartFreqs = (chart, key) => chart.freq.get(key) || PURE_FOLD;
 
 // Frequencies mapped onto what is legal here, as normalize() does for actions.
 export function normalizeFreqs(f, ctx) {
-  const out = { raise: f.raise, call: f.call, fold: f.fold };
+  const out = { ...f };
   if (ctx.toCall === 0) {
     out.call += out.fold;
     out.fold = 0;
   }
   if (!ctx.canRaise) {
-    out.call += out.raise;
+    out.call += out.raise + (out.jam || 0);
     out.raise = 0;
+    if (out.jam) out.jam = 0;
   }
   return out;
 }

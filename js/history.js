@@ -37,7 +37,8 @@ export function recordDecision(rec) {
 
 // A decision of the Pre-Flop tab, graded by js/grade.js#gradeDecision. Drills don't record
 // theirs: bank hands always see a flop, some on lines the charts fold, so they would show
-// leaks that aren't there. Nor is a hand Pro never holds here a mistake of this decision.
+// leaks that aren't there. Nor is a hand Pro never holds here a mistake of this decision,
+// or one against a raise far from any solved size gradable.
 export function recordPreflop(ctx, key, action, g) {
-  if (!g.offRange) recordDecision(preflopRecord(ctx, key, action, g));
+  if (!g.offRange && !g.ungraded) recordDecision(preflopRecord(ctx, key, action, g));
 }

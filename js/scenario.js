@@ -7,6 +7,7 @@ import { createHand, advance, applyAction, POSITIONS } from './engine.js';
 import { lookup, normalize, normalizeFreqs, chartFreqs, PROFILE_ORDER, CHART_VERSION } from './profiles.js';
 import { targetRaise, BB } from './sizing.js';
 import { MIX_MIN } from './grade.js';
+import { FORMATS } from './formats.js';
 import { handKey, newDeck, shuffle } from './cards.js';
 import { COMBOS, idToCard, comboOf } from './solver.js';
 import { preflopFacets, flopFacets, heroHandFacets, turnFacet, satisfies, PREFLOP_DIMS } from './taxonomy.js';
@@ -48,15 +49,22 @@ function heroChooser(rng, aggressive) {
     if (!cont.length) action = acts[0];
     else if (aggressive && cont.includes('raise')) action = 'raise';
     else action = cont[Math.floor(rng() * cont.length)];
+    if (action === 'jam') return { action: 'raise', raiseTo: ctx.maxTo };
     return { action, raiseTo: action === 'raise' ? targetRaise(ctx).to : undefined };
   };
+}
+
+// The hand a scenario starts from, and its RNG.
+export function dealScenario(scn) {
+  const rng = mulberry32(scn.seed);
+  const s = createHand({ seatProfiles: scn.seatProfiles, button: scn.button, heroSeat: scn.heroSeat, rng, format: scn.format, stack: scn.stackBB * BB, chartVersion: scn.chartVersion || 1 });
+  return { s, rng };
 }
 
 // Play a scenario's preflop. `choose(ctx, s)` returns the hero's
 // { action, raiseTo }; by default the hero repeats the scenario's line.
 export function playPreflop(scn, choose) {
-  const rng = mulberry32(scn.seed);
-  const s = createHand({ seatProfiles: scn.seatProfiles, button: scn.button, heroSeat: scn.heroSeat, rng, stack: scn.stackBB * BB, chartVersion: scn.chartVersion || 1 });
+  const { s, rng } = dealScenario(scn);
   let k = 0;
   const line = [];
   const pick = choose || (() => scn.heroLine[k++] || { action: 'fold' });
@@ -118,7 +126,9 @@ export function textureTags(flop) {
 
 // Generate one scenario. opts:
 //   profile: villain profile for all 8 other seats ('casual', 'omc', 'pro', 'tilted')
-//   stackBB: 100 or 200
+//   stackBB: 100, 200, 400 or 800: the live game at that depth
+//   format: a game format instead (js/formats.js), except the bubble ones: their
+//            chips are worth less the more you have, and the flop solver counts chips
 //   pot: wanted pot type ('SRP', '3BP', '4BP', 'LIMP') or null for any
 //   heroIP: true / false / null
 //   texture: a tag from TEXTURES the flop must have, or null
@@ -127,7 +137,10 @@ export function textureTags(flop) {
 //            (see taxonomy.js DIMENSIONS), e.g. { role: 'caller', suits: 'monotone', heroHand: 'flush-draw' }
 //   seed: base seed
 export function generateScenario(opts = {}) {
-  const { profile = 'pro', stackBB = 100, pot = null, heroIP = null, texture = null, maxTries = 200000 } = opts;
+  const format = opts.format || `live-${opts.stackBB || 100}`;
+  if (!FORMATS[format] || FORMATS[format].icm) throw new Error(`No flop scenarios for the format "${format}"`);
+  const stackBB = FORMATS[format].stack;
+  const { profile = 'pro', pot = null, heroIP = null, texture = null, maxTries = 200000 } = opts;
   const req = opts.require || null;
   const preReq = req && Object.fromEntries(Object.entries(req).filter(([k]) => PREFLOP_DIMS.includes(k)));
   const boardReq = req && Object.fromEntries(Object.entries(req).filter(([k]) => !PREFLOP_DIMS.includes(k)));
@@ -137,7 +150,7 @@ export function generateScenario(opts = {}) {
   for (let tries = 0; tries < maxTries; tries++) {
     const seed = (base() * 2 ** 32) >>> 0;
     const r = mulberry32(seed ^ 0x9e3779b9);
-    const scn = { seed, button: Math.floor(r() * 9), heroSeat: Math.floor(r() * 9), seatProfiles, stackBB, heroLine: [], chartVersion: CHART_VERSION };
+    const scn = { seed, button: Math.floor(r() * 9), heroSeat: Math.floor(r() * 9), seatProfiles, stackBB, format, heroLine: [], chartVersion: CHART_VERSION };
     const aggressive = pot === '3BP' || pot === '4BP' ? r() < 0.8 : r() < 0.3;
     const { s, line } = playPreflop(scn, heroChooser(r, aggressive));
     const v = headsUpVillain(s);
@@ -179,6 +192,9 @@ export function generateScenario(opts = {}) {
   throw new Error('No matching scenario found');
 }
 
+// "100bb" in the live game, "mtt-50bb" elsewhere.
+export const depthName = (scn) => `${!scn.format || FORMATS[scn.format].family === 'live' ? '' : `${FORMATS[scn.format].family}-`}${scn.stackBB}bb`;
+
 export function describe(scn, s, v, board, boardSeed) {
   const hero = s.players[s.heroIdx];
   const vil = s.players[v];
@@ -188,7 +204,7 @@ export function describe(scn, s, v, board, boardSeed) {
   const textures = textureTags(flop);
   return {
     version: 1,
-    id: `${potType}-${hero.pos}v${vil.pos}-${scn.stackBB}bb-${flop.join('')}-${scn.seed.toString(36)}`,
+    id: `${potType}-${hero.pos}v${vil.pos}-${depthName(scn)}-${flop.join('')}-${scn.seed.toString(36)}`,
     seed: scn.seed,
     boardSeed,
     button: scn.button,
@@ -196,6 +212,7 @@ export function describe(scn, s, v, board, boardSeed) {
     seatProfiles: scn.seatProfiles,
     stackBB: scn.stackBB,
     heroLine: scn.heroLine,
+    ...(scn.format ? { format: scn.format } : {}), // missing = the live game
     ...(scn.chartVersion > 1 ? { chartVersion: scn.chartVersion } : {}), // missing = 1
     profile: vil.profile,
     heroPos: hero.pos,

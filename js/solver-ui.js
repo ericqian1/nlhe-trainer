@@ -10,14 +10,19 @@ import { solveInWorker, estimateInWorker, cancelSolves } from './solver-client.j
 import { loadSolution, settledStrategy } from './bank.js';
 import { strategyGrid, actionLabels, actionColors, freqBar, freqLegend, rangeFreqs, KEY_OF_COMBO } from './grid.js';
 import { comboCards, comboOf } from './solver.js';
-import { BB } from './sizing.js';
+import { BB, amount } from './sizing.js';
+import { FORMATS } from './formats.js';
+import { ensureFormat } from './format-ui.js';
 import { saveToUserBank, playScenario, refreshDrillBank } from './drill-ui.js';
 import { TENDENCIES } from './tendencies.js';
 
 const ACCURACY = { fast: { label: 'Fast (2% pot)', target: 0.02 }, standard: { label: 'Standard (0.5% pot)', target: 0.005 }, fine: { label: 'Fine (0.2% pot)', target: 0.002 } };
 
+// The flop solver counts chips, not prize money: no bubble.
+const FLOP_FORMATS = Object.values(FORMATS).filter((f) => !f.icm);
+
 const st = {
-  form: { profile: 'pro', pot: 'SRP', pos: 'any', stack: 100, texture: 'any', flop: '', accuracy: 'standard' },
+  form: { profile: 'pro', pot: 'SRP', pos: 'any', format: 'live-100', texture: 'any', flop: '', accuracy: 'standard' },
   scn: null,
   spot: null,
   estimate: null,
@@ -51,7 +56,7 @@ function renderSetup() {
       h('label', null, 'Pot', select('pot', [['any', 'Any'], ...Object.entries(POT_LABELS)]))),
     h('div', { class: 'form-grid' },
       h('label', null, 'You are', select('pos', [['any', 'Either'], ['ip', 'In position'], ['oop', 'Out of position']])),
-      h('label', null, 'Stacks', select('stack', [[100, '100bb'], [200, '200bb']]))),
+      h('label', null, 'Game', select('format', FLOP_FORMATS.map((f) => [f.id, f.label])))),
     h('div', { class: 'form-grid' },
       h('label', null, 'Board', select('texture', [['any', 'Any'], ...TEXTURES.map((t) => [t, t])])),
       h('label', null, 'Or flop', h('input', { type: 'text', placeholder: 'e.g. Ks7d2c', value: st.form.flop, oninput: (e) => (st.form.flop = e.target.value.trim()) }))),
@@ -80,8 +85,9 @@ async function generate() {
   st.lockedSolve = false;
   try {
     const f = st.form;
+    await ensureFormat(f.format);
     const scn = generateScenario({
-      profile: f.profile, stackBB: f.stack, pot: f.pot === 'any' ? null : f.pot,
+      profile: f.profile, format: f.format, pot: f.pot === 'any' ? null : f.pot,
       heroIP: f.pos === 'any' ? null : f.pos === 'ip', texture: f.texture === 'any' ? null : f.texture,
       flop: parseFlop(f.flop), maxTries: 100000,
     });
@@ -122,9 +128,9 @@ function scenarioSummary() {
       `≈${iters} iterations). Bet sizes: ${sizesText(est.sizes, st.spot.flopSizes)}.`);
   }
   return h('div', { class: 'scn-summary' },
-    h('p', null, h('strong', null, `${POT_LABELS[scn.potType]} · ${scn.stackBB}bb`), ` · you ${scn.heroPos} (${scn.heroIP ? 'IP' : 'OOP'}) `,
+    h('p', null, h('strong', null, `${POT_LABELS[scn.potType]} · ${scn.format ? FORMATS[scn.format].label : `${scn.stackBB}bb`}`), ` · you ${scn.heroPos} (${scn.heroIP ? 'IP' : 'OOP'}) `,
       scn.hero.map((c) => cardEl(c)), ` vs ${scn.villainPos} `, h('span', { class: `badge prof-${scn.profile}`, title: TENDENCIES[scn.profile] }, PROFILES[scn.profile].label)),
-    h('p', null, 'Flop ', scn.board.slice(0, 3).map((c) => cardEl(c)), ` · pot $${scn.pot} · stacks $${st.spot.stack} · your range ${combos[0]} combos, villain ${combos[1]}`),
+    h('p', null, 'Flop ', scn.board.slice(0, 3).map((c) => cardEl(c)), ` · pot ${amount(scn.pot, scn.format)} · stacks ${amount(st.spot.stack, scn.format)} · your range ${combos[0]} combos, villain ${combos[1]}`),
     estLine,
     h('div', { class: 'row' },
       h('label', null, 'Accuracy ', h('select', { onchange: (e) => { st.form.accuracy = e.target.value; render(); } },

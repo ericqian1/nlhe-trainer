@@ -23,7 +23,7 @@ Closed-form equilibria: Kuhn poker (value −1/18, call/bluff 1/3), AKQ half-str
 ## Known approximations (state them in the UI, don't hide them)
 
 - One solved size per player per street (a pre-solve picks the most-used), raises 3×, third raise all-in, bets over 60% of the remaining stack become all-in. 3BP/4BP flops use 30%.
-- Ranges entering the flop are chart-derived (`js/scenario.js#flopRanges`), which for chart version 3 come from our preflop solve (`js/preflop.js`, no rake, modelled postflop value) and for older bank files from hand-written charts.
+- Ranges entering the flop are chart-derived (`js/scenario.js#flopRanges`), which for chart versions 3 and 4 come from our preflop solve (`js/preflop.js`, no rake, modelled postflop value) and for older bank files from hand-written charts. The bubble formats have no flop scenarios: the postflop solver counts chips, not prize money.
 - Off the solution's path, frequencies are noise (the average strategy is weighted by the hand's own reach) and EVs are rougher but better: 45 contradictory bank turns solved again to 0.1% kept the best EV play in 42, the most-played action in 12. Where the villain's line is the rare one (under 5% of its range), EV losses can be off by 15-40% of the pot, so drills solve those turns live. `js/bank.js#settle` corrects what is shown; `loadSolution(out, { raw: true })` gives the frequencies as solved. Never judge or grade by raw frequencies there.
 - "vs profile" answers are a best response to heuristic skews of the solution (`js/tendencies.js`), not a model fitted to real players.
 

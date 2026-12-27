@@ -1,17 +1,18 @@
 name: Preflop calibration
 
-# One round of fitting the preflop solver's realization model to postflop solves
+# One round of fitting the preflop solver's postflop model to our own flop solves
 # (scripts/calibrate.mjs; see docs/architecture.md, "Preflop solver"):
-#   1. flops: jobs per depth x line solve sampled flops with the ranges in
-#      data/preflop/lines-<depth>.json, which every preflop solve writes: after a change
-#      to js/preflop.js, run `node scripts/preflop.mjs solve` and commit it before a round;
-#   2. fit: fit the model to all rounds;
-#   3. resolve: one job per depth solves the charts with the fitted model;
-#   4. commit: test and commit data/preflop.
-# A round takes about 3 hours.
-# Run it again for the next round; stop when the fitted model and charts stop moving.
-# Triggers: a push whose head commit message contains [calibrate], or a manual dispatch.
-# Limped pots (the slowest jobs) are only solved when the message also contains [limped].
+#   1. lines: solves every format with the current model, for the ranges that reach
+#      each flop (data/preflop/lines/<format>.json);
+#   2. flops: a job per format, line and part solves sampled flops for a fixed time;
+#   3. fit: fits the model to every round so far;
+#   4. solve: solves the charts of every format with it, and the adjustments to the player profiles;
+#   5. commit: commits data/preflop to the branch, then runs the tests on it.
+# A full round takes 6-8 hours. Stop when the EVs stop moving.
+# Triggers: a push whose head commit message contains [calibrate], or a manual
+# dispatch. [calibrate cash-100,mtt-50] measures only those formats; [resolve]
+# skips the flops and only fits and solves; [resolve RUN_ID] also takes the flops an earlier
+# run solved but has not committed.
 
 on:
   push:
@@ -20,78 +21,127 @@ on:
 
 permissions:
   contents: write
+  actions: read # flop solves of an earlier run
 
 concurrency:
   group: calibrate-${{ github.ref }}
   cancel-in-progress: false
 
+env:
+  MSG: ${{ github.event.head_commit.message }}
+
 jobs:
-  jobs:
-    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[calibrate]')
+  plan:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[calibrate') || contains(github.event.head_commit.message, '[resolve')
     runs-on: ubuntu-latest
     outputs:
       matrix: ${{ steps.m.outputs.matrix }}
+      formats: ${{ steps.m.outputs.formats }}
+      flops: ${{ steps.m.outputs.flops }}
+      from: ${{ steps.m.outputs.from }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
       - id: m
-        run: echo "matrix=$(node scripts/calibrate.mjs matrix ${{ contains(github.event.head_commit.message, '[limped]') && '--limped' || '' }})" >> "$GITHUB_OUTPUT"
+        run: |
+          only=$(printf '%s' "$MSG" | grep -o '\[calibrate [a-z0-9,-]*\]' | head -1 | sed 's/\[calibrate //; s/\]$//' || true)
+          echo "matrix=$(node scripts/calibrate.mjs matrix --formats "$only")" >> "$GITHUB_OUTPUT"
+          echo "formats=$(node -e "import('./js/formats.js').then((m) => console.log(JSON.stringify(Object.keys(m.FORMATS))))")" >> "$GITHUB_OUTPUT"
+          case "$MSG" in *'[resolve'*) echo "flops=no" ;; *) echo "flops=yes" ;; esac >> "$GITHUB_OUTPUT"
+          echo "from=$(printf '%s' "$MSG" | grep -o '\[resolve [0-9]*\]' | head -1 | tr -dc 0-9 || true)" >> "$GITHUB_OUTPUT"
+
+  lines:
+    needs: plan
+    if: needs.plan.outputs.flops == 'yes'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      matrix:
+        format: ${{ fromJson(needs.plan.outputs.formats) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm run build:native
+      - run: node scripts/preflop.mjs solve --format ${{ matrix.format }} --lines-only
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lines-${{ matrix.format }}
+          path: data/preflop/lines/${{ matrix.format }}.json
+          retention-days: 7
 
   flops:
-    needs: jobs
+    needs: [plan, lines]
+    if: needs.plan.outputs.flops == 'yes'
     runs-on: ubuntu-latest
-    timeout-minutes: 350
+    timeout-minutes: 180
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJson(needs.jobs.outputs.matrix) }}
+        include: ${{ fromJson(needs.plan.outputs.matrix) }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: node scripts/calibrate.mjs run --depth ${{ matrix.depth }} --line ${{ matrix.line }} --flops ${{ matrix.flops }} --parallel ${{ matrix.parallel }} --part ${{ matrix.part }} --parts ${{ matrix.parts }} --seed ${{ github.run_number }}
-      - uses: actions/upload-artifact@v4
-        with:
-          name: cal-${{ matrix.depth }}-${{ matrix.line }}-${{ matrix.part }}
-          path: data/preflop/calibration/${{ matrix.depth }}-${{ matrix.line }}.s${{ github.run_number }}*.json
-          retention-days: 3
-
-  fit:
-    needs: flops
-    # Runs when some flop jobs failed, but not when the round was skipped or cancelled.
-    if: always() && (needs.flops.result == 'success' || needs.flops.result == 'failure')
-    runs-on: ubuntu-latest
-    timeout-minutes: 340
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
+      - run: npm run build:native
       - uses: actions/download-artifact@v4
         with:
-          pattern: cal-*
-          path: data/preflop/calibration
-          merge-multiple: true
+          name: lines-${{ matrix.format }}
+          path: data/preflop/lines
+      - run: node scripts/calibrate.mjs run --format ${{ matrix.format }} --line ${{ matrix.line }} --minutes ${{ matrix.minutes }} --part ${{ matrix.part }} --parts ${{ matrix.parts }} --seed ${{ github.run_number }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cal-${{ strategy.job-index }}
+          path: data/preflop/calibration/*.s${{ github.run_number }}.p*.json
+          if-no-files-found: ignore
+          retention-days: 7
+
+  fit:
+    needs: [plan, lines, flops]
+    # Runs when some flop jobs failed, but not when the round was cancelled.
+    if: always() && needs.plan.result == 'success' && needs.lines.result != 'failure' && needs.flops.result != 'cancelled'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      # Not actions/download-artifact: it lists at most 100 artifacts of another run.
+      - name: Fetch the flop solves
+        if: needs.plan.outputs.flops == 'yes' || needs.plan.outputs.from != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ needs.plan.outputs.from || github.run_id }}
+        run: |
+          n=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$RUN/artifacts?per_page=100" --jq '.artifacts[].name' | grep -c '^cal-')
+          gh run download "$RUN" --pattern 'cal-*' --dir "$RUNNER_TEMP/cal"
+          got=$(ls "$RUNNER_TEMP/cal" | wc -l)
+          echo "$got of $n artifacts"
+          test "$got" -eq "$n"
+          find "$RUNNER_TEMP/cal" -name '*.json' -exec cp {} data/preflop/calibration/ \;
       - run: node scripts/calibrate.mjs fit
       - uses: actions/upload-artifact@v4
         with:
           name: fitted
           path: |
             data/preflop/realization.json
-            data/preflop/calibration/*.s${{ github.run_number }}*.json
-          retention-days: 3
+            data/preflop/calibration/*.json
+          retention-days: 7
 
-  resolve:
-    needs: fit
+  solve:
+    needs: [plan, fit]
     if: always() && needs.fit.result == 'success'
     runs-on: ubuntu-latest
-    timeout-minutes: 350
+    timeout-minutes: 180
     strategy:
+      fail-fast: false
       matrix:
-        depth: [100, 200]
+        format: ${{ fromJson(needs.plan.outputs.formats) }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -101,16 +151,21 @@ jobs:
         with:
           name: fitted
           path: data/preflop
-      - run: node scripts/preflop.mjs solve --stack ${{ matrix.depth }} --report 100
+      - run: npm run build:native
+      - run: node scripts/preflop.mjs solve --format ${{ matrix.format }}
+      - run: node scripts/preflop.mjs exploit --format ${{ matrix.format }}
       - uses: actions/upload-artifact@v4
         with:
-          name: solved-${{ matrix.depth }}
-          path: data/preflop/*-${{ matrix.depth }}.*
-          retention-days: 3
+          name: solved-${{ matrix.format }}
+          path: |
+            data/preflop/charts/${{ matrix.format }}.json
+            data/preflop/lines/${{ matrix.format }}.json
+            data/preflop/exploits/${{ matrix.format }}-*.json
+          retention-days: 7
 
   commit:
-    needs: resolve
-    if: always() && needs.resolve.result == 'success'
+    needs: solve
+    if: always() && needs.solve.result == 'success'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -126,7 +181,6 @@ jobs:
           pattern: solved-*
           path: data/preflop
           merge-multiple: true
-      - run: npm test
       - name: Commit and push
         run: |
           git config user.name "github-actions[bot]"
@@ -136,3 +190,6 @@ jobs:
           git commit -m "Preflop calibration round from workflow run ${{ github.run_id }}"
           git pull --no-rebase --no-edit origin ${{ github.ref_name }}
           git push origin HEAD:${{ github.ref_name }}
+      # After the push, so that a failing check never loses hours of solves.
+      - run: npm run build:native
+      - run: npm test

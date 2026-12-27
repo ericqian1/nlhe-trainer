@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>NLHE Trainer · $1/$2</title>
+  <title>NLHE Trainer</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%E2%99%A0%3C/text%3E%3C/svg%3E">
   <link rel="stylesheet" href="styles.css">
   <script type="module" src="js/main.js"></script>
@@ -12,7 +12,7 @@
   <header class="topbar">
     <div class="brand">
       <strong>NLHE Trainer</strong>
-      <span class="muted">$1/$2 · 9-handed · 100bb and 200bb</span>
+      <span class="muted">9-handed · cash, MTT and bubble · 20 to 800bb</span>
     </div>
     <div class="stats" id="stats"></div>
     <nav class="tabs">
@@ -30,6 +30,7 @@
     <p id="load-error" class="card error" hidden></p>
 
     <section id="screen-train" class="screen" hidden>
+      <div class="card format-bar" id="train-format"></div>
       <div class="train-grid">
         <div class="felt-area"><div class="felt" id="felt"></div></div>
         <div class="side-col">
