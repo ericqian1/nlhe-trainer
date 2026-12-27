@@ -14,8 +14,10 @@ export const FAR_TOO_BIG = 2;
 // Facing a raise this many times bigger or smaller than the solved one, the chart says
 // nothing: the decision is not graded.
 export const OTHER_SPOT = 1.75;
-// An EV loss above the chart's margin and up to this many bb, or 3 margins, is a small mistake.
+// An EV loss above the chart's margin and up to this many bb, or SMALL_MISTAKE_POT of the
+// pot after a call, is a small mistake: that is how far off the postflop model can be.
 export const SMALL_MISTAKE_BB = 0.15;
+export const SMALL_MISTAKE_POT = 0.04;
 // Rule-based charts: an action taken at least this often is a correct part of the mix;
 // rarer ones are graded as mistakes (you would be over-playing a tiny mix-in).
 export const MIX_MIN = 0.1;
@@ -45,6 +47,7 @@ export function gradeDecision(ctx, key, action, raiseTo) {
     ev: null, // { fold, call, raise, jam } in bb, null = not an action here (solved charts)
     loss: null, // bb lost vs the best action, null when there is no EV
     margin: null,
+    small: Math.max(SMALL_MISTAKE_BB, (SMALL_MISTAKE_POT * (ctx.pot + ctx.toCall)) / BB), // bb a small mistake loses at most
     close: false, // within the margin, but Pro almost never does it
     offRange: false, // the solved Pro never gets here with this hand
     sizeFaced: null, // { bb, assumed } when the raise faced is not the solved size
@@ -128,7 +131,7 @@ function verdict(g) {
   if (g.tooBig && (g.loss === null || g.loss <= (g.margin || 0))) return g.freq >= MIX_MIN - 1e-9 ? 'Right play, far too big' : 'Far too big';
   if (g.close) return `Close — Pro ${DID[g.proActs[0]]}`;
   if (g.correct) return g.mixed ? 'Correct — mixed' : 'Correct';
-  if (g.loss !== null && g.loss <= Math.max(SMALL_MISTAKE_BB, 3 * g.margin)) return 'Small mistake';
+  if (g.loss !== null && g.loss <= g.small) return 'Small mistake';
   return g.ev === null && g.freq > 0 ? 'Mistake — rare mix-in' : 'Mistake';
 }
 
@@ -151,7 +154,7 @@ export function evText(g, name = (a) => a, x = null) {
   // x: the adjustment to the opponent, when there is one: it may well want the hand played.
   if (g.close && g.proActs[0] === 'fold') out.push(`About break-even against Pros.${x && x.best !== 'fold' ? '' : isRaked(g) ? ' Fold in a raked game.' : ' Folding is simpler.'}`);
   else if (g.close) out.push(`Within ${g.margin}bb${inDollars(g.margin, g)} of ${name(g.proActs[0])}, so it hardly matters.`);
-  else if (!g.correct && !(g.tooBig && g.loss <= g.margin)) out.push(`Costs ${g.loss.toFixed(2)}bb${inDollars(g.loss, g)}${isBubble(g) ? ' of prize value' : ''} vs ${name(g.best)}.`);
+  else if (!g.correct && !(g.tooBig && g.loss <= g.margin)) out.push(`Costs ${g.loss.toFixed(2)}bb${inDollars(g.loss, g)}${isBubble(g) ? ' of prize value' : ''} vs ${name(g.best)}${g.loss <= g.small ? ', about what the model can be off by' : ''}.`);
   else if (g.fine.length > 1 && g.correct) {
     const last = g.fine.length - 1;
     const list = `${g.fine.slice(0, last).map(name).join(', ')} and ${name(g.fine[last])}`;

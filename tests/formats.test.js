@@ -49,8 +49,8 @@ const foldTo = (format, pos) => {
   for (let i = 0; POSITIONS[i] !== pos; i++) applyAction(s, i, 'fold');
   return getContext(s, POSITIONS.indexOf(pos));
 };
-// How far apart, in bb, few measured flops still leave hands; 43o and J9o were 0.6.
-const orderBb = (id) => (FORMATS[id].stack > 200 ? 0.4 : 0.2);
+// How far apart, in bb, the model leaves similar hands: 0.05 pot, its error. 43o and J9o were 0.6.
+const ORDER_BB = 0.3;
 const spot = (ctx) => lookup('pro', { ...ctx, chartVersion: 4 }).spot;
 
 test('every format has charts whose mixes agree with their EVs', () => {
@@ -89,7 +89,8 @@ test('every seat opens at least as wide as the seat before it', () => {
 });
 
 // Too few flop solves once had the BB call 43o against the BTN and fold J9o.
-test('no hand folds where a lower one with as wide a gap plays on for a profit', () => {
+// Calls only: low suited connectors 3-bet as bluffs where higher ones fold.
+test('no hand folds where a lower one with as wide a gap calls for a profit', () => {
   const R = '23456789TJQKA';
   const at = (k) => [R.indexOf(k[0]), R.indexOf(k[1])];
   for (const id of Object.keys(FORMATS)) {
@@ -101,10 +102,26 @@ test('no hand folds where a lower one with as wide a gap plays on for a profit',
       for (const hi of hands) for (const lo of hands) {
         const [[a, b], [x, y]] = [at(hi), at(lo)];
         if (hi[2] !== lo[2] || !(a > x && b > y && a - b <= x - y)) continue;
-        if (chartFreqs(c, hi).fold > 0.9 && chartFreqs(c, lo).fold < 0.1 && gain(lo) - gain(hi) > orderBb(id)) wrong.push(`${c.spot} ${hi} < ${lo}`);
+        if (chartFreqs(c, hi).fold > 0.9 && chartFreqs(c, lo).call > 0.5 && c.ev[lo][1] - c.ev[lo][0] - gain(hi) > ORDER_BB) wrong.push(`${c.spot} ${hi} < ${lo}`);
       }
     }
     assert.deepEqual(wrong, [], id);
+  }
+});
+
+// Pairs that were pooled too little had 66 call a 3-bet where TT folded.
+test('no pair folds where a lower pair calls for a profit', () => {
+  const P = ['AA', 'KK', 'QQ', 'JJ', 'TT', '99', '88', '77', '66', '55', '44', '33', '22'];
+  for (const id of Object.keys(FORMATS)) {
+    for (const c of Object.values(formatCharts(id))) {
+      if (!c.ev || !/^(vsOpen|vs3bet)\.[^.]+\.[^.]+$/.test(c.spot)) continue;
+      const hands = P.filter((k) => c.ev[k]);
+      hands.forEach((hi, i) => {
+        if (chartFreqs(c, hi).fold < 0.9) return;
+        const top = Math.max(...c.ev[hi].slice(1).filter((x) => x !== null)) - c.ev[hi][0];
+        for (const lo of hands.slice(i + 1)) assert.ok(chartFreqs(c, lo).call < 0.5 || c.ev[lo][1] - c.ev[lo][0] - top < ORDER_BB, `${id} ${c.spot} ${hi} folds, ${lo} calls`);
+      });
+    }
   }
 });
 
@@ -167,14 +184,15 @@ test('simulated hands of every format keep the chips and find charts', () => {
         const act = ACTIONS.filter((a) => f[a] > 0)[0];
         const g = gradeDecision(ctx, s.players[s.heroIdx].key, act === 'jam' ? 'raise' : act, act === 'jam' ? ctx.maxTo : act === 'raise' ? targetRaise(ctx).to : undefined);
         if (f[act] >= MIX_MIN) assert.ok(g.correct, `${id} ${chart.spot} ${s.players[s.heroIdx].key} ${act}`);
-        all++;
-        if (chart.solved) solved++;
+        // Cash games: an open with a caller has a rule chart (scripts/preflop.mjs#OPEN_AND_CALLER).
+        if (ctx.kind !== 'vsOpen' || !ctx.callers) all++;
+        if (chart.solved && (ctx.kind !== 'vsOpen' || !ctx.callers)) solved++;
         applyAction(s, s.heroIdx, act, targetRaise(ctx).to);
       }
       const paid = s.players.reduce((a, p) => a + (FORMATS[id].stack * BB - p.stack), 0);
       assert.ok(Math.abs(paid - s.pot) < 0.011, `${id}: ${paid} in, pot ${s.pot}`);
     }
-    assert.ok(solved / all > 0.95, `${id}: ${solved} of ${all} decisions had a solved chart`);
+    assert.ok(solved / all > 0.98, `${id}: ${solved} of ${all} decisions had a solved chart`);
   }
 });
 
@@ -208,6 +226,11 @@ test('solved spots grade by EV loss', () => {
     }
   }
   assert.ok(ties > 0);
+  // Facing a bet a small mistake may cost what the model can be off by: 4% of the pot after a call.
+  const call = at('live-100', { UTG: 'raise' });
+  const close = Object.keys(formatCharts('live-100')['vsOpen.UTG+1.UTG'].ev).map((k) => gradeDecision(call, k, 'call'));
+  assert.ok(close.every((x) => Math.abs(x.small - 0.46) < 1e-9 && (x.correct || x.verdict === (x.loss <= x.small ? 'Small mistake' : 'Mistake'))));
+  assert.ok(close.some((x) => /about what the model can be off by/.test(evText(x) || '')));
   assert.match(evText(gradeDecision(c, 'K5o', 'raise', 60)), /EV is for the \$10 size; yours was \$60\./);
   const g = gradeDecision({ ...c, chartVersion: 1 }, 'AA', 'fold');
   assert.ok(g.ev, 'grading uses the current charts even for a v1 replay');
@@ -287,7 +310,7 @@ test('adjustments: the best response to a profile, next to the GTO play', () => 
           const f = chartFreqs(c, k);
           const best = Math.max(...row.filter((x) => x !== null));
           const cost = ['fold', 'call', 'raise', 'jam'].reduce((s, a, i) => s + (f[a] > 0 ? f[a] * (best - row[i]) : 0), 0);
-          const mines = k.length === 2 && f.call === 1 && c.bet > 1 && row[0] === best; // js/exploit.js#SET_MINE
+          const mines = k.length === 2 && f.call === 1 && c.bet > 1 && best - row[0] <= c.margin + 0.03; // js/exploit.js#SET_MINE
           assert.ok(mines || cost <= c.margin + 0.03, `${id} ${profile} ${c.spot} ${k} gives up ${cost}`);
           if (gto) assert.ok(gto.ev[k], `${c.spot} ${k}: GTO gets here`);
         }

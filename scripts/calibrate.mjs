@@ -268,9 +268,11 @@ const aggressorOf = (line) => {
   return raises.length ? raises[raises.length - 1][0] : null;
 };
 
-function design(cal, eq, hs) {
+// classes: per player, the hands to describe (default: the ones in their range).
+function design(cal, eq, hs, classes = null) {
   const rows = [];
   const aggr = aggressorOf(cal.line);
+  const hero = classes || cal.players.map((x) => [...CLASSES.keys()].filter((c) => x.range[c] > 0));
   const basis = BASES.map((h) => cal.spr / (cal.spr + h));
   for (let p = 0; p < 2; p++) {
     const me = cal.players[p];
@@ -278,8 +280,7 @@ function design(cal, eq, hs) {
     const d = p === 1 ? 1 : -1; // player 1 is in position
     const a = aggr === me.pos ? 1 : aggr === opp.pos ? -1 : 0;
     const up = a > 0 || (a === 0 && me.pos === 'BB'); // has the raiser's part (js/preflop.js#MATCHUPS)
-    for (let c = 0; c < N; c++) {
-      if (!(me.range[c] > 0)) continue;
+    for (const c of hero[p]) {
       let m = 0;
       let q = 0; // equity over every flop
       const T = new Float64Array(TERMS.length);
@@ -457,6 +458,43 @@ function groupRow(c, r) {
   return x;
 }
 
+// A higher pair is worth at least as much of the pot as a lower one: it beats it
+// and flops as many sets. A few flops can say otherwise (TT below 66), so each
+// line's corrections are moved, as little as possible, until they agree. Checked
+// against the opponent's measured range and against the hands they play for
+// sure, which is narrower.
+const PAIRS = [...CLASSES.keys()].filter((c) => CLASSES[c].length === 2); // AA first
+const SURE = 0.35; // more than js/preflop.js#rangesAlong mixes in to measure
+export function orderPairs(files, beta, v, eq, hs) {
+  const { cal } = files[files.length - 1];
+  const sure = cal.players.map((x) => ({ ...x, range: x.range.map((w) => (w > SURE ? w : 0)) }));
+  for (const players of [cal.players, sure, cal.players, sure]) {
+    if (players.some((x) => !x.range.some((w) => w > 0))) continue;
+    const c = { cal: { ...cal, players } };
+    const rows = design(c.cal, eq, hs, [PAIRS, PAIRS]);
+    for (const p of [0, 1]) {
+      const mine = rows.filter((r) => r.p === p);
+      const share = mine.map((r) => r.q + predict(r, beta) + dot(groupRow(c, r), v));
+      const seen = mine.map((r) => 1 + files.reduce((s, f) => s + (f.cal.players[p].range[r.c] >= MIN_REACH ? f.cal.flops.length : 0), 0));
+      fallingFit(share, seen).forEach((x, i) => (v[(mine[i].up ? N : 0) + mine[i].c] += x - share[i]));
+    }
+  }
+}
+
+// The nearest sequence that never rises (weighted least squares: pool what is out of order).
+export function fallingFit(y, w) {
+  const blocks = [];
+  y.forEach((x, i) => {
+    blocks.push({ sum: x * w[i], w: w[i], n: 1 });
+    while (blocks.length > 1) {
+      const [a, b] = blocks.slice(-2);
+      if (a.sum / a.w >= b.sum / b.w) break;
+      blocks.splice(-2, 2, { sum: a.sum + b.sum, w: a.w + b.w, n: a.n + b.n });
+    }
+  });
+  return blocks.flatMap((b) => Array(b.n).fill(b.sum / b.w));
+}
+
 function solveLinear(A) {
   const k = A.length;
   for (let c = 0; c < k; c++) {
@@ -472,7 +510,8 @@ function solveLinear(A) {
   return A.map((row, i) => row[k] / row[i]);
 }
 
-export function fitMatchups(cals, beta) {
+// tables: { eq, hs }, to keep pairs in order (orderPairs); without them they are left as fitted.
+export function fitMatchups(cals, beta, tables = null) {
   const K = 2 * N;
   const P = prior();
   // Normal equations of one file, so every fit is a weighted sum of them.
@@ -521,6 +560,7 @@ export function fitMatchups(cals, beta) {
       const { spr } = mine[0].cal;
       const near = of.map((c) => [c, Math.exp(-(Math.log(c.cal.spr / spr) ** 2) / (2 * SPR_REACH ** 2)) * (FORMATS[c.cal.format].family === family ? 1 : OTHER_FAMILY)]).filter(([, w]) => w > 0.02);
       const v = solve(mine.map((c) => [c, 1]), solve(near, new Float64Array(K), SHRINK), SHRINK_OWN);
+      if (tables) orderPairs(mine, beta, v, tables.eq, tables.hs);
       ((out[family] ||= {})[matchup] ||= []).push({ spr, caller: Array.from(v.slice(0, N), round), raiser: Array.from(v.slice(N), round) });
     }
   }
@@ -584,14 +624,14 @@ function crossValidate(cals, ridge) {
 // Held-out flops: fit the corrections on 2/3 of every file's flops and predict
 // the rest. Per pot type, the hand-by-hand R^2 without and with corrections.
 const FOLDS = 3;
-function heldOut(cals, beta) {
+function heldOut(cals, beta, tables) {
   const pots = {};
   const subset = (c, keep) => {
     const flops = c.cal.flops.filter((_, i) => keep(i % FOLDS));
     return { ...c, cal: { ...c.cal, flops }, t: targets(c.rows, flops, c.slope), groupRows: undefined };
   };
   for (let k = 0; k < FOLDS; k++) {
-    const matchups = fitMatchups(cals.filter((c) => c.cal.flops.length >= FOLDS).map((c) => subset(c, (i) => i !== k)), beta);
+    const matchups = fitMatchups(cals.filter((c) => c.cal.flops.length >= FOLDS).map((c) => subset(c, (i) => i !== k)), beta, tables);
     for (const c of cals) {
       if (c.cal.flops.length < FOLDS) continue;
       const test = subset(c, (i) => i === k);
@@ -721,8 +761,8 @@ function fit() {
   const ridge = RIDGES[best];
   console.log(`regression R^2 on rounds and formats left out, by ridge: ${RIDGES.map((r, i) => `${r}: ${scores[i].toFixed(3)}`).join(', ')} -> ${ridge}`);
   const beta = wls(used, ridge);
-  const matchups = fitMatchups(used, beta);
-  const pots = heldOut(used, beta);
+  const matchups = fitMatchups(used, beta, { eq, hs });
+  const pots = heldOut(used, beta, { eq, hs });
   for (const [name, [without, with_]] of Object.entries(pots)) console.log(`${name.padEnd(10)} held-out flops, R^2 hand by hand: ${without.toFixed(3)}, with matchup corrections ${with_.toFixed(3)}`);
   const coef = TERMS.map((_, k) => BASES.map((__, b) => round(beta[k * BASES.length + b])));
   const commit = fitCommitted(used);
