@@ -6,7 +6,7 @@ import { loadCharts, lookup, chartFreqs, formatCharts, chartsIn, exploitCharts, 
 import { FORMATS, POSITIONS } from '../js/formats.js';
 import { createHand, advance, applyAction, getContext, nextActor } from '../js/engine.js';
 import { targetRaise, BB } from '../js/sizing.js';
-import { gradeDecision, adjustment, adjustmentText, evText, MIX_MIN, SMALL_MISTAKE_BB, SMALL_MISTAKE_POT } from '../js/grade.js';
+import { gradeDecision, adjustment, adjustmentText, evText, MIX_MIN, SMALL_MISTAKE_BB, SMALL_MISTAKE_POT, SMALL_MISTAKE_MAX } from '../js/grade.js';
 import { EXPLOIT_PROFILES, profileStrategy, nodeContext, exploitSpot } from '../js/exploit.js';
 import { buildTree, CLASSES } from '../js/preflop.js';
 import { generateScenario, playPreflop, mulberry32, headsUpVillain, flopRanges } from '../js/scenario.js';
@@ -231,10 +231,35 @@ test('solved spots grade by EV loss', () => {
   const call = at('live-100', { UTG: 'raise' });
   const close = Object.keys(formatCharts('live-100')['vsOpen.UTG+1.UTG'].ev).map((k) => gradeDecision(call, k, 'call'));
   assert.ok(close.every((x) => Math.abs(x.small - 0.46) < 1e-9 && (x.correct || x.verdict === (x.loss <= x.small ? 'Small mistake' : 'Mistake'))));
-  assert.ok(close.some((x) => /about what the model can be off by/.test(evText(x) || '')));
+  assert.ok(close.some((x) => /within the model's error \(0\.46bb here\)/.test(evText(x) || '')));
   assert.match(evText(gradeDecision(c, 'K5o', 'raise', 60)), /EV is for the \$10 size; yours was \$60\./);
   const g = gradeDecision({ ...c, chartVersion: 1 }, 'AA', 'fold');
   assert.ok(g.ev, 'grading uses the current charts even for a v1 replay');
+});
+
+test('folding a monster to an all-in is a mistake, and re-raising KK never is', () => {
+  let folds = 0;
+  let kings = 0;
+  for (const id of ['cash-100', 'live-100', 'live-200']) {
+    for (const opener of ['LJ', 'HJ', 'CO']) {
+      const line = { [opener]: 'raise', BTN: 'raise', SB: 'fold', BB: 'fold' };
+      const c = at(id, line);
+      assert.equal(c.kind, 'vs3bet');
+      const g = gradeDecision(c, 'KK', 'raise', targetRaise(c).to);
+      assert.ok(g.correct, `${id} ${opener} KK`);
+      if (g.slowplay) kings++;
+      assert.ok(g.small <= SMALL_MISTAKE_MAX);
+      assert.equal(gradeDecision(c, 'KK', 'fold').verdict, 'Mistake');
+      const jam = at(id, line, { [opener]: 'raise', BTN: 'raise' });
+      if (!jam.facingAllin) continue;
+      const fold = gradeDecision(jam, 'KK', 'fold');
+      if (fold.loss === null || fold.correct) continue; // off range, or break-even against so tight a shove
+      assert.equal(fold.verdict, fold.loss > SMALL_MISTAKE_BB ? 'Mistake' : 'Small mistake', `${id} ${opener} KK vs all-in`);
+      assert.ok(!/model/.test(evText(fold)));
+      folds++;
+    }
+  }
+  assert.ok(folds && kings, `${folds} ${kings}`);
 });
 
 test('EVs against an unusual size, or with a hand Pro never holds here, are flagged', () => {

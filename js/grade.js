@@ -16,13 +16,21 @@ export const FAR_TOO_BIG = 2;
 export const OTHER_SPOT = 1.75;
 // An EV loss above the chart's margin and up to this many bb, or SMALL_MISTAKE_POT of the
 // pot after a call, is a small mistake: that is how far off the postflop model can be
-// (more from 400bb up, where fewer flops are solved).
+// (more from 400bb up, where fewer flops are solved). Never over SMALL_MISTAKE_MAX, and not
+// facing an all-in, where no postflop play is left to misjudge.
 export const SMALL_MISTAKE_BB = 0.15;
 export const SMALL_MISTAKE_POT = 0.04;
 export const SMALL_MISTAKE_POT_DEEP = 0.06;
+export const SMALL_MISTAKE_MAX = 1;
 // Rule-based charts: an action taken at least this often is a correct part of the mix;
 // rarer ones are graded as mistakes (you would be over-playing a tiny mix-in).
 export const MIX_MIN = 0.1;
+
+const smallMistake = (ctx) => {
+  if (ctx.facingAllin || ctx.kind === 'vsAllin') return SMALL_MISTAKE_BB;
+  const share = formatOf(ctx.format)?.stack >= 400 ? SMALL_MISTAKE_POT_DEEP : SMALL_MISTAKE_POT;
+  return Math.max(SMALL_MISTAKE_BB, Math.min(SMALL_MISTAKE_MAX, (share * (ctx.pot + ctx.toCall)) / BB));
+};
 
 export function gradeDecision(ctx, key, action, raiseTo) {
   // Always the current charts, even when replaying a hand dealt on an older version.
@@ -49,9 +57,10 @@ export function gradeDecision(ctx, key, action, raiseTo) {
     ev: null, // { fold, call, raise, jam } in bb, null = not an action here (solved charts)
     loss: null, // bb lost vs the best action, null when there is no EV
     margin: null,
-    small: Math.max(SMALL_MISTAKE_BB, ((formatOf(ctx.format)?.stack >= 400 ? SMALL_MISTAKE_POT_DEEP : SMALL_MISTAKE_POT) * (ctx.pot + ctx.toCall)) / BB), // bb a small mistake loses at most
+    small: smallMistake(ctx), // bb a small mistake loses at most
     close: false, // within the margin, but Pro almost never does it
     offRange: false, // the solved Pro never gets here with this hand
+    slowplay: false, // re-raised AA or KK where the model prefers a call
     sizeFaced: null, // { bb, assumed } when the raise faced is not the solved size
     ungraded: false, // the raise faced is nowhere near a solved size
     tooBig: false, // raised FAR_TOO_BIG times the target or more
@@ -82,6 +91,11 @@ export function gradeDecision(ctx, key, action, raiseTo) {
       res.loss = ev[action] === null || ev[action] === undefined ? null : loss(action);
       res.correct = even.includes(action);
       res.close = res.correct && !res.fine.includes(action);
+      // How much a slow-play of AA or KK gains rests on 4-bet pots, where the model is roughest:
+      // the direction is not worth a mistake, so the loss is not counted either.
+      if (!res.correct && action === 'raise' && ctx.kind === 'vs3bet' && (key === 'AA' || key === 'KK') && res.best === 'call') {
+        Object.assign(res, { slowplay: true, correct: true, close: true, loss: chart.margin });
+      }
     }
   }
   if (action === 'raise' && res.target) {
@@ -154,9 +168,10 @@ export function evText(g, name = (a) => a, x = null) {
   const out = [];
   if (g.loss === null) return `Not part of the solved strategy. Best: ${name(g.best)}.`;
   // x: the adjustment to the opponent, when there is one: it may well want the hand played.
-  if (g.close && g.proActs[0] === 'fold') out.push(`About break-even against Pros.${x && x.best !== 'fold' ? '' : isRaked(g) ? ' Fold in a raked game.' : ' Folding is simpler.'}`);
+  if (g.slowplay) out.push('The model prefers to slow-play, but it is roughest in 4-bet pots: raising is fine.');
+  else if (g.close && g.proActs[0] === 'fold') out.push(`About break-even against Pros.${x && x.best !== 'fold' ? '' : isRaked(g) ? ' Fold in a raked game.' : ' Folding is simpler.'}`);
   else if (g.close) out.push(`Within ${g.margin}bb${inDollars(g.margin, g)} of ${name(g.proActs[0])}, so it hardly matters.`);
-  else if (!g.correct && !(g.tooBig && g.loss <= g.margin)) out.push(`Costs ${g.loss.toFixed(2)}bb${inDollars(g.loss, g)}${isBubble(g) ? ' of prize value' : ''} vs ${name(g.best)}${g.loss <= g.small ? ', about what the model can be off by' : ''}.`);
+  else if (!g.correct && !(g.tooBig && g.loss <= g.margin)) out.push(`Costs ${g.loss.toFixed(2)}bb${inDollars(g.loss, g)}${isBubble(g) ? ' of prize value' : ''} vs ${name(g.best)}${g.loss <= g.small && g.small > SMALL_MISTAKE_BB ? `, within the model's error (${g.small.toFixed(2)}bb here)` : ''}.`);
   else if (g.fine.length > 1 && g.correct) {
     const last = g.fine.length - 1;
     const list = `${g.fine.slice(0, last).map(name).join(', ')} and ${name(g.fine[last])}`;
