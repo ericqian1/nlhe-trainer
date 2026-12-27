@@ -15,9 +15,11 @@ export const FAR_TOO_BIG = 2;
 // nothing: the decision is not graded.
 export const OTHER_SPOT = 1.75;
 // An EV loss above the chart's margin and up to this many bb, or SMALL_MISTAKE_POT of the
-// pot after a call, is a small mistake: that is how far off the postflop model can be.
+// pot after a call, is a small mistake: that is how far off the postflop model can be
+// (more from 400bb up, where fewer flops are solved).
 export const SMALL_MISTAKE_BB = 0.15;
 export const SMALL_MISTAKE_POT = 0.04;
+export const SMALL_MISTAKE_POT_DEEP = 0.06;
 // Rule-based charts: an action taken at least this often is a correct part of the mix;
 // rarer ones are graded as mistakes (you would be over-playing a tiny mix-in).
 export const MIX_MIN = 0.1;
@@ -47,7 +49,7 @@ export function gradeDecision(ctx, key, action, raiseTo) {
     ev: null, // { fold, call, raise, jam } in bb, null = not an action here (solved charts)
     loss: null, // bb lost vs the best action, null when there is no EV
     margin: null,
-    small: Math.max(SMALL_MISTAKE_BB, (SMALL_MISTAKE_POT * (ctx.pot + ctx.toCall)) / BB), // bb a small mistake loses at most
+    small: Math.max(SMALL_MISTAKE_BB, ((formatOf(ctx.format)?.stack >= 400 ? SMALL_MISTAKE_POT_DEEP : SMALL_MISTAKE_POT) * (ctx.pot + ctx.toCall)) / BB), // bb a small mistake loses at most
     close: false, // within the margin, but Pro almost never does it
     offRange: false, // the solved Pro never gets here with this hand
     sizeFaced: null, // { bb, assumed } when the raise faced is not the solved size

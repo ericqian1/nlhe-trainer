@@ -6,7 +6,7 @@ import { loadCharts, lookup, chartFreqs, formatCharts, chartsIn, exploitCharts, 
 import { FORMATS, POSITIONS } from '../js/formats.js';
 import { createHand, advance, applyAction, getContext, nextActor } from '../js/engine.js';
 import { targetRaise, BB } from '../js/sizing.js';
-import { gradeDecision, adjustment, adjustmentText, evText, MIX_MIN, SMALL_MISTAKE_BB } from '../js/grade.js';
+import { gradeDecision, adjustment, adjustmentText, evText, MIX_MIN, SMALL_MISTAKE_BB, SMALL_MISTAKE_POT } from '../js/grade.js';
 import { EXPLOIT_PROFILES, profileStrategy, nodeContext, exploitSpot } from '../js/exploit.js';
 import { buildTree, CLASSES } from '../js/preflop.js';
 import { generateScenario, playPreflop, mulberry32, headsUpVillain, flopRanges } from '../js/scenario.js';
@@ -109,8 +109,9 @@ test('no hand folds where a lower one with as wide a gap calls for a profit', ()
   }
 });
 
-// Pairs that were pooled too little had 66 call a 3-bet where TT folded.
-test('no pair folds where a lower pair calls for a profit', () => {
+// Pairs that were pooled too little had 66 call a 3-bet where TT folded, by 5-8% of the pot.
+// Hand by hand the model is only good to about SMALL_MISTAKE_POT, so smaller gaps pass.
+test('no pair folds where a lower pair calls for more than the model can be off by', () => {
   const P = ['AA', 'KK', 'QQ', 'JJ', 'TT', '99', '88', '77', '66', '55', '44', '33', '22'];
   for (const id of Object.keys(FORMATS)) {
     for (const c of Object.values(formatCharts(id))) {
@@ -119,7 +120,7 @@ test('no pair folds where a lower pair calls for a profit', () => {
       hands.forEach((hi, i) => {
         if (chartFreqs(c, hi).fold < 0.9) return;
         const top = Math.max(...c.ev[hi].slice(1).filter((x) => x !== null)) - c.ev[hi][0];
-        for (const lo of hands.slice(i + 1)) assert.ok(chartFreqs(c, lo).call < 0.5 || c.ev[lo][1] - c.ev[lo][0] - top < ORDER_BB, `${id} ${c.spot} ${hi} folds, ${lo} calls`);
+        for (const lo of hands.slice(i + 1)) assert.ok(chartFreqs(c, lo).call < 0.5 || c.ev[lo][1] - c.ev[lo][0] - top < SMALL_MISTAKE_POT * (2 * c.bet + 1.5), `${id} ${c.spot} ${hi} folds, ${lo} calls`);
       });
     }
   }

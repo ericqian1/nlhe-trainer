@@ -25,7 +25,7 @@ The Pro charts come from our 9-handed preflop solver, which stores the EV of eve
 
 - **Correct** — within 0.05bb ($0.10) of the best action, or 1% of the pot in a big one. When several actions are that close, either is fine.
 - **Close** — within that margin too, but Pro almost never does it (a weak open, a break-even 4-bet bluff). It counts as correct; the card tells you what Pro does.
-- **Small mistake** — costs up to 0.15bb ($0.30), or 4% of the pot after a call: the postflop model can be off by about that much.
+- **Small mistake** — costs up to 0.15bb ($0.30), or 4% of the pot after a call (6% from 400bb up): the postflop model can be off by about that much.
 - **Mistake** — costs more, or isn't part of the strategy (open-limping outside the small blind).
 
 Everywhere else there is no EV to grade with, and any action the Pro chart takes at least 10% of the time is correct: limpers other than the small blind, and in cash and live games a raise with a caller (rule-based charts, because nothing measures 3-way pots yet), and pots with more players in (solved, but averaged over many lines).
