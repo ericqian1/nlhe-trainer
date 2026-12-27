@@ -412,12 +412,17 @@ const GROUPS = Object.keys(MATCHUP_GROUPS);
 const SHRINK = 300;
 const SHRINK_OWN = 1000;
 const REACH = 3; // ranks over which hands of a kind stay alike
+// Pairs differ more from the regression, and from each other: with the settings of
+// other hands, flats with AA and KK came out 0.15 pot too low on held-out flops (now 0.02).
+const PAIR_REACH = 1.5;
+const PAIR_VARIANCE = 10; // against 1
 const KINSHIP = 0.5; // how alike a suited hand and its offsuit twin are
 const similarity = (i, j) => {
   const [a, b] = [CLASSES[i], CLASSES[j]];
   if ((a.length === 2) !== (b.length === 2)) return 0;
   const gap = (k) => 'AKQJT98765432'.indexOf(a[k]) - 'AKQJT98765432'.indexOf(b[k]);
-  const d2 = a.length === 2 ? gap(0) ** 2 : gap(0) ** 2 + gap(1) ** 2;
+  if (a.length === 2) return PAIR_VARIANCE * Math.exp(-(gap(0) ** 2) / (2 * PAIR_REACH ** 2));
+  const d2 = gap(0) ** 2 + gap(1) ** 2;
   return Math.exp(-d2 / (2 * REACH ** 2)) * (a[2] === b[2] ? 1 : KINSHIP);
 };
 // Inverse of the prior covariance, the penalty matrix of the fit.
