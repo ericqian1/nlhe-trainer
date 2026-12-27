@@ -104,10 +104,12 @@ export function adjustment(ctx, key, g) {
   const f = chartFreqs(chart, key);
   const best = ev[g.best] !== null && ev[top] - ev[g.best] <= chart.margin ? g.best : legal.reduce((a, b) => (f[b] > f[a] ? b : a));
   const cents = (x) => Math.round(x * 100) / 100;
+  // A pair that calls to flop a set (js/exploit.js#SET_MINE) shows a loss in the model: measure from the call.
+  const from = ev[top] - ev[best] > chart.margin ? ev[best] : ev[top];
   return {
     profile: chart.versus, best, ev, chart,
-    gain: ev[g.action] === null || ev[g.action] === undefined ? null : cents(ev[top] - ev[g.action]),
-    over: ev[g.best] === null || ev[g.best] === undefined ? null : cents(ev[top] - ev[g.best]),
+    gain: ev[g.action] === null || ev[g.action] === undefined ? null : cents(from - ev[g.action]),
+    over: ev[g.best] === null || ev[g.best] === undefined ? null : cents(from - ev[g.best]),
   };
 }
 
@@ -116,6 +118,7 @@ export function adjustmentText(x, g, name = (a) => a) {
   const best = name(x.best);
   if (x.best === g.action) return `${best} (yours)`;
   if (x.gain === null) return best;
+  if (x.gain < -x.chart.margin) return `${best} (cheap enough to try for a set)`;
   return x.gain > x.chart.margin ? `${best} (+${x.gain.toFixed(2)}bb over yours)` : `${best} (same EV as yours)`;
 }
 
