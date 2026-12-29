@@ -38,6 +38,15 @@ export function targets() {
       });
     }
   }
+  // The big blind facing a small blind raise is also a caller in position: ask for the others apart.
+  for (const stack of ['100bb', '200bb']) {
+    const matchups = ['EPvMP', 'EPvLP', 'MPvLP', 'LPvLP'];
+    T.push({
+      group: 'Core grid', key: `core:SRP:cold-call:IP:${stack}`, label: `SRP · hero calls an open in position · ${stack}`, need: 2,
+      match: (f) => f.potType === 'SRP' && f.role === 'caller' && f.position === 'IP' && f.stack === stack && matchups.includes(f.matchup),
+      spec: { pot: 'SRP', heroIP: true, stackBB: parseInt(stack, 10), require: { role: 'caller', matchup: matchups } },
+    });
+  }
   // Flop textures per pot type.
   for (const pot of POSTFLOP_POTS) {
     for (const dim of ['suits', 'pairing', 'highCard', 'connectivity']) {
