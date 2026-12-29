@@ -27,7 +27,7 @@ import { fileURLToPath } from 'url';
 import { generateScenario, playPreflop, headsUpVillain, flopRanges, flopSizesFor } from '../js/scenario.js';
 import { solveSpot, EXPORT_FORMAT } from '../js/bank.js';
 import { scenarioFacets } from '../js/taxonomy.js';
-import { writeIndex, verifyReplay, ensureRanges } from './bank-io.mjs';
+import { writeIndex, verifyReplay, ensureRanges, BANK_MAX_EXPLOITABILITY } from './bank-io.mjs';
 import { useNative, nativeSolveFresh } from '../js/native.js';
 import { expandPlan, validateSpec } from '../js/spec.js';
 
@@ -120,6 +120,8 @@ function solveOne(spec, target, maxIterations, rebuildFile, planName) {
     backend: native ? (cfg, o) => nativeSolveFresh(cfg, { ...o, threads }) : null,
     label: scn.id,
   });
+  // One file over the bar fails the whole bank's check, so it is never written.
+  if (out.exploitability > BANK_MAX_EXPLOITABILITY + 1e-4) throw new Error(`${scn.id}: ${(out.exploitability * 100).toFixed(2)}% pot after ${out.iterations} iterations; raise solve.maxIterations in the plan`);
   scn.heroInRange = spot.heroInRange;
   const prev = rebuildFile ? JSON.parse(fs.readFileSync(rebuildFile, 'utf8')).meta : null;
   const meta = { builtAt: new Date().toISOString(), solver: { algorithm: 'dcfr', target, maxIterations, backend: native ? 'rust' : 'js' }, spec: spec || prev?.spec || null, plan: planName || prev?.plan || null };

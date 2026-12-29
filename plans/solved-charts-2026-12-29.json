@@ -3,7 +3,7 @@
  "description": "Whole bank on the current preflop charts (scripts/plan-bank.mjs --seed 1).",
  "solve": {
   "target": 0.005,
-  "maxIterations": 400
+  "maxIterations": 1000
  },
  "specs": [
   {

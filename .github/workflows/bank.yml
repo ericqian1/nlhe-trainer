@@ -3,7 +3,9 @@ name: Bank build
 # Long solves run here instead of in an agent session (see the generate-scenarios skill).
 # Triggers: a push whose head commit message contains [bank-build], or a manual dispatch.
 # Shards re-solve stale bank files (older export format) and others solve the plan;
-# the commit job validates everything and pushes the solved files back to the same branch.
+# [bank-from RUN_ID] in the message first takes what an earlier run solved but could not
+# push (its artifacts, kept 3 days); alone, without [bank-build], it only commits those.
+# The commit job validates everything and pushes the solved files back to the same branch.
 
 on:
   push:
@@ -17,6 +19,7 @@ on:
 
 permissions:
   contents: write
+  actions: read # artifacts of an earlier run
 
 concurrency:
   group: bank-${{ github.ref }}
@@ -80,7 +83,7 @@ jobs:
 
   commit:
     needs: [rebuild, plan]
-    if: always() && needs.plan.result != 'skipped'
+    if: always() && (needs.plan.result != 'skipped' || contains(github.event.head_commit.message, '[bank-from '))
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -92,11 +95,27 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           path: solved
+      - name: Find the earlier run, if any
+        id: earlier
+        env:
+          MSG: ${{ github.event.head_commit.message }}
+        run: echo "run=$(printf '%s' "$MSG" | grep -oE '\[bank-from [0-9]+\]' | head -1 | grep -oE '[0-9]+')" >> "$GITHUB_OUTPUT"
+      - uses: actions/download-artifact@v4
+        if: steps.earlier.outputs.run != ''
+        with:
+          path: solved
+          pattern: bank-plan-*
+          run-id: ${{ steps.earlier.outputs.run }}
+          github-token: ${{ github.token }}
       - name: Take every solved file newer than the branch's copy
         run: |
+          mkdir -p solved
+          shopt -s nullglob
           for f in solved/*/*.json; do
             b=$(basename "$f")
             [ "$b" = index.json ] && continue
+            # Over the accuracy bar (scripts/bank-io.mjs#BANK_MAX_EXPLOITABILITY): left out, to solve again.
+            node -e "process.exit(require('./$f').flop.exploitability <= 0.005 ? 0 : 1)" || { echo "left out: $b"; continue; }
             new=$(node -e "const d=require('./$f');console.log(d.flop.format||1)")
             old=$( [ -f "data/bank/$b" ] && node -e "const d=require('./data/bank/$b');console.log(d.flop.format||1)" || echo 0)
             if [ "$new" -gt "$old" ]; then cp "$f" "data/bank/$b"; fi

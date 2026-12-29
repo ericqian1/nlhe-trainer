@@ -126,8 +126,9 @@ async function main() {
   const pool = await candidates(seed);
   const { chosen, open } = pick(pool);
   const name = path.basename(out, '.json');
+  // The default cap is short for 200bb limped pots; the rest stop at the target long before.
   const description = `Whole bank on the current preflop charts (scripts/plan-bank.mjs --seed ${seed}).`;
-  fs.writeFileSync(out, `${JSON.stringify({ name, description, solve: DEFAULT_SOLVE, specs: chosen.map((c) => c.spec) }, null, 1)}\n`);
+  fs.writeFileSync(out, `${JSON.stringify({ name, description, solve: { ...DEFAULT_SOLVE, maxIterations: 1000 }, specs: chosen.map((c) => c.spec) }, null, 1)}\n`);
   console.log(`${pool.length} candidates, ${chosen.length} specs -> ${out}; ${open.length} coverage targets left open: ${open.map((g) => `${g.key} (${g.left})`).join(', ') || 'none'}`);
 }
 
