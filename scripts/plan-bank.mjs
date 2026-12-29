@@ -14,12 +14,13 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { Worker, isMainThread, parentPort } from 'worker_threads';
-import { buildIndex, ensureRanges } from './bank-io.mjs';
+import { buildIndex, ensureRanges, villainOnlyJams } from './bank-io.mjs';
 import { spotFor } from './build-bank.mjs';
 import { scenarioFacets } from '../js/taxonomy.js';
 import { targets } from '../js/coverage.js';
 import { generateScenario, mulberry32 } from '../js/scenario.js';
 import { handKey } from '../js/cards.js';
+import { chooseSizes, cardToId } from '../js/solver.js';
 import { DEFAULT_SOLVE } from '../js/spec.js';
 
 const args = process.argv.slice(2);
@@ -94,6 +95,13 @@ async function candidates(seed) {
   return found.flat().filter((c) => !ids.has(c.id) && ids.add(c.id));
 }
 
+// The sizes the solve will use, about a second a spot: checked only for what gets picked.
+function onlyJams(spec) {
+  const spot = spotFor(generateScenario({ ...spec, maxTries: MAX_TRIES }));
+  const { pot, stack, ranges, start } = spot;
+  return villainOnlyJams(spot.flopSizes || chooseSizes({ board: spot.board.map(cardToId), pot, stack, ranges, start }).sizes, spot);
+}
+
 // kept: what the bank already has, as { facets, hand }.
 function pick(pool, kept = []) {
   const chosen = [];
@@ -125,6 +133,7 @@ function pick(pool, kept = []) {
     if (!best) break;
     const { c } = best;
     c.used = true;
+    if (onlyJams(c.spec)) continue;
     chosen.push(c);
     quota[c.facets.potType]--;
     take(c);

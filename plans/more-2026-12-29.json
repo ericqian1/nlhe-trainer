@@ -76,12 +76,12 @@
    "pot": "SRP",
    "heroIP": true,
    "stackBB": 100,
-   "profile": "tilted",
+   "profile": "casual",
    "solvedLine": true,
    "require": {
     "role": "caller"
    },
-   "seed": 419513592
+   "seed": 855527908
   },
   {
    "pot": "SRP",

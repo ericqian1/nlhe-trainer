@@ -74,6 +74,11 @@ export function offChart(scn) {
 }
 
 // { errors: [...], warnings: [...] } for one bank file.
+// The size a player bets least badly can be all-in where they hardly ever bet. The skewed
+// profiles bet anyway (js/tendencies.js), so the drill would open with a huge overbet jam.
+// sizes: [oop, ip] on the flop; spot: { heroP, pot, stack }.
+export const villainOnlyJams = (sizes, { heroP, pot, stack }) => sizes[1 - heroP] === 'allin' && stack > 2 * pot;
+
 export function validateBankFile(f, data = readBank(f)) {
   const errors = [];
   const warnings = [];
@@ -99,6 +104,7 @@ export function validateBankFile(f, data = readBank(f)) {
     const sol = loadSolution(flop);
     const heroNodes = sol.nodes.filter((n) => n.s === 0 && n.p === flop.heroP);
     if (!heroNodes.length) errors.push('no hero decision on the flop');
+    if (villainOnlyJams(flop.flopSizes || flop.sizes, flop)) errors.push('the villain\'s only flop bet is all-in for over 2x the pot (villainOnlyJams): plan another spot');
     if (heroNodes.some((n) => !n.ev)) errors.push('a hero flop node has no EVs');
     if (flop.format >= 2 && heroNodes.some((n) => !n.evh)) errors.push('format 2 but a hero flop node has no per-hand EVs');
     // A node the profile never reaches (its skew gives that villain line zero weight) has no
