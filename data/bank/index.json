@@ -104,6 +104,59 @@
    "rangeDrill": true
   },
   {
+   "id": "3BP-BBvSB-100bb-2c4h2s-2jznos",
+   "file": "3BP-BBvSB-100bb-2c4h2s-2jznos.json",
+   "tags": [
+    "3BP",
+    "IP",
+    "100bb",
+    "omc",
+    "rainbow",
+    "paired",
+    "low",
+    "dry"
+   ],
+   "facets": {
+    "potType": "3BP",
+    "position": "IP",
+    "role": "aggressor",
+    "matchup": "BBvSB",
+    "game": "live",
+    "stack": "100bb",
+    "spr": "2-4",
+    "profile": "omc",
+    "suits": "rainbow",
+    "pairing": "paired",
+    "highCard": "9-",
+    "connectivity": "gapped",
+    "heroHand": "overcards",
+    "heroDraw": "none",
+    "turn": "straight-card"
+   },
+   "potType": "3BP",
+   "heroIP": true,
+   "stackBB": 100,
+   "profile": "omc",
+   "heroPos": "BB",
+   "villainPos": "SB",
+   "flop": [
+    "2c",
+    "4h",
+    "2s"
+   ],
+   "hero": [
+    "9d",
+    "5d"
+   ],
+   "exploitability": 0.0042,
+   "iterations": 100,
+   "sizes": [
+    0.3,
+    1.5
+   ],
+   "rangeDrill": true
+  },
+  {
    "id": "3BP-BBvSB-100bb-As9dAd-1lrcmpm",
    "file": "3BP-BBvSB-100bb-As9dAd-1lrcmpm.json",
    "tags": [
@@ -152,6 +205,57 @@
    "sizes": [
     0.3,
     0.3
+   ],
+   "rangeDrill": true
+  },
+  {
+   "id": "3BP-BBvSB-200bb-Tc9h3h-dm2nr6",
+   "file": "3BP-BBvSB-200bb-Tc9h3h-dm2nr6.json",
+   "tags": [
+    "3BP",
+    "IP",
+    "200bb",
+    "omc",
+    "two-tone",
+    "wet"
+   ],
+   "facets": {
+    "potType": "3BP",
+    "position": "IP",
+    "role": "aggressor",
+    "matchup": "BBvSB",
+    "game": "live",
+    "stack": "200bb",
+    "spr": "4-8",
+    "profile": "omc",
+    "suits": "two-tone",
+    "pairing": "unpaired",
+    "highCard": "J-T",
+    "connectivity": "gapped",
+    "heroHand": "middle-pair",
+    "heroDraw": "none",
+    "turn": "flush-completes"
+   },
+   "potType": "3BP",
+   "heroIP": true,
+   "stackBB": 200,
+   "profile": "omc",
+   "heroPos": "BB",
+   "villainPos": "SB",
+   "flop": [
+    "Tc",
+    "9h",
+    "3h"
+   ],
+   "hero": [
+    "9s",
+    "Qd"
+   ],
+   "exploitability": 0.0041,
+   "iterations": 125,
+   "sizes": [
+    0.3,
+    0.7
    ],
    "rangeDrill": true
   },
@@ -305,6 +409,163 @@
    "sizes": [
     "allin",
     "allin"
+   ],
+   "rangeDrill": true
+  },
+  {
+   "id": "3BP-BTNvBB-100bb-5c4cKc-1azgrgz",
+   "file": "3BP-BTNvBB-100bb-5c4cKc-1azgrgz.json",
+   "tags": [
+    "3BP",
+    "IP",
+    "100bb",
+    "pro",
+    "monotone",
+    "high",
+    "wet"
+   ],
+   "facets": {
+    "potType": "3BP",
+    "position": "IP",
+    "role": "caller",
+    "matchup": "BBvLP",
+    "game": "live",
+    "stack": "100bb",
+    "spr": "<2",
+    "profile": "pro",
+    "suits": "monotone",
+    "pairing": "unpaired",
+    "highCard": "K",
+    "connectivity": "gapped",
+    "heroHand": "air",
+    "heroDraw": "none",
+    "turn": "brick"
+   },
+   "potType": "3BP",
+   "heroIP": true,
+   "stackBB": 100,
+   "profile": "pro",
+   "heroPos": "BTN",
+   "villainPos": "BB",
+   "flop": [
+    "5c",
+    "4c",
+    "Kc"
+   ],
+   "hero": [
+    "As",
+    "Jh"
+   ],
+   "exploitability": 0.0039,
+   "iterations": 75,
+   "sizes": [
+    0.3,
+    0.3
+   ],
+   "rangeDrill": true
+  },
+  {
+   "id": "3BP-BTNvBB-200bb-9d4d9s-m8ele8",
+   "file": "3BP-BTNvBB-200bb-9d4d9s-m8ele8.json",
+   "tags": [
+    "3BP",
+    "IP",
+    "200bb",
+    "omc",
+    "two-tone",
+    "paired",
+    "low"
+   ],
+   "facets": {
+    "potType": "3BP",
+    "position": "IP",
+    "role": "caller",
+    "matchup": "BBvLP",
+    "game": "live",
+    "stack": "200bb",
+    "spr": "4-8",
+    "profile": "omc",
+    "suits": "two-tone",
+    "pairing": "paired",
+    "highCard": "9-",
+    "connectivity": "disconnected",
+    "heroHand": "air",
+    "heroDraw": "none",
+    "turn": "flush-completes"
+   },
+   "potType": "3BP",
+   "heroIP": true,
+   "stackBB": 200,
+   "profile": "omc",
+   "heroPos": "BTN",
+   "villainPos": "BB",
+   "flop": [
+    "9d",
+    "4d",
+    "9s"
+   ],
+   "hero": [
+    "5h",
+    "Ah"
+   ],
+   "exploitability": 0.0039,
+   "iterations": 75,
+   "sizes": [
+    "allin",
+    1.5
+   ],
+   "rangeDrill": true
+  },
+  {
+   "id": "3BP-BTNvBB-200bb-QcQhQs-1g7hn52",
+   "file": "3BP-BTNvBB-200bb-QcQhQs-1g7hn52.json",
+   "tags": [
+    "3BP",
+    "IP",
+    "200bb",
+    "pro",
+    "rainbow",
+    "paired",
+    "high",
+    "dry"
+   ],
+   "facets": {
+    "potType": "3BP",
+    "position": "IP",
+    "role": "caller",
+    "matchup": "BBvLP",
+    "game": "live",
+    "stack": "200bb",
+    "spr": "4-8",
+    "profile": "pro",
+    "suits": "rainbow",
+    "pairing": "trips",
+    "highCard": "Q",
+    "connectivity": "disconnected",
+    "heroHand": "air",
+    "heroDraw": "none",
+    "turn": "brick"
+   },
+   "potType": "3BP",
+   "heroIP": true,
+   "stackBB": 200,
+   "profile": "pro",
+   "heroPos": "BTN",
+   "villainPos": "BB",
+   "flop": [
+    "Qc",
+    "Qh",
+    "Qs"
+   ],
+   "hero": [
+    "9d",
+    "Ad"
+   ],
+   "exploitability": 0.0036,
+   "iterations": 125,
+   "sizes": [
+    1.5,
+    0.3
    ],
    "rangeDrill": true
   },
@@ -882,6 +1143,59 @@
    "rangeDrill": true
   },
   {
+   "id": "3BP-COvHJ-200bb-3s2h5h-y4y41c",
+   "file": "3BP-COvHJ-200bb-3s2h5h-y4y41c.json",
+   "tags": [
+    "3BP",
+    "IP",
+    "200bb",
+    "casual",
+    "two-tone",
+    "low",
+    "connected",
+    "wet"
+   ],
+   "facets": {
+    "potType": "3BP",
+    "position": "IP",
+    "role": "aggressor",
+    "matchup": "LPvMP",
+    "game": "live",
+    "stack": "200bb",
+    "spr": "4-8",
+    "profile": "casual",
+    "suits": "two-tone",
+    "pairing": "unpaired",
+    "highCard": "9-",
+    "connectivity": "connected",
+    "heroHand": "overcards",
+    "heroDraw": "none",
+    "turn": "overcard"
+   },
+   "potType": "3BP",
+   "heroIP": true,
+   "stackBB": 200,
+   "profile": "casual",
+   "heroPos": "CO",
+   "villainPos": "HJ",
+   "flop": [
+    "3s",
+    "2h",
+    "5h"
+   ],
+   "hero": [
+    "Ks",
+    "Ts"
+   ],
+   "exploitability": 0.003,
+   "iterations": 100,
+   "sizes": [
+    0.3,
+    "allin"
+   ],
+   "rangeDrill": true
+  },
+  {
    "id": "3BP-COvSB-200bb-Js3s5s-1m97zwz",
    "file": "3BP-COvSB-200bb-Js3s5s-1m97zwz.json",
    "tags": [
@@ -1189,6 +1503,110 @@
    "rangeDrill": true
   },
   {
+   "id": "3BP-HJvCO-200bb-3c7h3h-1p1gr6q",
+   "file": "3BP-HJvCO-200bb-3c7h3h-1p1gr6q.json",
+   "tags": [
+    "3BP",
+    "OOP",
+    "200bb",
+    "omc",
+    "two-tone",
+    "paired",
+    "low"
+   ],
+   "facets": {
+    "potType": "3BP",
+    "position": "OOP",
+    "role": "caller",
+    "matchup": "LPvMP",
+    "game": "live",
+    "stack": "200bb",
+    "spr": "4-8",
+    "profile": "omc",
+    "suits": "two-tone",
+    "pairing": "paired",
+    "highCard": "9-",
+    "connectivity": "gapped",
+    "heroHand": "overcards",
+    "heroDraw": "none",
+    "turn": "overcard"
+   },
+   "potType": "3BP",
+   "heroIP": false,
+   "stackBB": 200,
+   "profile": "omc",
+   "heroPos": "HJ",
+   "villainPos": "CO",
+   "flop": [
+    "3c",
+    "7h",
+    "3h"
+   ],
+   "hero": [
+    "Jd",
+    "Ad"
+   ],
+   "exploitability": 0.0031,
+   "iterations": 100,
+   "sizes": [
+    0.3,
+    "allin"
+   ],
+   "rangeDrill": true
+  },
+  {
+   "id": "3BP-HJvSB-100bb-JsTs7c-bbr69c",
+   "file": "3BP-HJvSB-100bb-JsTs7c-bbr69c.json",
+   "tags": [
+    "3BP",
+    "IP",
+    "100bb",
+    "tilted",
+    "two-tone",
+    "connected",
+    "wet"
+   ],
+   "facets": {
+    "potType": "3BP",
+    "position": "IP",
+    "role": "caller",
+    "matchup": "SBvMP",
+    "game": "live",
+    "stack": "100bb",
+    "spr": "<2",
+    "profile": "tilted",
+    "suits": "two-tone",
+    "pairing": "unpaired",
+    "highCard": "J-T",
+    "connectivity": "connected",
+    "heroHand": "set",
+    "heroDraw": "none",
+    "turn": "pairs-board"
+   },
+   "potType": "3BP",
+   "heroIP": true,
+   "stackBB": 100,
+   "profile": "tilted",
+   "heroPos": "HJ",
+   "villainPos": "SB",
+   "flop": [
+    "Js",
+    "Ts",
+    "7c"
+   ],
+   "hero": [
+    "Th",
+    "Td"
+   ],
+   "exploitability": 0.0019,
+   "iterations": 50,
+   "sizes": [
+    0.7,
+    0.7
+   ],
+   "rangeDrill": true
+  },
+  {
    "id": "3BP-HJvUTG+1-100bb-4s6dQd-1ux0i62",
    "file": "3BP-HJvUTG+1-100bb-4s6dQd-1ux0i62.json",
    "tags": [
@@ -1241,6 +1659,58 @@
    "rangeDrill": true
   },
   {
+   "id": "3BP-HJvUTG+2-100bb-ThJs9c-1hk2ymn",
+   "file": "3BP-HJvUTG+2-100bb-ThJs9c-1hk2ymn.json",
+   "tags": [
+    "3BP",
+    "IP",
+    "100bb",
+    "pro",
+    "rainbow",
+    "connected",
+    "wet"
+   ],
+   "facets": {
+    "potType": "3BP",
+    "position": "IP",
+    "role": "aggressor",
+    "matchup": "MPvEP",
+    "game": "live",
+    "stack": "100bb",
+    "spr": "<2",
+    "profile": "pro",
+    "suits": "rainbow",
+    "pairing": "unpaired",
+    "highCard": "J-T",
+    "connectivity": "connected",
+    "heroHand": "overpair",
+    "heroDraw": "none",
+    "turn": "brick"
+   },
+   "potType": "3BP",
+   "heroIP": true,
+   "stackBB": 100,
+   "profile": "pro",
+   "heroPos": "HJ",
+   "villainPos": "UTG+2",
+   "flop": [
+    "Th",
+    "Js",
+    "9c"
+   ],
+   "hero": [
+    "Ad",
+    "Ac"
+   ],
+   "exploitability": 0.0045,
+   "iterations": 100,
+   "sizes": [
+    0.3,
+    0.7
+   ],
+   "rangeDrill": true
+  },
+  {
    "id": "3BP-LJvBB-100bb-7cJc8s-1gy07q5",
    "file": "3BP-LJvBB-100bb-7cJc8s-1gy07q5.json",
    "tags": [
@@ -1289,6 +1759,58 @@
    "sizes": [
     1,
     1
+   ],
+   "rangeDrill": true
+  },
+  {
+   "id": "3BP-LJvHJ-100bb-7sTc6s-5e7bv5",
+   "file": "3BP-LJvHJ-100bb-7sTc6s-5e7bv5.json",
+   "tags": [
+    "3BP",
+    "OOP",
+    "100bb",
+    "pro",
+    "two-tone",
+    "connected",
+    "wet"
+   ],
+   "facets": {
+    "potType": "3BP",
+    "position": "OOP",
+    "role": "caller",
+    "matchup": "MPvMP",
+    "game": "live",
+    "stack": "100bb",
+    "spr": "<2",
+    "profile": "pro",
+    "suits": "two-tone",
+    "pairing": "unpaired",
+    "highCard": "J-T",
+    "connectivity": "connected",
+    "heroHand": "overpair",
+    "heroDraw": "none",
+    "turn": "pairs-board"
+   },
+   "potType": "3BP",
+   "heroIP": false,
+   "stackBB": 100,
+   "profile": "pro",
+   "heroPos": "LJ",
+   "villainPos": "HJ",
+   "flop": [
+    "7s",
+    "Tc",
+    "6s"
+   ],
+   "hero": [
+    "Qs",
+    "Qd"
+   ],
+   "exploitability": 0.0035,
+   "iterations": 75,
+   "sizes": [
+    0.3,
+    1.5
    ],
    "rangeDrill": true
   },
@@ -1704,6 +2226,58 @@
    "sizes": [
     0.3,
     0.7
+   ],
+   "rangeDrill": true
+  },
+  {
+   "id": "3BP-SBvBTN-100bb-7c9sJd-52r78b",
+   "file": "3BP-SBvBTN-100bb-7c9sJd-52r78b.json",
+   "tags": [
+    "3BP",
+    "OOP",
+    "100bb",
+    "pro",
+    "rainbow",
+    "connected",
+    "wet"
+   ],
+   "facets": {
+    "potType": "3BP",
+    "position": "OOP",
+    "role": "aggressor",
+    "matchup": "SBvLP",
+    "game": "live",
+    "stack": "100bb",
+    "spr": "<2",
+    "profile": "pro",
+    "suits": "rainbow",
+    "pairing": "unpaired",
+    "highCard": "J-T",
+    "connectivity": "connected",
+    "heroHand": "weak-pair",
+    "heroDraw": "none",
+    "turn": "brick"
+   },
+   "potType": "3BP",
+   "heroIP": false,
+   "stackBB": 100,
+   "profile": "pro",
+   "heroPos": "SB",
+   "villainPos": "BTN",
+   "flop": [
+    "7c",
+    "9s",
+    "Jd"
+   ],
+   "hero": [
+    "5c",
+    "5h"
+   ],
+   "exploitability": 0.0022,
+   "iterations": 75,
+   "sizes": [
+    1.5,
+    1.5
    ],
    "rangeDrill": true
   },
@@ -2126,6 +2700,109 @@
    "rangeDrill": true
   },
   {
+   "id": "3BP-UTG+2vBTN-100bb-6cQcQs-1lvv17d",
+   "file": "3BP-UTG+2vBTN-100bb-6cQcQs-1lvv17d.json",
+   "tags": [
+    "3BP",
+    "OOP",
+    "100bb",
+    "tilted",
+    "two-tone",
+    "paired",
+    "high"
+   ],
+   "facets": {
+    "potType": "3BP",
+    "position": "OOP",
+    "role": "aggressor",
+    "matchup": "EPvLP",
+    "game": "live",
+    "stack": "100bb",
+    "spr": "<2",
+    "profile": "tilted",
+    "suits": "two-tone",
+    "pairing": "paired",
+    "highCard": "Q",
+    "connectivity": "disconnected",
+    "heroHand": "trips",
+    "heroDraw": "none",
+    "turn": "brick"
+   },
+   "potType": "3BP",
+   "heroIP": false,
+   "stackBB": 100,
+   "profile": "tilted",
+   "heroPos": "UTG+2",
+   "villainPos": "BTN",
+   "flop": [
+    "6c",
+    "Qc",
+    "Qs"
+   ],
+   "hero": [
+    "Kc",
+    "Qd"
+   ],
+   "exploitability": 0.002,
+   "iterations": 75,
+   "sizes": [
+    0.3,
+    1.5
+   ],
+   "rangeDrill": true
+  },
+  {
+   "id": "3BP-UTG+2vBTN-200bb-3cAs7h-fw14z4",
+   "file": "3BP-UTG+2vBTN-200bb-3cAs7h-fw14z4.json",
+   "tags": [
+    "3BP",
+    "OOP",
+    "200bb",
+    "tilted",
+    "rainbow",
+    "high"
+   ],
+   "facets": {
+    "potType": "3BP",
+    "position": "OOP",
+    "role": "caller",
+    "matchup": "LPvEP",
+    "game": "live",
+    "stack": "200bb",
+    "spr": "2-4",
+    "profile": "tilted",
+    "suits": "rainbow",
+    "pairing": "unpaired",
+    "highCard": "A",
+    "connectivity": "gapped",
+    "heroHand": "top-pair",
+    "heroDraw": "none",
+    "turn": "straight-card"
+   },
+   "potType": "3BP",
+   "heroIP": false,
+   "stackBB": 200,
+   "profile": "tilted",
+   "heroPos": "UTG+2",
+   "villainPos": "BTN",
+   "flop": [
+    "3c",
+    "As",
+    "7h"
+   ],
+   "hero": [
+    "Qc",
+    "Ac"
+   ],
+   "exploitability": 0.0047,
+   "iterations": 100,
+   "sizes": [
+    0.3,
+    0.7
+   ],
+   "rangeDrill": true
+  },
+  {
    "id": "3BP-UTG+2vHJ-100bb-4hAhQh-15ystm7",
    "file": "3BP-UTG+2vHJ-100bb-4hAhQh-15ystm7.json",
    "tags": [
@@ -2279,6 +2956,57 @@
    "sizes": [
     0.3,
     0.3
+   ],
+   "rangeDrill": true
+  },
+  {
+   "id": "3BP-UTG+2vLJ-100bb-QsJh5c-g5a904",
+   "file": "3BP-UTG+2vLJ-100bb-QsJh5c-g5a904.json",
+   "tags": [
+    "3BP",
+    "OOP",
+    "100bb",
+    "tilted",
+    "rainbow",
+    "high"
+   ],
+   "facets": {
+    "potType": "3BP",
+    "position": "OOP",
+    "role": "caller",
+    "matchup": "MPvEP",
+    "game": "live",
+    "stack": "100bb",
+    "spr": "<2",
+    "profile": "tilted",
+    "suits": "rainbow",
+    "pairing": "unpaired",
+    "highCard": "Q",
+    "connectivity": "gapped",
+    "heroHand": "gutshot",
+    "heroDraw": "gutshot",
+    "turn": "straight-card"
+   },
+   "potType": "3BP",
+   "heroIP": false,
+   "stackBB": 100,
+   "profile": "tilted",
+   "heroPos": "UTG+2",
+   "villainPos": "LJ",
+   "flop": [
+    "Qs",
+    "Jh",
+    "5c"
+   ],
+   "hero": [
+    "Ad",
+    "Ks"
+   ],
+   "exploitability": 0.001,
+   "iterations": 50,
+   "sizes": [
+    0.7,
+    0.7
    ],
    "rangeDrill": true
   },
@@ -2695,6 +3423,58 @@
    "rangeDrill": true
   },
   {
+   "id": "4BP-BBvSB-200bb-8h2c5s-1gmuw4d",
+   "file": "4BP-BBvSB-200bb-8h2c5s-1gmuw4d.json",
+   "tags": [
+    "4BP",
+    "IP",
+    "200bb",
+    "omc",
+    "rainbow",
+    "low",
+    "dry"
+   ],
+   "facets": {
+    "potType": "4BP",
+    "position": "IP",
+    "role": "caller",
+    "matchup": "SBvBB",
+    "game": "live",
+    "stack": "200bb",
+    "spr": "<2",
+    "profile": "omc",
+    "suits": "rainbow",
+    "pairing": "unpaired",
+    "highCard": "9-",
+    "connectivity": "gapped",
+    "heroHand": "middle-pair",
+    "heroDraw": "none",
+    "turn": "overcard"
+   },
+   "potType": "4BP",
+   "heroIP": true,
+   "stackBB": 200,
+   "profile": "omc",
+   "heroPos": "BB",
+   "villainPos": "SB",
+   "flop": [
+    "8h",
+    "2c",
+    "5s"
+   ],
+   "hero": [
+    "Ah",
+    "5h"
+   ],
+   "exploitability": 0.0018,
+   "iterations": 25,
+   "sizes": [
+    1,
+    0.3
+   ],
+   "rangeDrill": true
+  },
+  {
    "id": "4BP-BBvSB-200bb-Ks8c9c-lgvc3d",
    "file": "4BP-BBvSB-200bb-Ks8c9c-lgvc3d.json",
    "tags": [
@@ -2901,6 +3681,108 @@
    "rangeDrill": true
   },
   {
+   "id": "4BP-BTNvBB-100bb-Qs7s3c-a9uvbo",
+   "file": "4BP-BTNvBB-100bb-Qs7s3c-a9uvbo.json",
+   "tags": [
+    "4BP",
+    "IP",
+    "100bb",
+    "pro",
+    "two-tone",
+    "high"
+   ],
+   "facets": {
+    "potType": "4BP",
+    "position": "IP",
+    "role": "aggressor",
+    "matchup": "LPvBB",
+    "game": "live",
+    "stack": "100bb",
+    "spr": "<2",
+    "profile": "pro",
+    "suits": "two-tone",
+    "pairing": "unpaired",
+    "highCard": "Q",
+    "connectivity": "gapped",
+    "heroHand": "air",
+    "heroDraw": "none",
+    "turn": "straight-card"
+   },
+   "potType": "4BP",
+   "heroIP": true,
+   "stackBB": 100,
+   "profile": "pro",
+   "heroPos": "BTN",
+   "villainPos": "BB",
+   "flop": [
+    "Qs",
+    "7s",
+    "3c"
+   ],
+   "hero": [
+    "Td",
+    "Ad"
+   ],
+   "exploitability": 0.0022,
+   "iterations": 25,
+   "sizes": [
+    0.3,
+    0.3
+   ],
+   "rangeDrill": true
+  },
+  {
+   "id": "4BP-BTNvCO-200bb-Th5dAh-8q3e2j",
+   "file": "4BP-BTNvCO-200bb-Th5dAh-8q3e2j.json",
+   "tags": [
+    "4BP",
+    "IP",
+    "200bb",
+    "pro",
+    "two-tone",
+    "high"
+   ],
+   "facets": {
+    "potType": "4BP",
+    "position": "IP",
+    "role": "caller",
+    "matchup": "LPvLP",
+    "game": "live",
+    "stack": "200bb",
+    "spr": "<2",
+    "profile": "pro",
+    "suits": "two-tone",
+    "pairing": "unpaired",
+    "highCard": "A",
+    "connectivity": "gapped",
+    "heroHand": "middle-pair",
+    "heroDraw": "none",
+    "turn": "straight-card"
+   },
+   "potType": "4BP",
+   "heroIP": true,
+   "stackBB": 200,
+   "profile": "pro",
+   "heroPos": "BTN",
+   "villainPos": "CO",
+   "flop": [
+    "Th",
+    "5d",
+    "Ah"
+   ],
+   "hero": [
+    "Jd",
+    "Js"
+   ],
+   "exploitability": 0.0039,
+   "iterations": 50,
+   "sizes": [
+    0.3,
+    0.3
+   ],
+   "rangeDrill": true
+  },
+  {
    "id": "4BP-BTNvHJ-100bb-7hKdTd-1inb6iw",
    "file": "4BP-BTNvHJ-100bb-7hKdTd-1inb6iw.json",
    "tags": [
@@ -3047,6 +3929,59 @@
     "As"
    ],
    "exploitability": 0.0003,
+   "iterations": 25,
+   "sizes": [
+    0.3,
+    0.3
+   ],
+   "rangeDrill": true
+  },
+  {
+   "id": "4BP-BTNvSB-100bb-QsQhJh-1ydbcw8",
+   "file": "4BP-BTNvSB-100bb-QsQhJh-1ydbcw8.json",
+   "tags": [
+    "4BP",
+    "IP",
+    "100bb",
+    "pro",
+    "two-tone",
+    "paired",
+    "high",
+    "wet"
+   ],
+   "facets": {
+    "potType": "4BP",
+    "position": "IP",
+    "role": "aggressor",
+    "matchup": "LPvSB",
+    "game": "live",
+    "stack": "100bb",
+    "spr": "<2",
+    "profile": "pro",
+    "suits": "two-tone",
+    "pairing": "paired",
+    "highCard": "Q",
+    "connectivity": "gapped",
+    "heroHand": "weak-pair",
+    "heroDraw": "none",
+    "turn": "brick"
+   },
+   "potType": "4BP",
+   "heroIP": true,
+   "stackBB": 100,
+   "profile": "pro",
+   "heroPos": "BTN",
+   "villainPos": "SB",
+   "flop": [
+    "Qs",
+    "Qh",
+    "Jh"
+   ],
+   "hero": [
+    "7c",
+    "7h"
+   ],
+   "exploitability": 0.0021,
    "iterations": 25,
    "sizes": [
     0.3,
@@ -3259,6 +4194,59 @@
    "sizes": [
     0.3,
     0.3
+   ],
+   "rangeDrill": true
+  },
+  {
+   "id": "4BP-COvLJ-200bb-5h9d8s-jvvu55",
+   "file": "4BP-COvLJ-200bb-5h9d8s-jvvu55.json",
+   "tags": [
+    "4BP",
+    "IP",
+    "200bb",
+    "tilted",
+    "rainbow",
+    "low",
+    "connected",
+    "wet"
+   ],
+   "facets": {
+    "potType": "4BP",
+    "position": "IP",
+    "role": "aggressor",
+    "matchup": "LPvMP",
+    "game": "live",
+    "stack": "200bb",
+    "spr": "<2",
+    "profile": "tilted",
+    "suits": "rainbow",
+    "pairing": "unpaired",
+    "highCard": "9-",
+    "connectivity": "connected",
+    "heroHand": "overpair",
+    "heroDraw": "none",
+    "turn": "brick"
+   },
+   "potType": "4BP",
+   "heroIP": true,
+   "stackBB": 200,
+   "profile": "tilted",
+   "heroPos": "CO",
+   "villainPos": "LJ",
+   "flop": [
+    "5h",
+    "9d",
+    "8s"
+   ],
+   "hero": [
+    "Ad",
+    "Ah"
+   ],
+   "exploitability": 0.0032,
+   "iterations": 75,
+   "sizes": [
+    0.7,
+    0.7
    ],
    "rangeDrill": true
   },
@@ -3721,6 +4709,163 @@
     "Jc"
    ],
    "exploitability": 0.0004,
+   "iterations": 25,
+   "sizes": [
+    0.3,
+    0.3
+   ],
+   "rangeDrill": true
+  },
+  {
+   "id": "4BP-LJvUTG+2-100bb-9s9d9c-1t38w8y",
+   "file": "4BP-LJvUTG+2-100bb-9s9d9c-1t38w8y.json",
+   "tags": [
+    "4BP",
+    "IP",
+    "100bb",
+    "pro",
+    "rainbow",
+    "paired",
+    "low",
+    "dry"
+   ],
+   "facets": {
+    "potType": "4BP",
+    "position": "IP",
+    "role": "caller",
+    "matchup": "EPvMP",
+    "game": "live",
+    "stack": "100bb",
+    "spr": "<2",
+    "profile": "pro",
+    "suits": "rainbow",
+    "pairing": "trips",
+    "highCard": "9-",
+    "connectivity": "disconnected",
+    "heroHand": "straight+",
+    "heroDraw": "none",
+    "turn": "brick"
+   },
+   "potType": "4BP",
+   "heroIP": true,
+   "stackBB": 100,
+   "profile": "pro",
+   "heroPos": "LJ",
+   "villainPos": "UTG+2",
+   "flop": [
+    "9s",
+    "9d",
+    "9c"
+   ],
+   "hero": [
+    "Kd",
+    "Ks"
+   ],
+   "exploitability": 0.0017,
+   "iterations": 50,
+   "sizes": [
+    0.3,
+    0.3
+   ],
+   "rangeDrill": true
+  },
+  {
+   "id": "4BP-SBvBB-100bb-JcKh8c-xqq49c",
+   "file": "4BP-SBvBB-100bb-JcKh8c-xqq49c.json",
+   "tags": [
+    "4BP",
+    "OOP",
+    "100bb",
+    "pro",
+    "two-tone",
+    "high",
+    "wet"
+   ],
+   "facets": {
+    "potType": "4BP",
+    "position": "OOP",
+    "role": "caller",
+    "matchup": "BBvSB",
+    "game": "live",
+    "stack": "100bb",
+    "spr": "<2",
+    "profile": "pro",
+    "suits": "two-tone",
+    "pairing": "unpaired",
+    "highCard": "K",
+    "connectivity": "gapped",
+    "heroHand": "weak-pair",
+    "heroDraw": "none",
+    "turn": "straight-card"
+   },
+   "potType": "4BP",
+   "heroIP": false,
+   "stackBB": 100,
+   "profile": "pro",
+   "heroPos": "SB",
+   "villainPos": "BB",
+   "flop": [
+    "Jc",
+    "Kh",
+    "8c"
+   ],
+   "hero": [
+    "9h",
+    "9s"
+   ],
+   "exploitability": 0.0002,
+   "iterations": 25,
+   "sizes": [
+    0.3,
+    0.3
+   ],
+   "rangeDrill": true
+  },
+  {
+   "id": "4BP-SBvBTN-100bb-2sQs7s-12dv3rv",
+   "file": "4BP-SBvBTN-100bb-2sQs7s-12dv3rv.json",
+   "tags": [
+    "4BP",
+    "OOP",
+    "100bb",
+    "omc",
+    "monotone",
+    "high",
+    "wet"
+   ],
+   "facets": {
+    "potType": "4BP",
+    "position": "OOP",
+    "role": "caller",
+    "matchup": "LPvSB",
+    "game": "live",
+    "stack": "100bb",
+    "spr": "<2",
+    "profile": "omc",
+    "suits": "monotone",
+    "pairing": "unpaired",
+    "highCard": "Q",
+    "connectivity": "disconnected",
+    "heroHand": "top-pair",
+    "heroDraw": "flush",
+    "turn": "brick"
+   },
+   "potType": "4BP",
+   "heroIP": false,
+   "stackBB": 100,
+   "profile": "omc",
+   "heroPos": "SB",
+   "villainPos": "BTN",
+   "flop": [
+    "2s",
+    "Qs",
+    "7s"
+   ],
+   "hero": [
+    "As",
+    "Qh"
+   ],
+   "exploitability": 0.0037,
    "iterations": 25,
    "sizes": [
     0.3,
@@ -4561,6 +5706,323 @@
    "rangeDrill": true
   },
   {
+   "id": "LIMP-BBvSB-100bb-3h7h4d-qy19qu",
+   "file": "LIMP-BBvSB-100bb-3h7h4d-qy19qu.json",
+   "tags": [
+    "LIMP",
+    "IP",
+    "100bb",
+    "casual",
+    "two-tone",
+    "low",
+    "connected",
+    "wet"
+   ],
+   "facets": {
+    "potType": "LIMP",
+    "position": "IP",
+    "role": "limper",
+    "matchup": "limped",
+    "game": "live",
+    "stack": "100bb",
+    "spr": "8+",
+    "profile": "casual",
+    "suits": "two-tone",
+    "pairing": "unpaired",
+    "highCard": "9-",
+    "connectivity": "connected",
+    "heroHand": "straight+",
+    "heroDraw": "none",
+    "turn": "flush-completes"
+   },
+   "potType": "LIMP",
+   "heroIP": true,
+   "stackBB": 100,
+   "profile": "casual",
+   "heroPos": "BB",
+   "villainPos": "SB",
+   "flop": [
+    "3h",
+    "7h",
+    "4d"
+   ],
+   "hero": [
+    "6h",
+    "5s"
+   ],
+   "exploitability": 0.0045,
+   "iterations": 275,
+   "sizes": [
+    0.3,
+    0.7
+   ],
+   "rangeDrill": true
+  },
+  {
+   "id": "LIMP-BBvSB-100bb-Qc6cTs-1qnum1c",
+   "file": "LIMP-BBvSB-100bb-Qc6cTs-1qnum1c.json",
+   "tags": [
+    "LIMP",
+    "IP",
+    "100bb",
+    "casual",
+    "two-tone",
+    "high",
+    "wet"
+   ],
+   "facets": {
+    "potType": "LIMP",
+    "position": "IP",
+    "role": "limper",
+    "matchup": "limped",
+    "game": "live",
+    "stack": "100bb",
+    "spr": "8+",
+    "profile": "casual",
+    "suits": "two-tone",
+    "pairing": "unpaired",
+    "highCard": "Q",
+    "connectivity": "gapped",
+    "heroHand": "top-pair",
+    "heroDraw": "none",
+    "turn": "flush-completes"
+   },
+   "potType": "LIMP",
+   "heroIP": true,
+   "stackBB": 100,
+   "profile": "casual",
+   "heroPos": "BB",
+   "villainPos": "SB",
+   "flop": [
+    "Qc",
+    "6c",
+    "Ts"
+   ],
+   "hero": [
+    "7c",
+    "Qs"
+   ],
+   "exploitability": 0.0045,
+   "iterations": 275,
+   "sizes": [
+    0.3,
+    0.7
+   ],
+   "rangeDrill": true
+  },
+  {
+   "id": "LIMP-SBvBB-100bb-JhThQc-zuquk5",
+   "file": "LIMP-SBvBB-100bb-JhThQc-zuquk5.json",
+   "tags": [
+    "LIMP",
+    "OOP",
+    "100bb",
+    "pro",
+    "two-tone",
+    "high",
+    "connected",
+    "wet"
+   ],
+   "facets": {
+    "potType": "LIMP",
+    "position": "OOP",
+    "role": "limper",
+    "matchup": "limped",
+    "game": "live",
+    "stack": "100bb",
+    "spr": "8+",
+    "profile": "pro",
+    "suits": "two-tone",
+    "pairing": "unpaired",
+    "highCard": "Q",
+    "connectivity": "connected",
+    "heroHand": "oesd",
+    "heroDraw": "oesd",
+    "turn": "overcard"
+   },
+   "potType": "LIMP",
+   "heroIP": false,
+   "stackBB": 100,
+   "profile": "pro",
+   "heroPos": "SB",
+   "villainPos": "BB",
+   "flop": [
+    "Jh",
+    "Th",
+    "Qc"
+   ],
+   "hero": [
+    "Ks",
+    "2h"
+   ],
+   "exploitability": 0.0044,
+   "iterations": 250,
+   "sizes": [
+    0.3,
+    0.7
+   ],
+   "rangeDrill": true
+  },
+  {
+   "id": "LIMP-SBvBB-100bb-KdAhQd-10ziln8",
+   "file": "LIMP-SBvBB-100bb-KdAhQd-10ziln8.json",
+   "tags": [
+    "LIMP",
+    "OOP",
+    "100bb",
+    "casual",
+    "two-tone",
+    "high",
+    "connected",
+    "wet"
+   ],
+   "facets": {
+    "potType": "LIMP",
+    "position": "OOP",
+    "role": "limper",
+    "matchup": "limped",
+    "game": "live",
+    "stack": "100bb",
+    "spr": "8+",
+    "profile": "casual",
+    "suits": "two-tone",
+    "pairing": "unpaired",
+    "highCard": "A",
+    "connectivity": "connected",
+    "heroHand": "weak-pair",
+    "heroDraw": "none",
+    "turn": "pairs-board"
+   },
+   "potType": "LIMP",
+   "heroIP": false,
+   "stackBB": 100,
+   "profile": "casual",
+   "heroPos": "SB",
+   "villainPos": "BB",
+   "flop": [
+    "Kd",
+    "Ah",
+    "Qd"
+   ],
+   "hero": [
+    "3h",
+    "Qh"
+   ],
+   "exploitability": 0.0045,
+   "iterations": 275,
+   "sizes": [
+    0.3,
+    0.3
+   ],
+   "rangeDrill": true
+  },
+  {
+   "id": "SRP-BBvBTN-200bb-6c7h4d-knjqz2",
+   "file": "SRP-BBvBTN-200bb-6c7h4d-knjqz2.json",
+   "tags": [
+    "SRP",
+    "OOP",
+    "200bb",
+    "pro",
+    "rainbow",
+    "low",
+    "connected",
+    "wet"
+   ],
+   "facets": {
+    "potType": "SRP",
+    "position": "OOP",
+    "role": "caller",
+    "matchup": "LPvBB",
+    "game": "live",
+    "stack": "200bb",
+    "spr": "8+",
+    "profile": "pro",
+    "suits": "rainbow",
+    "pairing": "unpaired",
+    "highCard": "9-",
+    "connectivity": "connected",
+    "heroHand": "overcards",
+    "heroDraw": "none",
+    "turn": "straight-card"
+   },
+   "potType": "SRP",
+   "heroIP": false,
+   "stackBB": 200,
+   "profile": "pro",
+   "heroPos": "BB",
+   "villainPos": "BTN",
+   "flop": [
+    "6c",
+    "7h",
+    "4d"
+   ],
+   "hero": [
+    "Qh",
+    "Js"
+   ],
+   "exploitability": 0.0048,
+   "iterations": 125,
+   "sizes": [
+    0.3,
+    0.7
+   ],
+   "rangeDrill": true
+  },
+  {
+   "id": "SRP-BBvBTN-200bb-8s7c8d-rwslkx",
+   "file": "SRP-BBvBTN-200bb-8s7c8d-rwslkx.json",
+   "tags": [
+    "SRP",
+    "OOP",
+    "200bb",
+    "omc",
+    "rainbow",
+    "paired",
+    "low",
+    "dry"
+   ],
+   "facets": {
+    "potType": "SRP",
+    "position": "OOP",
+    "role": "caller",
+    "matchup": "LPvBB",
+    "game": "live",
+    "stack": "200bb",
+    "spr": "8+",
+    "profile": "omc",
+    "suits": "rainbow",
+    "pairing": "paired",
+    "highCard": "9-",
+    "connectivity": "gapped",
+    "heroHand": "weak-pair",
+    "heroDraw": "none",
+    "turn": "overcard"
+   },
+   "potType": "SRP",
+   "heroIP": false,
+   "stackBB": 200,
+   "profile": "omc",
+   "heroPos": "BB",
+   "villainPos": "BTN",
+   "flop": [
+    "8s",
+    "7c",
+    "8d"
+   ],
+   "hero": [
+    "4c",
+    "4d"
+   ],
+   "exploitability": 0.0035,
+   "iterations": 175,
+   "sizes": [
+    0.3,
+    1.5
+   ],
+   "rangeDrill": true
+  },
+  {
    "id": "SRP-BBvBTN-200bb-9h2sTs-12kpyue",
    "file": "SRP-BBvBTN-200bb-9h2sTs-12kpyue.json",
    "tags": [
@@ -4821,6 +6283,57 @@
    "rangeDrill": true
   },
   {
+   "id": "SRP-BBvSB-100bb-5cTcTd-1jnfxbp",
+   "file": "SRP-BBvSB-100bb-5cTcTd-1jnfxbp.json",
+   "tags": [
+    "SRP",
+    "IP",
+    "100bb",
+    "casual",
+    "two-tone",
+    "paired"
+   ],
+   "facets": {
+    "potType": "SRP",
+    "position": "IP",
+    "role": "aggressor",
+    "matchup": "BBvSB",
+    "game": "live",
+    "stack": "100bb",
+    "spr": "4-8",
+    "profile": "casual",
+    "suits": "two-tone",
+    "pairing": "paired",
+    "highCard": "J-T",
+    "connectivity": "disconnected",
+    "heroHand": "air",
+    "heroDraw": "none",
+    "turn": "flush-completes"
+   },
+   "potType": "SRP",
+   "heroIP": true,
+   "stackBB": 100,
+   "profile": "casual",
+   "heroPos": "BB",
+   "villainPos": "SB",
+   "flop": [
+    "5c",
+    "Tc",
+    "Td"
+   ],
+   "hero": [
+    "9h",
+    "7h"
+   ],
+   "exploitability": 0.0046,
+   "iterations": 125,
+   "sizes": [
+    0.3,
+    0.7
+   ],
+   "rangeDrill": true
+  },
+  {
    "id": "SRP-BBvSB-100bb-7h4hJd-nwdhi4",
    "file": "SRP-BBvSB-100bb-7h4hJd-nwdhi4.json",
    "tags": [
@@ -4924,6 +6437,112 @@
    "rangeDrill": true
   },
   {
+   "id": "SRP-BBvSB-100bb-KhQd9s-vcdnrg",
+   "file": "SRP-BBvSB-100bb-KhQd9s-vcdnrg.json",
+   "tags": [
+    "SRP",
+    "IP",
+    "100bb",
+    "omc",
+    "rainbow",
+    "high",
+    "connected",
+    "wet"
+   ],
+   "facets": {
+    "potType": "SRP",
+    "position": "IP",
+    "role": "caller",
+    "matchup": "SBvBB",
+    "game": "live",
+    "stack": "100bb",
+    "spr": "8+",
+    "profile": "omc",
+    "suits": "rainbow",
+    "pairing": "unpaired",
+    "highCard": "K",
+    "connectivity": "connected",
+    "heroHand": "air",
+    "heroDraw": "none",
+    "turn": "brick"
+   },
+   "potType": "SRP",
+   "heroIP": true,
+   "stackBB": 100,
+   "profile": "omc",
+   "heroPos": "BB",
+   "villainPos": "SB",
+   "flop": [
+    "Kh",
+    "Qd",
+    "9s"
+   ],
+   "hero": [
+    "Ad",
+    "2d"
+   ],
+   "exploitability": 0.004,
+   "iterations": 125,
+   "sizes": [
+    0.3,
+    1.5
+   ],
+   "rangeDrill": true
+  },
+  {
+   "id": "SRP-BBvSB-200bb-3d2s4h-l4mtmk",
+   "file": "SRP-BBvSB-200bb-3d2s4h-l4mtmk.json",
+   "tags": [
+    "SRP",
+    "IP",
+    "200bb",
+    "omc",
+    "rainbow",
+    "low",
+    "connected",
+    "wet"
+   ],
+   "facets": {
+    "potType": "SRP",
+    "position": "IP",
+    "role": "caller",
+    "matchup": "SBvBB",
+    "game": "live",
+    "stack": "200bb",
+    "spr": "8+",
+    "profile": "omc",
+    "suits": "rainbow",
+    "pairing": "unpaired",
+    "highCard": "9-",
+    "connectivity": "connected",
+    "heroHand": "top-pair",
+    "heroDraw": "none",
+    "turn": "overcard"
+   },
+   "potType": "SRP",
+   "heroIP": true,
+   "stackBB": 200,
+   "profile": "omc",
+   "heroPos": "BB",
+   "villainPos": "SB",
+   "flop": [
+    "3d",
+    "2s",
+    "4h"
+   ],
+   "hero": [
+    "7d",
+    "4d"
+   ],
+   "exploitability": 0.0047,
+   "iterations": 250,
+   "sizes": [
+    0.3,
+    1.5
+   ],
+   "rangeDrill": true
+  },
+  {
    "id": "SRP-BBvSB-200bb-3d5h6d-jvy10s",
    "file": "SRP-BBvSB-200bb-3d5h6d-jvy10s.json",
    "tags": [
@@ -4970,6 +6589,161 @@
    ],
    "exploitability": 0.0045,
    "iterations": 125,
+   "sizes": [
+    0.3,
+    0.7
+   ],
+   "rangeDrill": true
+  },
+  {
+   "id": "SRP-BBvSB-200bb-8s2dKh-wkg1yg",
+   "file": "SRP-BBvSB-200bb-8s2dKh-wkg1yg.json",
+   "tags": [
+    "SRP",
+    "IP",
+    "200bb",
+    "pro",
+    "rainbow",
+    "high",
+    "dry"
+   ],
+   "facets": {
+    "potType": "SRP",
+    "position": "IP",
+    "role": "caller",
+    "matchup": "SBvBB",
+    "game": "live",
+    "stack": "200bb",
+    "spr": "8+",
+    "profile": "pro",
+    "suits": "rainbow",
+    "pairing": "unpaired",
+    "highCard": "K",
+    "connectivity": "disconnected",
+    "heroHand": "air",
+    "heroDraw": "none",
+    "turn": "brick"
+   },
+   "potType": "SRP",
+   "heroIP": true,
+   "stackBB": 200,
+   "profile": "pro",
+   "heroPos": "BB",
+   "villainPos": "SB",
+   "flop": [
+    "8s",
+    "2d",
+    "Kh"
+   ],
+   "hero": [
+    "4d",
+    "Qd"
+   ],
+   "exploitability": 0.0044,
+   "iterations": 175,
+   "sizes": [
+    0.3,
+    0.3
+   ],
+   "rangeDrill": true
+  },
+  {
+   "id": "SRP-BBvUTG-100bb-Kc6s5h-i3905h",
+   "file": "SRP-BBvUTG-100bb-Kc6s5h-i3905h.json",
+   "tags": [
+    "SRP",
+    "OOP",
+    "100bb",
+    "tilted",
+    "rainbow",
+    "high"
+   ],
+   "facets": {
+    "potType": "SRP",
+    "position": "OOP",
+    "role": "caller",
+    "matchup": "EPvBB",
+    "game": "live",
+    "stack": "100bb",
+    "spr": "4-8",
+    "profile": "tilted",
+    "suits": "rainbow",
+    "pairing": "unpaired",
+    "highCard": "K",
+    "connectivity": "gapped",
+    "heroHand": "middle-pair",
+    "heroDraw": "none",
+    "turn": "pairs-board"
+   },
+   "potType": "SRP",
+   "heroIP": false,
+   "stackBB": 100,
+   "profile": "tilted",
+   "heroPos": "BB",
+   "villainPos": "UTG",
+   "flop": [
+    "Kc",
+    "6s",
+    "5h"
+   ],
+   "hero": [
+    "Td",
+    "Tc"
+   ],
+   "exploitability": 0.0041,
+   "iterations": 150,
+   "sizes": [
+    0.3,
+    0.7
+   ],
+   "rangeDrill": true
+  },
+  {
+   "id": "SRP-BTNvBB-100bb-Qd6h7h-18fe6zg",
+   "file": "SRP-BTNvBB-100bb-Qd6h7h-18fe6zg.json",
+   "tags": [
+    "SRP",
+    "IP",
+    "100bb",
+    "pro",
+    "two-tone",
+    "high",
+    "wet"
+   ],
+   "facets": {
+    "potType": "SRP",
+    "position": "IP",
+    "role": "aggressor",
+    "matchup": "LPvBB",
+    "game": "live",
+    "stack": "100bb",
+    "spr": "8+",
+    "profile": "pro",
+    "suits": "two-tone",
+    "pairing": "unpaired",
+    "highCard": "Q",
+    "connectivity": "gapped",
+    "heroHand": "oesd",
+    "heroDraw": "oesd",
+    "turn": "pairs-board"
+   },
+   "potType": "SRP",
+   "heroIP": true,
+   "stackBB": 100,
+   "profile": "pro",
+   "heroPos": "BTN",
+   "villainPos": "BB",
+   "flop": [
+    "Qd",
+    "6h",
+    "7h"
+   ],
+   "hero": [
+    "9c",
+    "8s"
+   ],
+   "exploitability": 0.0046,
+   "iterations": 100,
    "sizes": [
     0.3,
     0.7
@@ -5083,6 +6857,58 @@
    "rangeDrill": true
   },
   {
+   "id": "SRP-BTNvBB-200bb-Kc7s9c-1jzqgrf",
+   "file": "SRP-BTNvBB-200bb-Kc7s9c-1jzqgrf.json",
+   "tags": [
+    "SRP",
+    "IP",
+    "200bb",
+    "casual",
+    "two-tone",
+    "high",
+    "wet"
+   ],
+   "facets": {
+    "potType": "SRP",
+    "position": "IP",
+    "role": "aggressor",
+    "matchup": "LPvBB",
+    "game": "live",
+    "stack": "200bb",
+    "spr": "8+",
+    "profile": "casual",
+    "suits": "two-tone",
+    "pairing": "unpaired",
+    "highCard": "K",
+    "connectivity": "gapped",
+    "heroHand": "gutshot",
+    "heroDraw": "gutshot",
+    "turn": "pairs-board"
+   },
+   "potType": "SRP",
+   "heroIP": true,
+   "stackBB": 200,
+   "profile": "casual",
+   "heroPos": "BTN",
+   "villainPos": "BB",
+   "flop": [
+    "Kc",
+    "7s",
+    "9c"
+   ],
+   "hero": [
+    "Qd",
+    "Th"
+   ],
+   "exploitability": 0.0047,
+   "iterations": 125,
+   "sizes": [
+    0.3,
+    0.7
+   ],
+   "rangeDrill": true
+  },
+  {
    "id": "SRP-BTNvBB-200bb-Qh6dQs-1r3wvp8",
    "file": "SRP-BTNvBB-200bb-Qh6dQs-1r3wvp8.json",
    "tags": [
@@ -5132,6 +6958,58 @@
    "sizes": [
     0.3,
     0.7
+   ],
+   "rangeDrill": true
+  },
+  {
+   "id": "SRP-BTNvCO-200bb-Qh4h4d-2tnd2q",
+   "file": "SRP-BTNvCO-200bb-Qh4h4d-2tnd2q.json",
+   "tags": [
+    "SRP",
+    "IP",
+    "200bb",
+    "pro",
+    "two-tone",
+    "paired",
+    "high"
+   ],
+   "facets": {
+    "potType": "SRP",
+    "position": "IP",
+    "role": "caller",
+    "matchup": "LPvLP",
+    "game": "live",
+    "stack": "200bb",
+    "spr": "8+",
+    "profile": "pro",
+    "suits": "two-tone",
+    "pairing": "paired",
+    "highCard": "Q",
+    "connectivity": "disconnected",
+    "heroHand": "overpair",
+    "heroDraw": "none",
+    "turn": "overcard"
+   },
+   "potType": "SRP",
+   "heroIP": true,
+   "stackBB": 200,
+   "profile": "pro",
+   "heroPos": "BTN",
+   "villainPos": "CO",
+   "flop": [
+    "Qh",
+    "4h",
+    "4d"
+   ],
+   "hero": [
+    "Kc",
+    "Ks"
+   ],
+   "exploitability": 0.0041,
+   "iterations": 125,
+   "sizes": [
+    0.3,
+    0.3
    ],
    "rangeDrill": true
   },
@@ -5347,6 +7225,59 @@
    "rangeDrill": true
   },
   {
+   "id": "SRP-BTNvSB-200bb-5d4d7s-f6cua8",
+   "file": "SRP-BTNvSB-200bb-5d4d7s-f6cua8.json",
+   "tags": [
+    "SRP",
+    "IP",
+    "200bb",
+    "pro",
+    "two-tone",
+    "low",
+    "connected",
+    "wet"
+   ],
+   "facets": {
+    "potType": "SRP",
+    "position": "IP",
+    "role": "aggressor",
+    "matchup": "LPvSB",
+    "game": "live",
+    "stack": "200bb",
+    "spr": "8+",
+    "profile": "pro",
+    "suits": "two-tone",
+    "pairing": "unpaired",
+    "highCard": "9-",
+    "connectivity": "connected",
+    "heroHand": "top-pair",
+    "heroDraw": "oesd",
+    "turn": "straight-card"
+   },
+   "potType": "SRP",
+   "heroIP": true,
+   "stackBB": 200,
+   "profile": "pro",
+   "heroPos": "BTN",
+   "villainPos": "SB",
+   "flop": [
+    "5d",
+    "4d",
+    "7s"
+   ],
+   "hero": [
+    "7c",
+    "6c"
+   ],
+   "exploitability": 0.0037,
+   "iterations": 150,
+   "sizes": [
+    0.3,
+    "allin"
+   ],
+   "rangeDrill": true
+  },
+  {
    "id": "SRP-BTNvUTG+1-100bb-Jh5h8d-18urpcd",
    "file": "SRP-BTNvUTG+1-100bb-Jh5h8d-18urpcd.json",
    "tags": [
@@ -5501,6 +7432,58 @@
    "rangeDrill": true
   },
   {
+   "id": "SRP-COvBTN-100bb-KcQc8h-c2tm4l",
+   "file": "SRP-COvBTN-100bb-KcQc8h-c2tm4l.json",
+   "tags": [
+    "SRP",
+    "OOP",
+    "100bb",
+    "pro",
+    "two-tone",
+    "high",
+    "wet"
+   ],
+   "facets": {
+    "potType": "SRP",
+    "position": "OOP",
+    "role": "aggressor",
+    "matchup": "LPvLP",
+    "game": "live",
+    "stack": "100bb",
+    "spr": "8+",
+    "profile": "pro",
+    "suits": "two-tone",
+    "pairing": "unpaired",
+    "highCard": "K",
+    "connectivity": "gapped",
+    "heroHand": "two-pair",
+    "heroDraw": "none",
+    "turn": "brick"
+   },
+   "potType": "SRP",
+   "heroIP": false,
+   "stackBB": 100,
+   "profile": "pro",
+   "heroPos": "CO",
+   "villainPos": "BTN",
+   "flop": [
+    "Kc",
+    "Qc",
+    "8h"
+   ],
+   "hero": [
+    "8s",
+    "Qs"
+   ],
+   "exploitability": 0.0043,
+   "iterations": 100,
+   "sizes": [
+    0.3,
+    0.7
+   ],
+   "rangeDrill": true
+  },
+  {
    "id": "SRP-COvLJ-100bb-9dAh6h-1v3fz8m",
    "file": "SRP-COvLJ-100bb-9dAh6h-1v3fz8m.json",
    "tags": [
@@ -5596,6 +7579,59 @@
    ],
    "exploitability": 0.0035,
    "iterations": 100,
+   "sizes": [
+    0.3,
+    0.7
+   ],
+   "rangeDrill": true
+  },
+  {
+   "id": "SRP-HJvBTN-100bb-As3c5h-rkukud",
+   "file": "SRP-HJvBTN-100bb-As3c5h-rkukud.json",
+   "tags": [
+    "SRP",
+    "OOP",
+    "100bb",
+    "tilted",
+    "rainbow",
+    "high",
+    "connected",
+    "wet"
+   ],
+   "facets": {
+    "potType": "SRP",
+    "position": "OOP",
+    "role": "aggressor",
+    "matchup": "MPvLP",
+    "game": "live",
+    "stack": "100bb",
+    "spr": "8+",
+    "profile": "tilted",
+    "suits": "rainbow",
+    "pairing": "unpaired",
+    "highCard": "A",
+    "connectivity": "connected",
+    "heroHand": "middle-pair",
+    "heroDraw": "none",
+    "turn": "brick"
+   },
+   "potType": "SRP",
+   "heroIP": false,
+   "stackBB": 100,
+   "profile": "tilted",
+   "heroPos": "HJ",
+   "villainPos": "BTN",
+   "flop": [
+    "As",
+    "3c",
+    "5h"
+   ],
+   "hero": [
+    "9s",
+    "9c"
+   ],
+   "exploitability": 0.004,
+   "iterations": 125,
    "sizes": [
     0.3,
     0.7
@@ -5704,6 +7740,110 @@
    "sizes": [
     0.3,
     1
+   ],
+   "rangeDrill": true
+  },
+  {
+   "id": "SRP-LJvCO-100bb-JsAc7s-jbvejo",
+   "file": "SRP-LJvCO-100bb-JsAc7s-jbvejo.json",
+   "tags": [
+    "SRP",
+    "OOP",
+    "100bb",
+    "omc",
+    "two-tone",
+    "high"
+   ],
+   "facets": {
+    "potType": "SRP",
+    "position": "OOP",
+    "role": "aggressor",
+    "matchup": "MPvLP",
+    "game": "live",
+    "stack": "100bb",
+    "spr": "8+",
+    "profile": "omc",
+    "suits": "two-tone",
+    "pairing": "unpaired",
+    "highCard": "A",
+    "connectivity": "gapped",
+    "heroHand": "middle-pair",
+    "heroDraw": "none",
+    "turn": "straight-card"
+   },
+   "potType": "SRP",
+   "heroIP": false,
+   "stackBB": 100,
+   "profile": "omc",
+   "heroPos": "LJ",
+   "villainPos": "CO",
+   "flop": [
+    "Js",
+    "Ac",
+    "7s"
+   ],
+   "hero": [
+    "Jh",
+    "9h"
+   ],
+   "exploitability": 0.0037,
+   "iterations": 125,
+   "sizes": [
+    0.3,
+    0.7
+   ],
+   "rangeDrill": true
+  },
+  {
+   "id": "SRP-LJvHJ-200bb-2c8d8h-5ecg7x",
+   "file": "SRP-LJvHJ-200bb-2c8d8h-5ecg7x.json",
+   "tags": [
+    "SRP",
+    "OOP",
+    "200bb",
+    "pro",
+    "rainbow",
+    "paired",
+    "low",
+    "dry"
+   ],
+   "facets": {
+    "potType": "SRP",
+    "position": "OOP",
+    "role": "aggressor",
+    "matchup": "MPvMP",
+    "game": "live",
+    "stack": "200bb",
+    "spr": "8+",
+    "profile": "pro",
+    "suits": "rainbow",
+    "pairing": "paired",
+    "highCard": "9-",
+    "connectivity": "disconnected",
+    "heroHand": "overcards",
+    "heroDraw": "none",
+    "turn": "overcard"
+   },
+   "potType": "SRP",
+   "heroIP": false,
+   "stackBB": 200,
+   "profile": "pro",
+   "heroPos": "LJ",
+   "villainPos": "HJ",
+   "flop": [
+    "2c",
+    "8d",
+    "8h"
+   ],
+   "hero": [
+    "Kc",
+    "Tc"
+   ],
+   "exploitability": 0.0048,
+   "iterations": 125,
+   "sizes": [
+    0.3,
+    0.3
    ],
    "rangeDrill": true
   },
@@ -6069,6 +8209,213 @@
    "rangeDrill": true
   },
   {
+   "id": "SRP-SBvBB-100bb-4s9sTh-1cite58",
+   "file": "SRP-SBvBB-100bb-4s9sTh-1cite58.json",
+   "tags": [
+    "SRP",
+    "OOP",
+    "100bb",
+    "pro",
+    "two-tone",
+    "wet"
+   ],
+   "facets": {
+    "potType": "SRP",
+    "position": "OOP",
+    "role": "caller",
+    "matchup": "BBvSB",
+    "game": "live",
+    "stack": "100bb",
+    "spr": "4-8",
+    "profile": "pro",
+    "suits": "two-tone",
+    "pairing": "unpaired",
+    "highCard": "J-T",
+    "connectivity": "gapped",
+    "heroHand": "air",
+    "heroDraw": "none",
+    "turn": "flush-completes"
+   },
+   "potType": "SRP",
+   "heroIP": false,
+   "stackBB": 100,
+   "profile": "pro",
+   "heroPos": "SB",
+   "villainPos": "BB",
+   "flop": [
+    "4s",
+    "9s",
+    "Th"
+   ],
+   "hero": [
+    "6d",
+    "Kd"
+   ],
+   "exploitability": 0.0044,
+   "iterations": 100,
+   "sizes": [
+    0.3,
+    0.7
+   ],
+   "rangeDrill": true
+  },
+  {
+   "id": "SRP-SBvBB-100bb-TcJdAh-1riiuty",
+   "file": "SRP-SBvBB-100bb-TcJdAh-1riiuty.json",
+   "tags": [
+    "SRP",
+    "OOP",
+    "100bb",
+    "tilted",
+    "rainbow",
+    "high",
+    "connected",
+    "wet"
+   ],
+   "facets": {
+    "potType": "SRP",
+    "position": "OOP",
+    "role": "caller",
+    "matchup": "BBvSB",
+    "game": "live",
+    "stack": "100bb",
+    "spr": "4-8",
+    "profile": "tilted",
+    "suits": "rainbow",
+    "pairing": "unpaired",
+    "highCard": "A",
+    "connectivity": "connected",
+    "heroHand": "top-pair",
+    "heroDraw": "none",
+    "turn": "brick"
+   },
+   "potType": "SRP",
+   "heroIP": false,
+   "stackBB": 100,
+   "profile": "tilted",
+   "heroPos": "SB",
+   "villainPos": "BB",
+   "flop": [
+    "Tc",
+    "Jd",
+    "Ah"
+   ],
+   "hero": [
+    "5c",
+    "Ad"
+   ],
+   "exploitability": 0.0041,
+   "iterations": 100,
+   "sizes": [
+    0.3,
+    0.7
+   ],
+   "rangeDrill": true
+  },
+  {
+   "id": "SRP-SBvBB-100bb-Td7sQc-ocuel7",
+   "file": "SRP-SBvBB-100bb-Td7sQc-ocuel7.json",
+   "tags": [
+    "SRP",
+    "OOP",
+    "100bb",
+    "omc",
+    "rainbow",
+    "high"
+   ],
+   "facets": {
+    "potType": "SRP",
+    "position": "OOP",
+    "role": "caller",
+    "matchup": "BBvSB",
+    "game": "live",
+    "stack": "100bb",
+    "spr": "4-8",
+    "profile": "omc",
+    "suits": "rainbow",
+    "pairing": "unpaired",
+    "highCard": "Q",
+    "connectivity": "gapped",
+    "heroHand": "weak-pair",
+    "heroDraw": "none",
+    "turn": "pairs-board"
+   },
+   "potType": "SRP",
+   "heroIP": false,
+   "stackBB": 100,
+   "profile": "omc",
+   "heroPos": "SB",
+   "villainPos": "BB",
+   "flop": [
+    "Td",
+    "7s",
+    "Qc"
+   ],
+   "hero": [
+    "3c",
+    "3d"
+   ],
+   "exploitability": 0.0042,
+   "iterations": 100,
+   "sizes": [
+    0.3,
+    0.3
+   ],
+   "rangeDrill": true
+  },
+  {
+   "id": "SRP-SBvBB-200bb-6hThQc-1khvocd",
+   "file": "SRP-SBvBB-200bb-6hThQc-1khvocd.json",
+   "tags": [
+    "SRP",
+    "OOP",
+    "200bb",
+    "pro",
+    "two-tone",
+    "high",
+    "wet"
+   ],
+   "facets": {
+    "potType": "SRP",
+    "position": "OOP",
+    "role": "aggressor",
+    "matchup": "SBvBB",
+    "game": "live",
+    "stack": "200bb",
+    "spr": "8+",
+    "profile": "pro",
+    "suits": "two-tone",
+    "pairing": "unpaired",
+    "highCard": "Q",
+    "connectivity": "gapped",
+    "heroHand": "oesd",
+    "heroDraw": "oesd",
+    "turn": "straight-card"
+   },
+   "potType": "SRP",
+   "heroIP": false,
+   "stackBB": 200,
+   "profile": "pro",
+   "heroPos": "SB",
+   "villainPos": "BB",
+   "flop": [
+    "6h",
+    "Th",
+    "Qc"
+   ],
+   "hero": [
+    "Jd",
+    "9s"
+   ],
+   "exploitability": 0.0041,
+   "iterations": 150,
+   "sizes": [
+    0.3,
+    0.3
+   ],
+   "rangeDrill": true
+  },
+  {
    "id": "SRP-SBvHJ-200bb-4dQh2s-nf4o9i",
    "file": "SRP-SBvHJ-200bb-4dQh2s-nf4o9i.json",
    "tags": [
@@ -6224,6 +8571,111 @@
    "rangeDrill": true
   },
   {
+   "id": "SRP-UTG+1vHJ-100bb-Jc6dKd-q17sno",
+   "file": "SRP-UTG+1vHJ-100bb-Jc6dKd-q17sno.json",
+   "tags": [
+    "SRP",
+    "OOP",
+    "100bb",
+    "casual",
+    "two-tone",
+    "high",
+    "wet"
+   ],
+   "facets": {
+    "potType": "SRP",
+    "position": "OOP",
+    "role": "aggressor",
+    "matchup": "EPvMP",
+    "game": "live",
+    "stack": "100bb",
+    "spr": "8+",
+    "profile": "casual",
+    "suits": "two-tone",
+    "pairing": "unpaired",
+    "highCard": "K",
+    "connectivity": "gapped",
+    "heroHand": "flush-draw",
+    "heroDraw": "flush",
+    "turn": "brick"
+   },
+   "potType": "SRP",
+   "heroIP": false,
+   "stackBB": 100,
+   "profile": "casual",
+   "heroPos": "UTG+1",
+   "villainPos": "HJ",
+   "flop": [
+    "Jc",
+    "6d",
+    "Kd"
+   ],
+   "hero": [
+    "8d",
+    "7d"
+   ],
+   "exploitability": 0.0043,
+   "iterations": 100,
+   "sizes": [
+    0.3,
+    0.7
+   ],
+   "rangeDrill": true
+  },
+  {
+   "id": "SRP-UTG+1vSB-100bb-2c4cAs-zvqllv",
+   "file": "SRP-UTG+1vSB-100bb-2c4cAs-zvqllv.json",
+   "tags": [
+    "SRP",
+    "IP",
+    "100bb",
+    "tilted",
+    "two-tone",
+    "high",
+    "connected",
+    "wet"
+   ],
+   "facets": {
+    "potType": "SRP",
+    "position": "IP",
+    "role": "aggressor",
+    "matchup": "EPvSB",
+    "game": "live",
+    "stack": "100bb",
+    "spr": "8+",
+    "profile": "tilted",
+    "suits": "two-tone",
+    "pairing": "unpaired",
+    "highCard": "A",
+    "connectivity": "connected",
+    "heroHand": "flush-draw",
+    "heroDraw": "flush",
+    "turn": "straight-card"
+   },
+   "potType": "SRP",
+   "heroIP": true,
+   "stackBB": 100,
+   "profile": "tilted",
+   "heroPos": "UTG+1",
+   "villainPos": "SB",
+   "flop": [
+    "2c",
+    "4c",
+    "As"
+   ],
+   "hero": [
+    "9c",
+    "Kc"
+   ],
+   "exploitability": 0.0038,
+   "iterations": 100,
+   "sizes": [
+    0.3,
+    0.3
+   ],
+   "rangeDrill": true
+  },
+  {
    "id": "SRP-UTG+2vBB-100bb-6hJh7s-1kwzyks",
    "file": "SRP-UTG+2vBB-100bb-6hJh7s-1kwzyks.json",
    "tags": [
@@ -6271,6 +8723,58 @@
    "sizes": [
     0.3,
     1
+   ],
+   "rangeDrill": true
+  },
+  {
+   "id": "SRP-UTG+2vCO-200bb-4d3sKs-1178vvk",
+   "file": "SRP-UTG+2vCO-200bb-4d3sKs-1178vvk.json",
+   "tags": [
+    "SRP",
+    "OOP",
+    "200bb",
+    "casual",
+    "two-tone",
+    "high",
+    "wet"
+   ],
+   "facets": {
+    "potType": "SRP",
+    "position": "OOP",
+    "role": "aggressor",
+    "matchup": "EPvLP",
+    "game": "live",
+    "stack": "200bb",
+    "spr": "8+",
+    "profile": "casual",
+    "suits": "two-tone",
+    "pairing": "unpaired",
+    "highCard": "K",
+    "connectivity": "gapped",
+    "heroHand": "top-pair",
+    "heroDraw": "none",
+    "turn": "brick"
+   },
+   "potType": "SRP",
+   "heroIP": false,
+   "stackBB": 200,
+   "profile": "casual",
+   "heroPos": "UTG+2",
+   "villainPos": "CO",
+   "flop": [
+    "4d",
+    "3s",
+    "Ks"
+   ],
+   "hero": [
+    "Kh",
+    "8h"
+   ],
+   "exploitability": 0.0044,
+   "iterations": 125,
+   "sizes": [
+    0.7,
+    0.7
    ],
    "rangeDrill": true
   },
@@ -6376,6 +8880,59 @@
    "iterations": 125,
    "sizes": [
     0.3,
+    0.7
+   ],
+   "rangeDrill": true
+  },
+  {
+   "id": "SRP-UTGvUTG+1-200bb-6h8c9s-s20ped",
+   "file": "SRP-UTGvUTG+1-200bb-6h8c9s-s20ped.json",
+   "tags": [
+    "SRP",
+    "OOP",
+    "200bb",
+    "casual",
+    "rainbow",
+    "low",
+    "connected",
+    "wet"
+   ],
+   "facets": {
+    "potType": "SRP",
+    "position": "OOP",
+    "role": "aggressor",
+    "matchup": "EPvEP",
+    "game": "live",
+    "stack": "200bb",
+    "spr": "8+",
+    "profile": "casual",
+    "suits": "rainbow",
+    "pairing": "unpaired",
+    "highCard": "9-",
+    "connectivity": "connected",
+    "heroHand": "gutshot",
+    "heroDraw": "gutshot",
+    "turn": "overcard"
+   },
+   "potType": "SRP",
+   "heroIP": false,
+   "stackBB": 200,
+   "profile": "casual",
+   "heroPos": "UTG",
+   "villainPos": "UTG+1",
+   "flop": [
+    "6h",
+    "8c",
+    "9s"
+   ],
+   "hero": [
+    "Jh",
+    "Qh"
+   ],
+   "exploitability": 0.0044,
+   "iterations": 150,
+   "sizes": [
+    0.7,
     0.7
    ],
    "rangeDrill": true
