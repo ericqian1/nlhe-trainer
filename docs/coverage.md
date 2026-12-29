@@ -4,7 +4,7 @@
 
 124 scenarios (124 with range reps) · 96% of coverage targets met · 5 of 127 targets open.
 
-Fill gaps: `npm run coverage -- --suggest 12 --out plans/gaps.json`, check with `npm run bank -- --plan plans/gaps.json --dry-run`, then solve without `--dry-run`. Wide SRP and limped spots need 1.5-5 GB and 15-45 min each: build them locally with `--parallel 1`.
+Fill gaps: `npm run coverage -- --suggest 12 --out plans/gaps.json`, check with `npm run bank -- --plan plans/gaps.json --dry-run`, then solve without `--dry-run`. Wide SRP and limped spots need 2-12 GB: build them on GitHub (the generate-scenarios skill).
 
 ## Core grid (24/28)
 

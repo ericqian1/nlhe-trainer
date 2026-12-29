@@ -146,7 +146,7 @@ export function coverageMarkdown(rows, entries) {
   const reps = entries.filter((e) => e.rangeDrill).length;
   lines.push(`${entries.length} scenarios (${reps} with range reps) · ${Math.round((100 * met) / total)}% of coverage targets met · ${open.length} of ${rows.length} targets open.`);
   lines.push('');
-  lines.push('Fill gaps: `npm run coverage -- --suggest 12 --out plans/gaps.json`, check with `npm run bank -- --plan plans/gaps.json --dry-run`, then solve without `--dry-run`. Wide SRP and limped spots need 1.5-5 GB and 15-45 min each: build them locally with `--parallel 1`.');
+  lines.push('Fill gaps: `npm run coverage -- --suggest 12 --out plans/gaps.json`, check with `npm run bank -- --plan plans/gaps.json --dry-run`, then solve without `--dry-run`. Wide SRP and limped spots need 2-12 GB: build them on GitHub (the generate-scenarios skill).');
   lines.push('');
   const groups = [...new Set(rows.map((r) => r.group))];
   for (const g of groups) {
