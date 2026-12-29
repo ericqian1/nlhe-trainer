@@ -3,6 +3,7 @@
 // stored spots no longer follow them (npm run check warns).
 //
 //   node scripts/plan-bank.mjs --out plans/x.json [--seed 1] [--srp 42 --3bp 28 --4bp 18 --limp 8]
+//   node scripts/plan-bank.mjs --out plans/x.json --keep --seed 2 --srp 8 --3bp 4 --4bp 0 --limp 0   # that many more
 //
 // Every spec has solvedLine (js/scenario.js#lineProblems). Candidates are generated for
 // every pot, seat, role, stack and villain, then picked one at a time: first what closes
@@ -13,12 +14,13 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { Worker, isMainThread, parentPort } from 'worker_threads';
-import { ensureRanges } from './bank-io.mjs';
+import { buildIndex, ensureRanges, villainOnlyJams } from './bank-io.mjs';
 import { spotFor } from './build-bank.mjs';
 import { scenarioFacets } from '../js/taxonomy.js';
 import { targets } from '../js/coverage.js';
 import { generateScenario, mulberry32 } from '../js/scenario.js';
 import { handKey } from '../js/cards.js';
+import { chooseSizes, cardToId } from '../js/solver.js';
 import { DEFAULT_SOLVE } from '../js/spec.js';
 
 const args = process.argv.slice(2);
@@ -27,6 +29,7 @@ const opt = (name, dflt) => (args.includes(`--${name}`) ? args[args.indexOf(`--$
 // Spots per pot type: mostly single-raised pots, as at a live table.
 const QUOTA = { SRP: Number(opt('srp', 42)), '3BP': Number(opt('3bp', 28)), '4BP': Number(opt('4bp', 18)), LIMP: Number(opt('limp', 8)) };
 const PROFILE_SHARE = { pro: 0.4, casual: 0.3, omc: 0.12, tilted: 0.18 };
+const BLIND_BATTLES = 0.2; // at most this share of a pot type is SB vs BB (the generator deals many more)
 const TRIES = 14; // candidates per combination
 const MAX_TRIES = 15000; // hands dealt per candidate
 const MIN_COMBOS = 10; // a range thinner than this makes a poor drill
@@ -48,6 +51,10 @@ function combinations(seed) {
       if (pot === 'LIMP') require.suits = ['two-tone', 'monotone'];
       out.push({ spec: { pot, heroIP, stackBB, profile, solvedLine: true, require }, seeds });
     }
+  }
+  // Calls in position are mostly the BB against the SB above.
+  for (const stackBB of [100, 200]) for (const profile of Object.keys(PROFILE_SHARE)) {
+    out.push({ spec: { pot: 'SRP', heroIP: true, stackBB, profile, solvedLine: true, require: { role: 'caller', matchup: ['EPvMP', 'EPvLP', 'MPvLP', 'LPvLP'] } }, seeds: Array.from({ length: 6 }, () => Math.floor(rng() * 1e9)) });
   }
   // Boards too rare to turn up above.
   for (const pot of ['SRP', '3BP', '4BP']) for (const stackBB of [100, 200]) {
@@ -88,33 +95,48 @@ async function candidates(seed) {
   return found.flat().filter((c) => !ids.has(c.id) && ids.add(c.id));
 }
 
-function pick(pool) {
+// The sizes the solve will use, about a second a spot: checked only for what gets picked.
+function onlyJams(spec) {
+  const spot = spotFor(generateScenario({ ...spec, maxTries: MAX_TRIES }));
+  const { pot, stack, ranges, start } = spot;
+  return villainOnlyJams(spot.flopSizes || chooseSizes({ board: spot.board.map(cardToId), pot, stack, ranges, start }).sizes, spot);
+}
+
+// kept: what the bank already has, as { facets, hand }.
+function pick(pool, kept = []) {
   const chosen = [];
   const goals = targets().map((t) => ({ ...t, left: t.need }));
   const count = {}; // "pot|facet|value" -> how many so far
   const quota = { ...QUOTA };
+  const take = (c) => {
+    for (const g of goals) if (g.match(c.facets)) g.left--;
+    const add = (key) => (count[key] = (count[key] || 0) + 1);
+    for (const [dim, v] of Object.entries(c.facets)) add(`${c.facets.potType}|${dim}|${v}`);
+    add(`${c.facets.potType}|all`);
+    add(`hand|${c.hand}`);
+  };
+  kept.forEach(take);
   while (Object.values(quota).some((n) => n > 0)) {
     let best = null;
     for (const c of pool) {
       const { facets: f, spec, hand } = c;
       if (c.used || !quota[f.potType]) continue;
-      const n = QUOTA[f.potType] - quota[f.potType];
-      const share = (key) => (count[`${f.potType}|${key}`] || 0) / Math.max(1, n);
+      const share = (key) => (count[`${f.potType}|${key}`] || 0) / Math.max(1, count[`${f.potType}|all`] || 0);
       let score = 2 * goals.filter((g) => g.left > 0 && g.match(f)).length;
       for (const [dim, w] of Object.entries(NOVELTY)) score -= w * share(`${dim}|${f[dim]}`);
-      score -= 4 * Math.max(0, share(`profile|${spec.profile}`) - PROFILE_SHARE[spec.profile]);
+      score -= 12 * (share(`profile|${spec.profile}`) - PROFILE_SHARE[spec.profile]);
+      const blinds = ['SBvBB', 'BBvSB'];
+      if (blinds.includes(f.matchup)) score -= 20 * Math.max(0, blinds.reduce((a, m) => a + share(`matchup|${m}`), 0) - BLIND_BATTLES);
       score -= 0.7 * (count[`hand|${hand}`] || 0);
       if (!best || score > best.score) best = { c, score };
     }
     if (!best) break;
     const { c } = best;
     c.used = true;
+    if (onlyJams(c.spec)) continue;
     chosen.push(c);
     quota[c.facets.potType]--;
-    for (const g of goals) if (g.match(c.facets)) g.left--;
-    const add = (key) => (count[key] = (count[key] || 0) + 1);
-    for (const [dim, v] of Object.entries(c.facets)) add(`${c.facets.potType}|${dim}|${v}`);
-    add(`hand|${c.hand}`);
+    take(c);
   }
   return { chosen, open: goals.filter((g) => g.left > 0) };
 }
@@ -124,10 +146,11 @@ async function main() {
   const out = opt('out');
   if (!out) throw new Error('give --out plans/x.json');
   const pool = await candidates(seed);
-  const { chosen, open } = pick(pool);
+  const kept = args.includes('--keep') ? buildIndex().map((e) => ({ id: e.id, facets: e.facets, hand: handKey(...e.hero) })) : [];
+  const { chosen, open } = pick(pool.filter((c) => !kept.some((k) => k.id === c.id)), kept);
   const name = path.basename(out, '.json');
   // The default cap is short for 200bb limped pots; the rest stop at the target long before.
-  const description = `Whole bank on the current preflop charts (scripts/plan-bank.mjs --seed ${seed}).`;
+  const description = `${kept.length ? 'More spots' : 'Whole bank'} on the current preflop charts (scripts/plan-bank.mjs --seed ${seed}).`;
   fs.writeFileSync(out, `${JSON.stringify({ name, description, solve: { ...DEFAULT_SOLVE, maxIterations: 1000 }, specs: chosen.map((c) => c.spec) }, null, 1)}\n`);
   console.log(`${pool.length} candidates, ${chosen.length} specs -> ${out}; ${open.length} coverage targets left open: ${open.map((g) => `${g.key} (${g.left})`).join(', ') || 'none'}`);
 }

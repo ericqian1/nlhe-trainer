@@ -46,6 +46,11 @@ jobs:
       # Rust backend: same solutions as the JS solver, several times faster (js/native.js).
       - run: npm run build:native
       - run: node scripts/build-bank.mjs --rebuild --stale --shard ${{ matrix.shard }}/4 --parallel 2
+      # Only what this shard solved: an unchanged copy of the bank in the artifact would bring
+      # back files the branch has since deleted ([bank-from]).
+      - name: Drop files the shard did not change
+        if: always()
+        run: git ls-files data/bank | while read -r f; do if git diff --quiet -- "$f"; then rm "$f"; fi; done
       - uses: actions/upload-artifact@v4
         with:
           name: bank-shard-${{ matrix.shard }}
@@ -73,6 +78,11 @@ jobs:
           plan="$PLAN"
           if [ -z "$plan" ]; then plan=$(printf '%s' "$MSG" | grep -o '\[bank-build [^]]*\]' | head -1 | sed 's/\[bank-build //; s/\]$//'); fi
           if [ -n "$plan" ]; then node scripts/build-bank.mjs --plan "$plan" --shard ${{ matrix.shard }}/8 --parallel 1; else echo "no plan"; fi
+      # Only what this shard solved: an unchanged copy of the bank in the artifact would bring
+      # back files the branch has since deleted ([bank-from]).
+      - name: Drop files the shard did not change
+        if: always()
+        run: git ls-files data/bank | while read -r f; do if git diff --quiet -- "$f"; then rm "$f"; fi; done
       # Also after a timeout: a re-run only solves what is missing.
       - uses: actions/upload-artifact@v4
         if: always()
