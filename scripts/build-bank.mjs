@@ -191,9 +191,6 @@ async function main() {
     plan = fs.readdirSync(bankDir).filter((f) => f.endsWith('.json') && f !== 'index.json')
       .filter((f) => !flag('stale') || !(JSON.parse(fs.readFileSync(path.join(bankDir, f), 'utf8')).flop.format >= EXPORT_FORMAT))
       .map((f) => ({ file: path.join(bankDir, f) }));
-    // --shard k/n: this runner's share (CI splits a rebuild across jobs).
-    const [k, n] = String(opt('shard', '0/1')).split('/').map(Number);
-    plan = plan.filter((_, i) => i % n === k);
   } else if (opt('plan')) {
     const p = expandPlan(JSON.parse(fs.readFileSync(opt('plan'), 'utf8')));
     plan = p.specs;
@@ -235,6 +232,9 @@ async function main() {
     }
   };
   plan = plan.map((spec) => [size(spec), spec]).sort((a, b) => a[0] - b[0]).map(([, spec]) => spec);
+  // --shard k/n: this runner's share (CI splits the work across jobs), dealt out by cost.
+  const [shard, shards] = String(opt('shard', '0/1')).split('/').map(Number);
+  plan = plan.filter((_, i) => i % shards === shard);
 
   const parallel = Math.max(1, Number(opt('parallel', Math.min(3, os.cpus().length))));
   const threads = Number(opt('threads', 0)) || Math.max(1, Math.floor(os.cpus().length / parallel));

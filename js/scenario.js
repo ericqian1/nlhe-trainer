@@ -6,7 +6,7 @@
 import { createHand, advance, applyAction, POSITIONS } from './engine.js';
 import { lookup, normalize, normalizeFreqs, chartFreqs, PROFILE_ORDER, CHART_VERSION } from './profiles.js';
 import { targetRaise, BB } from './sizing.js';
-import { MIX_MIN } from './grade.js';
+import { gradeDecision, MIX_MIN } from './grade.js';
 import { FORMATS } from './formats.js';
 import { handKey, newDeck, shuffle } from './cards.js';
 import { COMBOS, idToCard, comboOf } from './solver.js';
@@ -122,6 +122,31 @@ export function textureTags(flop) {
   return tags;
 }
 
+// What is wrong with a hand's preflop line by the current Pro charts; [] when the
+// charts play it. The hero's own actions must grade as correct plays the chart really
+// makes (not just close). With `solved`, every decision of the hero and of a Pro villain
+// must have an exact solved chart: not a rule-based one (js/profiles.js) and not a
+// grouped one that averages many pots (cold 4-bets, callers in between).
+export function lineProblems(s, villainIdx, heroLine, { solved = false } = {}) {
+  const out = [];
+  let k = 0;
+  for (const d of s.decisions) {
+    const p = s.players[d.idx];
+    if (d.idx === s.heroIdx) {
+      const { action, raiseTo } = heroLine[k++];
+      const g = gradeDecision(d.ctx, p.key, action, raiseTo);
+      if (g.ungraded) out.push(`${p.pos} ${p.key} ${action}: no chart for the size faced`);
+      else if (!g.correct || g.close) out.push(`${p.pos} ${p.key} ${action}: ${g.verdict}`);
+      else if (g.offRange) out.push(`${p.pos} ${p.key} ${action}: Pro never gets here with this hand`);
+      if (solved && !g.chart.ev) out.push(`${p.pos}: no exact solved chart (${g.chart.spot})`);
+    } else if (solved && d.idx === villainIdx && p.profile === 'pro') {
+      const chart = lookup('pro', { ...d.ctx, chartVersion: CHART_VERSION });
+      if (!chart.ev) out.push(`${p.pos}: no exact solved chart (${chart.spot})`);
+    }
+  }
+  return out;
+}
+
 // ---- generation ------------------------------------------------------------------
 
 // Generate one scenario. opts:
@@ -135,6 +160,7 @@ export function textureTags(flop) {
 //   flop: a fixed flop (3 cards), or null
 //   require: taxonomy facets the scenario must have, { dim: value | [values] }
 //            (see taxonomy.js DIMENSIONS), e.g. { role: 'caller', suits: 'monotone', heroHand: 'flush-draw' }
+//   solvedLine: true = only lines read from the solved charts (lineProblems)
 //   seed: base seed
 export function generateScenario(opts = {}) {
   const format = opts.format || `live-${opts.stackBB || 100}`;
@@ -160,6 +186,7 @@ export function generateScenario(opts = {}) {
     if (pot && potType !== pot) continue;
     const ip = postflopOrder(s.heroIdx) > postflopOrder(v);
     if (heroIP !== null && heroIP !== ip) continue;
+    if (lineProblems(s, v, line, { solved: !!opts.solvedLine }).length) continue;
     scn.heroLine = line;
     if (preReq && Object.keys(preReq).length && !satisfies(preflopFacets(describe(scn, s, v, dealBoard(s, 0), 0)), preReq)) continue;
     // The board doesn't depend on the action, so search board seeds for the texture.

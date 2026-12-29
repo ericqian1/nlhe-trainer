@@ -6,7 +6,7 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { loadCharts } from '../js/profiles.js';
-import { playPreflop, headsUpVillain, textureTags, depthName } from '../js/scenario.js';
+import { playPreflop, headsUpVillain, textureTags, depthName, lineProblems } from '../js/scenario.js';
 import { loadSolution } from '../js/bank.js';
 import { scenarioFacets, validateFacets } from '../js/taxonomy.js';
 import { SNAP_SHARE, BB } from '../js/sizing.js';
@@ -65,6 +65,14 @@ export function verifyReplay(scn) {
   return problems;
 }
 
+// What the current preflop charts say against a stored line, [] when they play it
+// (js/scenario.js#lineProblems).
+export function offChart(scn) {
+  ensureRanges();
+  const { s } = playPreflop(scn);
+  return lineProblems(s, headsUpVillain(s), scn.heroLine);
+}
+
 // { errors: [...], warnings: [...] } for one bank file.
 export function validateBankFile(f, data = readBank(f)) {
   const errors = [];
@@ -101,6 +109,7 @@ export function validateBankFile(f, data = readBank(f)) {
   }
   if (!(flop.format >= 2)) warnings.push('format 1: no per-hand EVs, so no range drills (npm run bank -- --rebuild)');
   else if (flop.format < 3) warnings.push('format 2: EVs of rarely-taken actions use the average continuation and run low (npm run bank -- --rebuild --stale)');
+  if (offChart(s).length) warnings.push('the preflop charts no longer play the hero\'s line: plan a new bank (node scripts/plan-bank.mjs)');
   if (!data.meta) warnings.push('no build metadata (meta)');
   return { errors, warnings };
 }

@@ -5,6 +5,7 @@
 //     format?: 'cash-100' | 'mtt-50' | ... (js/formats.js; default: live at stackBB; it sets stackBB),
 //     profile: 'pro'|'casual'|'omc'|'tilted', seed: integer,
 //     texture?: legacy tag (scenario.js TEXTURES), flop?: ['Ah','Kd','2c'],
+//     solvedLine?: true (only preflop lines read from the solved charts, scenario.js#lineProblems),
 //     require?: { <taxonomy dimension>: value | [values] }, note?: string }
 // The same spec always yields the same scenario (seeded generator).
 //
@@ -21,7 +22,7 @@ import { FORMATS } from './formats.js';
 const POTS = ['LIMP', 'SRP', '3BP', '4BP'];
 const PROFILES = ['pro', 'casual', 'omc', 'tilted'];
 const CARD = /^[2-9TJQKA][shdc]$/;
-const SPEC_FIELDS = ['pot', 'heroIP', 'stackBB', 'format', 'profile', 'seed', 'texture', 'flop', 'require', 'note'];
+const SPEC_FIELDS = ['pot', 'heroIP', 'stackBB', 'format', 'profile', 'seed', 'texture', 'flop', 'require', 'solvedLine', 'note'];
 
 export const DEFAULT_SOLVE = { target: 0.005, maxIterations: 400 };
 
@@ -36,6 +37,7 @@ export function validateSpec(spec) {
   else if (spec.stackBB !== format.stack) errs.push(`stackBB must be ${format.stack} in ${format.id}`);
   if (!PROFILES.includes(spec.profile)) errs.push(`profile must be one of ${PROFILES.join(', ')}`);
   if (!Number.isInteger(spec.seed) || spec.seed < 0) errs.push('seed must be a non-negative integer');
+  if (spec.solvedLine != null && typeof spec.solvedLine !== 'boolean') errs.push('solvedLine must be true or false');
   if (spec.texture != null && !TEXTURES.includes(spec.texture)) errs.push(`texture must be one of ${TEXTURES.join(', ')}`);
   if (spec.flop != null) {
     if (!Array.isArray(spec.flop) || spec.flop.length !== 3 || !spec.flop.every((c) => CARD.test(c)) || new Set(spec.flop).size !== 3) errs.push('flop must be 3 distinct cards like "Ah"');

@@ -1,0 +1,1066 @@
+{
+ "name": "solved-charts-2026-12-29",
+ "description": "Whole bank on the current preflop charts (scripts/plan-bank.mjs --seed 1).",
+ "solve": {
+  "target": 0.005,
+  "maxIterations": 400
+ },
+ "specs": [
+  {
+   "pot": "SRP",
+   "heroIP": true,
+   "stackBB": 100,
+   "profile": "pro",
+   "solvedLine": true,
+   "require": {
+    "role": "aggressor"
+   },
+   "seed": 2735721
+  },
+  {
+   "pot": "SRP",
+   "heroIP": false,
+   "stackBB": 200,
+   "profile": "omc",
+   "solvedLine": true,
+   "require": {
+    "role": "caller"
+   },
+   "seed": 625191895
+  },
+  {
+   "pot": "3BP",
+   "heroIP": true,
+   "stackBB": 100,
+   "profile": "pro",
+   "solvedLine": true,
+   "require": {
+    "role": "aggressor"
+   },
+   "seed": 748355513
+  },
+  {
+   "pot": "3BP",
+   "heroIP": false,
+   "stackBB": 200,
+   "profile": "omc",
+   "solvedLine": true,
+   "require": {
+    "role": "caller"
+   },
+   "seed": 898996184
+  },
+  {
+   "pot": "4BP",
+   "heroIP": true,
+   "stackBB": 100,
+   "profile": "pro",
+   "solvedLine": true,
+   "require": {
+    "role": "aggressor"
+   },
+   "seed": 614299342
+  },
+  {
+   "pot": "SRP",
+   "heroIP": false,
+   "stackBB": 100,
+   "profile": "tilted",
+   "solvedLine": true,
+   "require": {
+    "role": "caller"
+   },
+   "seed": 145638576
+  },
+  {
+   "pot": "3BP",
+   "heroIP": false,
+   "stackBB": 200,
+   "profile": "tilted",
+   "solvedLine": true,
+   "require": {
+    "role": "caller"
+   },
+   "seed": 26370442
+  },
+  {
+   "pot": "4BP",
+   "heroIP": false,
+   "stackBB": 200,
+   "profile": "omc",
+   "solvedLine": true,
+   "require": {
+    "role": "aggressor"
+   },
+   "seed": 865158051
+  },
+  {
+   "pot": "4BP",
+   "heroIP": false,
+   "stackBB": 100,
+   "profile": "tilted",
+   "solvedLine": true,
+   "require": {
+    "role": "aggressor"
+   },
+   "seed": 730785181
+  },
+  {
+   "pot": "SRP",
+   "heroIP": true,
+   "stackBB": 200,
+   "profile": "pro",
+   "solvedLine": true,
+   "require": {
+    "role": "caller"
+   },
+   "seed": 972652117
+  },
+  {
+   "pot": "3BP",
+   "heroIP": true,
+   "stackBB": 200,
+   "profile": "omc",
+   "solvedLine": true,
+   "require": {
+    "role": "caller"
+   },
+   "seed": 348656913
+  },
+  {
+   "pot": "SRP",
+   "heroIP": false,
+   "stackBB": 200,
+   "profile": "casual",
+   "solvedLine": true,
+   "require": {
+    "role": "aggressor"
+   },
+   "seed": 680925243
+  },
+  {
+   "pot": "4BP",
+   "heroIP": true,
+   "stackBB": 100,
+   "profile": "pro",
+   "solvedLine": true,
+   "require": {
+    "role": "aggressor"
+   },
+   "seed": 50439601
+  },
+  {
+   "pot": "3BP",
+   "heroIP": true,
+   "stackBB": 100,
+   "profile": "casual",
+   "solvedLine": true,
+   "require": {
+    "role": "aggressor"
+   },
+   "seed": 915570158
+  },
+  {
+   "pot": "3BP",
+   "heroIP": false,
+   "stackBB": 100,
+   "profile": "pro",
+   "solvedLine": true,
+   "require": {
+    "role": "aggressor"
+   },
+   "seed": 889882934
+  },
+  {
+   "pot": "SRP",
+   "heroIP": false,
+   "stackBB": 100,
+   "profile": "tilted",
+   "solvedLine": true,
+   "require": {
+    "role": "aggressor"
+   },
+   "seed": 208627036
+  },
+  {
+   "pot": "SRP",
+   "heroIP": true,
+   "stackBB": 100,
+   "profile": "pro",
+   "solvedLine": true,
+   "require": {
+    "role": "caller"
+   },
+   "seed": 867542008
+  },
+  {
+   "pot": "SRP",
+   "heroIP": false,
+   "stackBB": 200,
+   "profile": "pro",
+   "solvedLine": true,
+   "require": {
+    "role": "caller"
+   },
+   "seed": 605363344
+  },
+  {
+   "pot": "3BP",
+   "heroIP": false,
+   "stackBB": 200,
+   "profile": "tilted",
+   "solvedLine": true,
+   "require": {
+    "role": "aggressor"
+   },
+   "seed": 994150650
+  },
+  {
+   "pot": "4BP",
+   "heroIP": true,
+   "stackBB": 200,
+   "profile": "pro",
+   "solvedLine": true,
+   "require": {
+    "role": "aggressor"
+   },
+   "seed": 812848035
+  },
+  {
+   "pot": "4BP",
+   "heroIP": null,
+   "stackBB": 100,
+   "profile": "pro",
+   "solvedLine": true,
+   "require": {
+    "pairing": "trips"
+   },
+   "seed": 438684995
+  },
+  {
+   "pot": "SRP",
+   "heroIP": true,
+   "stackBB": 100,
+   "profile": "tilted",
+   "solvedLine": true,
+   "require": {
+    "role": "aggressor"
+   },
+   "seed": 238494205
+  },
+  {
+   "pot": "4BP",
+   "heroIP": false,
+   "stackBB": 100,
+   "profile": "casual",
+   "solvedLine": true,
+   "require": {
+    "role": "caller"
+   },
+   "seed": 188098993
+  },
+  {
+   "pot": "LIMP",
+   "heroIP": true,
+   "stackBB": 100,
+   "profile": "casual",
+   "solvedLine": true,
+   "require": {
+    "role": "limper"
+   },
+   "seed": 539163014
+  },
+  {
+   "pot": "3BP",
+   "heroIP": false,
+   "stackBB": 200,
+   "profile": "omc",
+   "solvedLine": true,
+   "require": {
+    "role": "aggressor"
+   },
+   "seed": 225351202
+  },
+  {
+   "pot": "3BP",
+   "heroIP": true,
+   "stackBB": 100,
+   "profile": "pro",
+   "solvedLine": true,
+   "require": {
+    "role": "caller"
+   },
+   "seed": 556937387
+  },
+  {
+   "pot": "3BP",
+   "heroIP": true,
+   "stackBB": 100,
+   "profile": "pro",
+   "solvedLine": true,
+   "require": {
+    "role": "caller"
+   },
+   "seed": 521519415
+  },
+  {
+   "pot": "4BP",
+   "heroIP": true,
+   "stackBB": 200,
+   "profile": "omc",
+   "solvedLine": true,
+   "require": {
+    "role": "aggressor"
+   },
+   "seed": 354528682
+  },
+  {
+   "pot": "4BP",
+   "heroIP": false,
+   "stackBB": 200,
+   "profile": "pro",
+   "solvedLine": true,
+   "require": {
+    "role": "caller"
+   },
+   "seed": 29746079
+  },
+  {
+   "pot": "SRP",
+   "heroIP": false,
+   "stackBB": 100,
+   "profile": "pro",
+   "solvedLine": true,
+   "require": {
+    "role": "aggressor"
+   },
+   "seed": 329717800
+  },
+  {
+   "pot": "4BP",
+   "heroIP": false,
+   "stackBB": 200,
+   "profile": "pro",
+   "solvedLine": true,
+   "require": {
+    "role": "caller"
+   },
+   "seed": 372853411
+  },
+  {
+   "pot": "3BP",
+   "heroIP": false,
+   "stackBB": 100,
+   "profile": "tilted",
+   "solvedLine": true,
+   "require": {
+    "role": "aggressor"
+   },
+   "seed": 817715914
+  },
+  {
+   "pot": "3BP",
+   "heroIP": true,
+   "stackBB": 200,
+   "profile": "omc",
+   "solvedLine": true,
+   "require": {
+    "role": "aggressor"
+   },
+   "seed": 125663822
+  },
+  {
+   "pot": "SRP",
+   "heroIP": null,
+   "stackBB": 200,
+   "profile": "pro",
+   "solvedLine": true,
+   "require": {
+    "pairing": "trips"
+   },
+   "seed": 165870573
+  },
+  {
+   "pot": "3BP",
+   "heroIP": null,
+   "stackBB": 200,
+   "profile": "pro",
+   "solvedLine": true,
+   "require": {
+    "pairing": "trips"
+   },
+   "seed": 159125370
+  },
+  {
+   "pot": "4BP",
+   "heroIP": false,
+   "stackBB": 100,
+   "profile": "omc",
+   "solvedLine": true,
+   "require": {
+    "role": "caller"
+   },
+   "seed": 111455203
+  },
+  {
+   "pot": "SRP",
+   "heroIP": false,
+   "stackBB": 100,
+   "profile": "omc",
+   "solvedLine": true,
+   "require": {
+    "role": "caller"
+   },
+   "seed": 37490222
+  },
+  {
+   "pot": "SRP",
+   "heroIP": false,
+   "stackBB": 200,
+   "profile": "casual",
+   "solvedLine": true,
+   "require": {
+    "role": "aggressor"
+   },
+   "seed": 528196969
+  },
+  {
+   "pot": "3BP",
+   "heroIP": true,
+   "stackBB": 200,
+   "profile": "pro",
+   "solvedLine": true,
+   "require": {
+    "role": "aggressor"
+   },
+   "seed": 217772796
+  },
+  {
+   "pot": "SRP",
+   "heroIP": true,
+   "stackBB": 200,
+   "profile": "tilted",
+   "solvedLine": true,
+   "require": {
+    "role": "aggressor"
+   },
+   "seed": 3707261
+  },
+  {
+   "pot": "SRP",
+   "heroIP": true,
+   "stackBB": 100,
+   "profile": "omc",
+   "solvedLine": true,
+   "require": {
+    "role": "caller"
+   },
+   "seed": 336521541
+  },
+  {
+   "pot": "SRP",
+   "heroIP": true,
+   "stackBB": 200,
+   "profile": "pro",
+   "solvedLine": true,
+   "require": {
+    "role": "caller"
+   },
+   "seed": 32532006
+  },
+  {
+   "pot": "3BP",
+   "heroIP": false,
+   "stackBB": 100,
+   "profile": "pro",
+   "solvedLine": true,
+   "require": {
+    "role": "caller"
+   },
+   "seed": 802397876
+  },
+  {
+   "pot": "4BP",
+   "heroIP": false,
+   "stackBB": 200,
+   "profile": "omc",
+   "solvedLine": true,
+   "require": {
+    "role": "aggressor"
+   },
+   "seed": 611076757
+  },
+  {
+   "pot": "4BP",
+   "heroIP": false,
+   "stackBB": 100,
+   "profile": "tilted",
+   "solvedLine": true,
+   "require": {
+    "role": "aggressor"
+   },
+   "seed": 392102499
+  },
+  {
+   "pot": "4BP",
+   "heroIP": true,
+   "stackBB": 200,
+   "profile": "pro",
+   "solvedLine": true,
+   "require": {
+    "role": "caller"
+   },
+   "seed": 687253357
+  },
+  {
+   "pot": "3BP",
+   "heroIP": false,
+   "stackBB": 200,
+   "profile": "omc",
+   "solvedLine": true,
+   "require": {
+    "role": "aggressor"
+   },
+   "seed": 547435969
+  },
+  {
+   "pot": "4BP",
+   "heroIP": true,
+   "stackBB": 200,
+   "profile": "omc",
+   "solvedLine": true,
+   "require": {
+    "role": "caller"
+   },
+   "seed": 351288754
+  },
+  {
+   "pot": "4BP",
+   "heroIP": true,
+   "stackBB": 100,
+   "profile": "tilted",
+   "solvedLine": true,
+   "require": {
+    "role": "caller"
+   },
+   "seed": 496466067
+  },
+  {
+   "pot": "3BP",
+   "heroIP": false,
+   "stackBB": 100,
+   "profile": "tilted",
+   "solvedLine": true,
+   "require": {
+    "role": "caller"
+   },
+   "seed": 600204430
+  },
+  {
+   "pot": "3BP",
+   "heroIP": false,
+   "stackBB": 100,
+   "profile": "casual",
+   "solvedLine": true,
+   "require": {
+    "role": "aggressor"
+   },
+   "seed": 360318971
+  },
+  {
+   "pot": "SRP",
+   "heroIP": false,
+   "stackBB": 100,
+   "profile": "casual",
+   "solvedLine": true,
+   "require": {
+    "role": "aggressor"
+   },
+   "seed": 861756462
+  },
+  {
+   "pot": "SRP",
+   "heroIP": false,
+   "stackBB": 200,
+   "profile": "pro",
+   "solvedLine": true,
+   "require": {
+    "role": "aggressor"
+   },
+   "seed": 568035502
+  },
+  {
+   "pot": "SRP",
+   "heroIP": true,
+   "stackBB": 100,
+   "profile": "casual",
+   "solvedLine": true,
+   "require": {
+    "role": "aggressor"
+   },
+   "seed": 394619316
+  },
+  {
+   "pot": "SRP",
+   "heroIP": true,
+   "stackBB": 200,
+   "profile": "pro",
+   "solvedLine": true,
+   "require": {
+    "role": "aggressor"
+   },
+   "seed": 692743774
+  },
+  {
+   "pot": "SRP",
+   "heroIP": true,
+   "stackBB": 100,
+   "profile": "tilted",
+   "solvedLine": true,
+   "require": {
+    "role": "aggressor"
+   },
+   "seed": 677214944
+  },
+  {
+   "pot": "SRP",
+   "heroIP": false,
+   "stackBB": 200,
+   "profile": "casual",
+   "solvedLine": true,
+   "require": {
+    "role": "aggressor"
+   },
+   "seed": 173334214
+  },
+  {
+   "pot": "SRP",
+   "heroIP": false,
+   "stackBB": 100,
+   "profile": "pro",
+   "solvedLine": true,
+   "require": {
+    "role": "caller"
+   },
+   "seed": 638694223
+  },
+  {
+   "pot": "SRP",
+   "heroIP": false,
+   "stackBB": 100,
+   "profile": "omc",
+   "solvedLine": true,
+   "require": {
+    "role": "aggressor"
+   },
+   "seed": 821180139
+  },
+  {
+   "pot": "SRP",
+   "heroIP": false,
+   "stackBB": 200,
+   "profile": "pro",
+   "solvedLine": true,
+   "require": {
+    "role": "caller"
+   },
+   "seed": 68019295
+  },
+  {
+   "pot": "3BP",
+   "heroIP": false,
+   "stackBB": 200,
+   "profile": "pro",
+   "solvedLine": true,
+   "require": {
+    "role": "aggressor"
+   },
+   "seed": 593825647
+  },
+  {
+   "pot": "SRP",
+   "heroIP": false,
+   "stackBB": 200,
+   "profile": "tilted",
+   "solvedLine": true,
+   "require": {
+    "role": "aggressor"
+   },
+   "seed": 163633338
+  },
+  {
+   "pot": "SRP",
+   "heroIP": true,
+   "stackBB": 100,
+   "profile": "pro",
+   "solvedLine": true,
+   "require": {
+    "role": "aggressor"
+   },
+   "seed": 627073940
+  },
+  {
+   "pot": "SRP",
+   "heroIP": true,
+   "stackBB": 100,
+   "profile": "omc",
+   "solvedLine": true,
+   "require": {
+    "role": "aggressor"
+   },
+   "seed": 323331619
+  },
+  {
+   "pot": "SRP",
+   "heroIP": true,
+   "stackBB": 200,
+   "profile": "casual",
+   "solvedLine": true,
+   "require": {
+    "role": "aggressor"
+   },
+   "seed": 401242581
+  },
+  {
+   "pot": "SRP",
+   "heroIP": false,
+   "stackBB": 100,
+   "profile": "tilted",
+   "solvedLine": true,
+   "require": {
+    "role": "aggressor"
+   },
+   "seed": 762396096
+  },
+  {
+   "pot": "SRP",
+   "heroIP": true,
+   "stackBB": 100,
+   "profile": "pro",
+   "solvedLine": true,
+   "require": {
+    "role": "caller"
+   },
+   "seed": 374784932
+  },
+  {
+   "pot": "SRP",
+   "heroIP": true,
+   "stackBB": 200,
+   "profile": "pro",
+   "solvedLine": true,
+   "require": {
+    "role": "aggressor"
+   },
+   "seed": 933838287
+  },
+  {
+   "pot": "3BP",
+   "heroIP": true,
+   "stackBB": 200,
+   "profile": "pro",
+   "solvedLine": true,
+   "require": {
+    "role": "aggressor"
+   },
+   "seed": 579479039
+  },
+  {
+   "pot": "3BP",
+   "heroIP": true,
+   "stackBB": 100,
+   "profile": "tilted",
+   "solvedLine": true,
+   "require": {
+    "role": "caller"
+   },
+   "seed": 135968270
+  },
+  {
+   "pot": "SRP",
+   "heroIP": true,
+   "stackBB": 200,
+   "profile": "omc",
+   "solvedLine": true,
+   "require": {
+    "role": "caller"
+   },
+   "seed": 429831171
+  },
+  {
+   "pot": "SRP",
+   "heroIP": false,
+   "stackBB": 100,
+   "profile": "pro",
+   "solvedLine": true,
+   "require": {
+    "role": "aggressor"
+   },
+   "seed": 28350597
+  },
+  {
+   "pot": "SRP",
+   "heroIP": false,
+   "stackBB": 100,
+   "profile": "tilted",
+   "solvedLine": true,
+   "require": {
+    "role": "caller"
+   },
+   "seed": 290950609
+  },
+  {
+   "pot": "SRP",
+   "heroIP": true,
+   "stackBB": 200,
+   "profile": "casual",
+   "solvedLine": true,
+   "require": {
+    "role": "aggressor"
+   },
+   "seed": 676809005
+  },
+  {
+   "pot": "SRP",
+   "heroIP": false,
+   "stackBB": 200,
+   "profile": "pro",
+   "solvedLine": true,
+   "require": {
+    "role": "aggressor"
+   },
+   "seed": 648814166
+  },
+  {
+   "pot": "SRP",
+   "heroIP": true,
+   "stackBB": 200,
+   "profile": "tilted",
+   "solvedLine": true,
+   "require": {
+    "role": "aggressor"
+   },
+   "seed": 182971058
+  },
+  {
+   "pot": "SRP",
+   "heroIP": false,
+   "stackBB": 200,
+   "profile": "omc",
+   "solvedLine": true,
+   "require": {
+    "role": "caller"
+   },
+   "seed": 453385792
+  },
+  {
+   "pot": "SRP",
+   "heroIP": false,
+   "stackBB": 100,
+   "profile": "pro",
+   "solvedLine": true,
+   "require": {
+    "role": "caller"
+   },
+   "seed": 996696427
+  },
+  {
+   "pot": "3BP",
+   "heroIP": false,
+   "stackBB": 100,
+   "profile": "pro",
+   "solvedLine": true,
+   "require": {
+    "role": "aggressor"
+   },
+   "seed": 788115592
+  },
+  {
+   "pot": "SRP",
+   "heroIP": true,
+   "stackBB": 100,
+   "profile": "pro",
+   "solvedLine": true,
+   "require": {
+    "role": "aggressor"
+   },
+   "seed": 527447039
+  },
+  {
+   "pot": "SRP",
+   "heroIP": true,
+   "stackBB": 100,
+   "profile": "omc",
+   "solvedLine": true,
+   "require": {
+    "role": "caller"
+   },
+   "seed": 874950626
+  },
+  {
+   "pot": "3BP",
+   "heroIP": true,
+   "stackBB": 100,
+   "profile": "omc",
+   "solvedLine": true,
+   "require": {
+    "role": "aggressor"
+   },
+   "seed": 281712553
+  },
+  {
+   "pot": "4BP",
+   "heroIP": false,
+   "stackBB": 100,
+   "profile": "pro",
+   "solvedLine": true,
+   "require": {
+    "role": "caller"
+   },
+   "seed": 812781566
+  },
+  {
+   "pot": "3BP",
+   "heroIP": true,
+   "stackBB": 200,
+   "profile": "casual",
+   "solvedLine": true,
+   "require": {
+    "role": "aggressor"
+   },
+   "seed": 43853933
+  },
+  {
+   "pot": "3BP",
+   "heroIP": false,
+   "stackBB": 200,
+   "profile": "pro",
+   "solvedLine": true,
+   "require": {
+    "role": "caller"
+   },
+   "seed": 578799462
+  },
+  {
+   "pot": "LIMP",
+   "heroIP": false,
+   "stackBB": 200,
+   "profile": "pro",
+   "solvedLine": true,
+   "require": {
+    "role": "limper"
+   },
+   "seed": 622496879
+  },
+  {
+   "pot": "3BP",
+   "heroIP": true,
+   "stackBB": 200,
+   "profile": "pro",
+   "solvedLine": true,
+   "require": {
+    "role": "caller"
+   },
+   "seed": 702061230
+  },
+  {
+   "pot": "3BP",
+   "heroIP": true,
+   "stackBB": 200,
+   "profile": "omc",
+   "solvedLine": true,
+   "require": {
+    "role": "caller"
+   },
+   "seed": 548156798
+  },
+  {
+   "pot": "3BP",
+   "heroIP": true,
+   "stackBB": 100,
+   "profile": "tilted",
+   "solvedLine": true,
+   "require": {
+    "role": "aggressor"
+   },
+   "seed": 750171615
+  },
+  {
+   "pot": "4BP",
+   "heroIP": true,
+   "stackBB": 200,
+   "profile": "tilted",
+   "solvedLine": true,
+   "require": {
+    "role": "aggressor"
+   },
+   "seed": 526459739
+  },
+  {
+   "pot": "LIMP",
+   "heroIP": true,
+   "stackBB": 200,
+   "profile": "pro",
+   "solvedLine": true,
+   "require": {
+    "role": "limper"
+   },
+   "seed": 900521679
+  },
+  {
+   "pot": "LIMP",
+   "heroIP": false,
+   "stackBB": 100,
+   "profile": "casual",
+   "solvedLine": true,
+   "require": {
+    "role": "limper"
+   },
+   "seed": 963227743
+  },
+  {
+   "pot": "LIMP",
+   "heroIP": true,
+   "stackBB": 100,
+   "profile": "pro",
+   "solvedLine": true,
+   "require": {
+    "role": "limper"
+   },
+   "seed": 731296660
+  },
+  {
+   "pot": "LIMP",
+   "heroIP": false,
+   "stackBB": 200,
+   "profile": "casual",
+   "solvedLine": true,
+   "require": {
+    "role": "limper"
+   },
+   "seed": 615832265
+  },
+  {
+   "pot": "LIMP",
+   "heroIP": true,
+   "stackBB": 200,
+   "profile": "pro",
+   "solvedLine": true,
+   "require": {
+    "role": "limper"
+   },
+   "seed": 285959393
+  },
+  {
+   "pot": "LIMP",
+   "heroIP": false,
+   "stackBB": 100,
+   "profile": "casual",
+   "solvedLine": true,
+   "require": {
+    "role": "limper"
+   },
+   "seed": 800567386
+  }
+ ]
+}

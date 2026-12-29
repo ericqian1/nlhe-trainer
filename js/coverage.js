@@ -20,7 +20,8 @@ const POSTFLOP_POTS = ['SRP', '3BP', '4BP'];
 const CORE_MATCHUPS = {
   SRP: ['LPvBB', 'SBvBB', 'EPvBB', 'MPvBB', 'LPvSB', 'EPvLP', 'MPvLP', 'LPvLP'],
   '3BP': ['BBvLP', 'SBvLP', 'BBvSB', 'LPvMP', 'LPvEP', 'BBvEP', 'SBvEP', 'MPvEP'],
-  '4BP': ['LPvBB', 'MPvLP', 'EPvLP', 'LPvSB', 'BBvLP', 'SBvLP'],
+  // No BB or SB 4-bets: from there it is a cold 4-bet, which has no exact solved chart.
+  '4BP': ['LPvBB', 'MPvLP', 'EPvLP', 'LPvSB'],
 };
 
 // Each target: { group, key, label, need, match(facets) -> bool, spec: partial spec that targets it }
@@ -120,6 +121,7 @@ export function suggestSpecs(rows, n = 10) {
         heroIP: g.spec.heroIP ?? null,
         stackBB: g.spec.stackBB ?? (h & 1 ? 200 : 100),
         profile: g.spec.profile ?? (g.spec.pot === 'LIMP' ? 'casual' : profiles[(h >>> 1) % profiles.length]),
+        solvedLine: true,
         seed: h % 1e9,
         note: `fills ${g.key}`,
       };
