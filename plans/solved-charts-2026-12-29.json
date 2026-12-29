@@ -266,7 +266,11 @@
    "profile": "casual",
    "solvedLine": true,
    "require": {
-    "role": "limper"
+    "role": "limper",
+    "suits": [
+     "two-tone",
+     "monotone"
+    ]
    },
    "seed": 539163014
   },
@@ -948,9 +952,13 @@
    "profile": "pro",
    "solvedLine": true,
    "require": {
-    "role": "limper"
+    "role": "limper",
+    "suits": [
+     "two-tone",
+     "monotone"
+    ]
    },
-   "seed": 622496879
+   "seed": 129246836
   },
   {
    "pot": "3BP",
@@ -998,14 +1006,78 @@
   },
   {
    "pot": "LIMP",
+   "heroIP": false,
+   "stackBB": 200,
+   "profile": "pro",
+   "solvedLine": true,
+   "require": {
+    "role": "limper",
+    "suits": [
+     "two-tone",
+     "monotone"
+    ]
+   },
+   "seed": 360241593
+  },
+  {
+   "pot": "LIMP",
+   "heroIP": true,
+   "stackBB": 100,
+   "profile": "casual",
+   "solvedLine": true,
+   "require": {
+    "role": "limper",
+    "suits": [
+     "two-tone",
+     "monotone"
+    ]
+   },
+   "seed": 253938149
+  },
+  {
+   "pot": "LIMP",
+   "heroIP": false,
+   "stackBB": 100,
+   "profile": "pro",
+   "solvedLine": true,
+   "require": {
+    "role": "limper",
+    "suits": [
+     "two-tone",
+     "monotone"
+    ]
+   },
+   "seed": 450875983
+  },
+  {
+   "pot": "LIMP",
+   "heroIP": true,
+   "stackBB": 200,
+   "profile": "casual",
+   "solvedLine": true,
+   "require": {
+    "role": "limper",
+    "suits": [
+     "two-tone",
+     "monotone"
+    ]
+   },
+   "seed": 374532810
+  },
+  {
+   "pot": "LIMP",
    "heroIP": true,
    "stackBB": 200,
    "profile": "pro",
    "solvedLine": true,
    "require": {
-    "role": "limper"
+    "role": "limper",
+    "suits": [
+     "two-tone",
+     "monotone"
+    ]
    },
-   "seed": 900521679
+   "seed": 716543984
   },
   {
    "pot": "LIMP",
@@ -1014,51 +1086,11 @@
    "profile": "casual",
    "solvedLine": true,
    "require": {
-    "role": "limper"
-   },
-   "seed": 963227743
-  },
-  {
-   "pot": "LIMP",
-   "heroIP": true,
-   "stackBB": 100,
-   "profile": "pro",
-   "solvedLine": true,
-   "require": {
-    "role": "limper"
-   },
-   "seed": 731296660
-  },
-  {
-   "pot": "LIMP",
-   "heroIP": false,
-   "stackBB": 200,
-   "profile": "casual",
-   "solvedLine": true,
-   "require": {
-    "role": "limper"
-   },
-   "seed": 615832265
-  },
-  {
-   "pot": "LIMP",
-   "heroIP": true,
-   "stackBB": 200,
-   "profile": "pro",
-   "solvedLine": true,
-   "require": {
-    "role": "limper"
-   },
-   "seed": 285959393
-  },
-  {
-   "pot": "LIMP",
-   "heroIP": false,
-   "stackBB": 100,
-   "profile": "casual",
-   "solvedLine": true,
-   "require": {
-    "role": "limper"
+    "role": "limper",
+    "suits": [
+     "two-tone",
+     "monotone"
+    ]
    },
    "seed": 800567386
   }

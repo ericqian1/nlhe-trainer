@@ -42,7 +42,11 @@ function combinations(seed) {
       // Only casual players and Pros limp from the small blind often enough.
       if (pot === 'LIMP' && !['pro', 'casual'].includes(profile)) continue;
       const seeds = Array.from({ length: TRIES }, () => Math.floor(rng() * 1e9));
-      out.push({ spec: { pot, heroIP, stackBB, profile, solvedLine: true, require: { role } }, seeds });
+      const require = { role };
+      // Both limped ranges are ~1,000 hands: a rainbow flop has no interchangeable suits and
+      // needs ~19 GB, more than a GitHub runner has; with two suits missing it takes half.
+      if (pot === 'LIMP') require.suits = ['two-tone', 'monotone'];
+      out.push({ spec: { pot, heroIP, stackBB, profile, solvedLine: true, require }, seeds });
     }
   }
   // Boards too rare to turn up above.
