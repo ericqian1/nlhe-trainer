@@ -114,7 +114,9 @@ test('invented solver numbers are caught, quoted and derived ones are not', () =
   ];
   assert.deepStrictEqual(inventedNumbers(c, fine), []);
   assert.strictEqual(inventedNumbers(c, ['The solver mixes a raise 13.7% of the time.']).length, 1);
-  const [raise, call] = ['raise', 'call'].map((k) => suite.filter((x) => x.truth.ev).map((x) => ({ x, a: x.truth.types.indexOf(k) })));
+  // Which spots a small suite draws depends on the bank: look through a few.
+  const pool = [...suite, ...[2, 3, 4, 5, 6].flatMap((seed) => buildSuite({ seed, perKind: 4 }))].filter((x) => x.truth.ev);
+  const [raise, call] = ['raise', 'call'].map((k) => pool.map((x) => ({ x, a: x.truth.types.indexOf(k) })));
   const k = raise.findIndex(({ x, a }, i) => a >= 0 && call[i].a >= 0 && x.kind !== 'review' && x.truth.freq[call[i].a] > 0.9);
   assert.strictEqual(inventedNumbers(raise[k].x, [`The solver raises ${Math.round(raise[k].x.truth.freq[call[k].a] * 100)}% of the time.`]).length, 1, "the call's frequency given to the raise");
   const trap = suite.find((x) => x.kind === 'trap');

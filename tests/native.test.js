@@ -125,7 +125,10 @@ test('resume: JS then native then native equals JS throughout', () => {
 // (strategies, per-hand EVs, exploitability). scripts/native-verify.mjs does
 // this for the whole bank.
 test('bank spot: native solve reproduces the stored file', () => {
-  const file = path.join(root, 'data', 'bank', '4BP-BTNvHJ-100bb-7hKdTd-1inb6iw.json');
+  // A 4-bet pot at 100bb solves in a second; the file that took the most iterations checks the most.
+  const { scenarios } = JSON.parse(fs.readFileSync(path.join(root, 'data', 'bank', 'index.json'), 'utf8'));
+  const pick = scenarios.filter((e) => e.potType === '4BP' && e.stackBB === 100).reduce((a, b) => (b.iterations > a.iterations ? b : a));
+  const file = path.join(root, 'data', 'bank', pick.file);
   const d = JSON.parse(fs.readFileSync(file, 'utf8'));
   const { out } = solveSpot(spotFor(d.scenario), { target: d.meta.solver.target, maxIterations: d.meta.solver.maxIterations, backend: (cfg, o) => nativeSolveFresh(cfg, { ...o, threads: 2 }) });
   const strip = (o) => JSON.stringify({ ...o, ms: 0, stats: 0 });

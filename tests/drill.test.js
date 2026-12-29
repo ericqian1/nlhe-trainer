@@ -225,9 +225,11 @@ test('river vs-profile EVs use the range the profile really has', async () => {
       const d = new Drill(scn, out, { solve: async (sp) => { sent.push(sp); return solveSpot(sp, opts).out; }, rng: mulberry32(seed) });
       // Follow the villain's range by hand, with skew() on each of its actions.
       const own = flop.weights[V].slice();
+      let atTurn = null; // the same, as the turn starts
       const apply = d.apply.bind(d);
       d.apply = (a) => {
         const n = d.current;
+        if (d.street === 1) atTurn ||= own.slice();
         if (d.sol.board.length === 3 && n.p === V) {
           flop.hands[V].forEach((k, i) => {
             own[i] *= Math.max(1e-4, skew(profile, n.t, comboStrategy(d.sol, n, k), strength[d.street][k], n.locked)[a]);
@@ -262,10 +264,12 @@ test('river vs-profile EVs use the range the profile really has', async () => {
       if (!sent.length) continue;
       checked++;
       const range = sent[0].villainRange;
-      const top = Math.max(...own);
+      // A turn solved again (rarely reached) starts from the turn, before what was done on it.
+      const mine = sent[0].board.length === 4 ? atTurn : own;
+      const top = Math.max(...mine);
       flop.hands[V].forEach((k, i) => {
         if (k === d.villainCombo || cards(k).some((c) => scn.board.slice(3).includes(c))) return;
-        close(range[k] / top, own[i] / top, 0.02, `${profile} ${cards(k).join('')}`);
+        close(range[k] / top, mine[i] / top, 0.02, `${profile} ${cards(k).join('')}`);
       });
       // The solution itself doesn't move, only the vs-profile EVs.
       if (checked > 1) continue;

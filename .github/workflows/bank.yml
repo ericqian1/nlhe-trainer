@@ -2,8 +2,10 @@ name: Bank build
 
 # Long solves run here instead of in an agent session (see the generate-scenarios skill).
 # Triggers: a push whose head commit message contains [bank-build], or a manual dispatch.
-# Shards re-solve stale bank files (older export format) and the plan job solves the plan;
-# the commit job validates everything and pushes the solved files back to the same branch.
+# Shards re-solve stale bank files (older export format) and others solve the plan;
+# [bank-from RUN_ID] in the message first takes what an earlier run solved but could not
+# push (its artifacts, kept 3 days); alone, without [bank-build], it only commits those.
+# The commit job validates everything and pushes the solved files back to the same branch.
 
 on:
   push:
@@ -17,6 +19,7 @@ on:
 
 permissions:
   contents: write
+  actions: read # artifacts of an earlier run
 
 concurrency:
   group: bank-${{ github.ref }}
@@ -53,6 +56,10 @@ jobs:
     if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[bank-build')
     runs-on: ubuntu-latest
     timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5, 6, 7]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -65,16 +72,18 @@ jobs:
         run: |
           plan="$PLAN"
           if [ -z "$plan" ]; then plan=$(printf '%s' "$MSG" | grep -o '\[bank-build [^]]*\]' | head -1 | sed 's/\[bank-build //; s/\]$//'); fi
-          if [ -n "$plan" ]; then node scripts/build-bank.mjs --plan "$plan" --parallel 2; else echo "no plan"; fi
+          if [ -n "$plan" ]; then node scripts/build-bank.mjs --plan "$plan" --shard ${{ matrix.shard }}/8 --parallel 1; else echo "no plan"; fi
+      # Also after a timeout: a re-run only solves what is missing.
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
-          name: bank-plan
+          name: bank-plan-${{ matrix.shard }}
           path: data/bank/*.json
           retention-days: 3
 
   commit:
     needs: [rebuild, plan]
-    if: always() && (needs.rebuild.result == 'success' || needs.plan.result == 'success')
+    if: always() && (needs.plan.result != 'skipped' || contains(github.event.head_commit.message, '[bank-from '))
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -86,11 +95,27 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           path: solved
+      - name: Find the earlier run, if any
+        id: earlier
+        env:
+          MSG: ${{ github.event.head_commit.message }}
+        run: echo "run=$(printf '%s' "$MSG" | grep -oE '\[bank-from [0-9]+\]' | head -1 | grep -oE '[0-9]+')" >> "$GITHUB_OUTPUT"
+      - uses: actions/download-artifact@v4
+        if: steps.earlier.outputs.run != ''
+        with:
+          path: solved
+          pattern: bank-plan-*
+          run-id: ${{ steps.earlier.outputs.run }}
+          github-token: ${{ github.token }}
       - name: Take every solved file newer than the branch's copy
         run: |
+          mkdir -p solved
+          shopt -s nullglob
           for f in solved/*/*.json; do
             b=$(basename "$f")
             [ "$b" = index.json ] && continue
+            # Over the accuracy bar (scripts/bank-io.mjs#BANK_MAX_EXPLOITABILITY): left out, to solve again.
+            node -e "process.exit(require('./$f').flop.exploitability <= 0.005 ? 0 : 1)" || { echo "left out: $b"; continue; }
             new=$(node -e "const d=require('./$f');console.log(d.flop.format||1)")
             old=$( [ -f "data/bank/$b" ] && node -e "const d=require('./data/bank/$b');console.log(d.flop.format||1)" || echo 0)
             if [ "$new" -gt "$old" ]; then cp "$f" "data/bank/$b"; fi
@@ -106,7 +131,8 @@ jobs:
           git commit -m "Bank build: solved spots from workflow run ${{ github.run_id }}"
           # The branch may have moved while the solves ran: merge it in (bank files are
           # per-spot, so conflicts are rare), revalidate, then push.
-          git pull --no-rebase --no-edit origin ${{ github.ref_name }}
+          # Generated files may conflict: take the branch's, they are rewritten next.
+          git pull --no-rebase --no-edit -X theirs origin ${{ github.ref_name }}
           node scripts/coverage.mjs && npm test
           git add data/bank docs/coverage.md && (git diff --cached --quiet || git commit -m "Refresh bank index")
           git push origin HEAD:${{ github.ref_name }}

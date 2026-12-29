@@ -20,7 +20,8 @@ const POSTFLOP_POTS = ['SRP', '3BP', '4BP'];
 const CORE_MATCHUPS = {
   SRP: ['LPvBB', 'SBvBB', 'EPvBB', 'MPvBB', 'LPvSB', 'EPvLP', 'MPvLP', 'LPvLP'],
   '3BP': ['BBvLP', 'SBvLP', 'BBvSB', 'LPvMP', 'LPvEP', 'BBvEP', 'SBvEP', 'MPvEP'],
-  '4BP': ['LPvBB', 'MPvLP', 'EPvLP', 'LPvSB', 'BBvLP', 'SBvLP'],
+  // No BB or SB 4-bets: against a late 3-bet that is nearly always a cold 4-bet, too rare to plan for.
+  '4BP': ['LPvBB', 'MPvLP', 'EPvLP', 'LPvSB'],
 };
 
 // Each target: { group, key, label, need, match(facets) -> bool, spec: partial spec that targets it }
@@ -120,6 +121,7 @@ export function suggestSpecs(rows, n = 10) {
         heroIP: g.spec.heroIP ?? null,
         stackBB: g.spec.stackBB ?? (h & 1 ? 200 : 100),
         profile: g.spec.profile ?? (g.spec.pot === 'LIMP' ? 'casual' : profiles[(h >>> 1) % profiles.length]),
+        solvedLine: true,
         seed: h % 1e9,
         note: `fills ${g.key}`,
       };
@@ -144,7 +146,7 @@ export function coverageMarkdown(rows, entries) {
   const reps = entries.filter((e) => e.rangeDrill).length;
   lines.push(`${entries.length} scenarios (${reps} with range reps) · ${Math.round((100 * met) / total)}% of coverage targets met · ${open.length} of ${rows.length} targets open.`);
   lines.push('');
-  lines.push('Fill gaps: `npm run coverage -- --suggest 12 --out plans/gaps.json`, check with `npm run bank -- --plan plans/gaps.json --dry-run`, then solve without `--dry-run`. Wide SRP and limped spots need 1.5-5 GB and 15-45 min each: build them locally with `--parallel 1`.');
+  lines.push('Fill gaps: `npm run coverage -- --suggest 12 --out plans/gaps.json`, check with `npm run bank -- --plan plans/gaps.json --dry-run`, then solve without `--dry-run`. Wide SRP and limped spots need 2-12 GB: build them on GitHub (the generate-scenarios skill).');
   lines.push('');
   const groups = [...new Set(rows.map((r) => r.group))];
   for (const g of groups) {

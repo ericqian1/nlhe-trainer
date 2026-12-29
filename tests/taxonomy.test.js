@@ -1,9 +1,10 @@
 // Taxonomy, spec/plan validation and coverage checks (plain Node): `npm test`.
 import assert from 'assert';
+import { lookup } from '../js/profiles.js';
 import fs from 'fs';
 import { loadCharts } from '../js/profiles.js';
 import { flopFacets, heroHandFacets, turnFacet, scenarioFacets, validateFacets, DIMENSIONS } from '../js/taxonomy.js';
-import { generateScenario } from '../js/scenario.js';
+import { generateScenario, playPreflop, headsUpVillain, lineProblems } from '../js/scenario.js';
 import { validateSpec, expandPlan } from '../js/spec.js';
 import { coverage, suggestSpecs, targets } from '../js/coverage.js';
 
@@ -72,6 +73,22 @@ test('generated scenarios have valid facets and honour `require`', () => {
     const again = generateScenario({ profile: 'pro', stackBB: 100, seed: 50 + i, ...spec });
     assert.strictEqual(again.id, scn.id, 'deterministic');
   }
+});
+
+test('solvedLine: every preflop decision is a play of an exact solved chart', () => {
+  const specs = [{ pot: 'SRP', profile: 'casual' }, { pot: '3BP', profile: 'pro' }, { pot: '4BP', profile: 'tilted' }, { pot: 'LIMP', profile: 'casual' }];
+  for (const [i, spec] of specs.entries()) {
+    const scn = generateScenario({ stackBB: 200, seed: 90 + i, solvedLine: true, ...spec });
+    const { s } = playPreflop(scn);
+    const v = headsUpVillain(s);
+    assert.deepStrictEqual(lineProblems(s, v, scn.heroLine, { solved: true }), []);
+    for (const d of s.decisions.filter((x) => x.idx === s.heroIdx || spec.profile === 'pro' && x.idx === v)) assert.ok(lookup('pro', d.ctx).ev, d.ctx.kind);
+    // The same hand with its last action turned into a shove is not what the charts play.
+    const last = scn.heroLine.length - 1;
+    const g = lineProblems(s, v, scn.heroLine.map((x, k) => (k === last ? { action: 'raise', raiseTo: 399 } : x)));
+    assert.ok(g.length, `${scn.id}: a 200bb shove passes`);
+  }
+  assert.ok(validateSpec({ pot: 'SRP', heroIP: true, stackBB: 100, profile: 'pro', seed: 1, solvedLine: 'yes' }).length);
 });
 
 test('spec and plan validation', () => {

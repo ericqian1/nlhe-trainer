@@ -347,9 +347,11 @@ function liveSolve(spot, drill) {
     st.progress = { text: drill.busy || 'Solving…' };
     render();
   }
+  // A turn with ~1,000 hands on each side (limped pots) takes most of a minute.
+  const slow = spot.board.length === 4 && spot.ranges.every((r) => r.filter((x) => x > 0).length > 500) ? 'Wide ranges, up to a minute or so. ' : '';
   return solveInWorker(spot, { target: 0.005, maxIterations: 300 }, (ev) => {
     if (st.drill !== drill) return;
-    if (ev.type === 'progress') st.progress = { text: `${drill.busy || 'Solving'} ${ev.iterations} iterations, ${(ev.exploitability * 100).toFixed(2)}% pot` };
+    if (ev.type === 'progress') st.progress = { text: `${drill.busy || 'Solving'} ${slow}${ev.iterations} iterations, ${(ev.exploitability * 100).toFixed(2)}% pot` };
     renderActions();
   }).finally(() => {
     if (st.drill === drill) st.progress = null;

@@ -188,45 +188,66 @@ function writeInput(file, solver, plan) {
   }
 }
 
+// One Float32Array per size, read in a row from byte `at`; whole nodes share buffers:
+// one buffer can't hold a big tree's output (Node reads 2 GiB at most at once).
+const CHUNK = 2 ** 26; // floats
+function readFloats(fd, at, sizes) {
+  const out = [];
+  for (let i = 0; i < sizes.length;) {
+    let len = 0;
+    let j = i;
+    while (j < sizes.length && (j === i || len + sizes[j] <= CHUNK)) len += sizes[j++];
+    const chunk = new Float32Array(len);
+    const bytes = new Uint8Array(chunk.buffer);
+    for (let got = 0; got < bytes.length;) {
+      const n = fs.readSync(fd, bytes, got, bytes.length - got, at + got);
+      if (!n) throw new Error('Native solver output is cut short');
+      got += n;
+    }
+    at += bytes.length;
+    for (let o = 0; i < j; o += sizes[i++]) out.push(chunk.subarray(o, o + sizes[i]));
+  }
+  return out;
+}
+
 function readOutput(file, solver, keepRegrets) {
-  const buf = fs.readFileSync(file);
-  const ab = buf.byteOffset % 4 === 0 ? buf : Buffer.from(buf); // Float32 views need 4-byte alignment
-  const dv = new DataView(ab.buffer, ab.byteOffset, ab.byteLength);
-  let o = 0;
-  if (ab.toString('latin1', 0, 4) !== MAGIC || dv.getUint32(4, true) !== VERSION) throw new Error('Bad native solver output');
-  o = 8;
-  const iterations = dv.getUint32(o, true); o += 4;
-  const exploitability = dv.getFloat64(o, true); o += 8;
-  const ms = dv.getFloat64(o, true); o += 8;
-  const peakMB = dv.getFloat64(o, true); o += 8;
-  const threads = dv.getUint32(o, true); o += 4;
-  const nh = dv.getUint32(o, true); o += 4;
-  const history = [];
-  for (let k = 0; k < nh; k++) {
-    history.push({ iterations: dv.getUint32(o, true), exploitability: dv.getFloat64(o + 4, true), ms: dv.getFloat64(o + 12, true) });
-    o += 20;
+  const fd = fs.openSync(file, 'r');
+  try {
+    let at = 0;
+    const next = (n) => {
+      const b = Buffer.alloc(n);
+      if (fs.readSync(fd, b, 0, n, at) !== n) throw new Error('Native solver output is cut short');
+      at += n;
+      return b;
+    };
+    const u32 = () => next(4).readUInt32LE();
+    const f64 = () => next(8).readDoubleLE();
+    if (next(4).toString('latin1') !== MAGIC || u32() !== VERSION) throw new Error('Bad native solver output');
+    const iterations = u32();
+    const exploitability = f64();
+    const ms = f64();
+    const peakMB = f64();
+    const threads = u32();
+    const history = Array.from({ length: u32() }, () => ({ iterations: u32(), exploitability: f64(), ms: f64() }));
+    const allRegrets = u32() === 1;
+    const acts = solver.nodes.filter((node) => node.kind === KIND.ACT);
+    const size = (node) => node.types.length * solver.n[node.player];
+    const total = (nodes) => nodes.reduce((n, node) => n + size(node), 0);
+    const withSum = acts.filter((node) => node.s < solver.sumStreets);
+    const withRegret = allRegrets ? acts : acts.filter((node) => node.s >= solver.sumStreets);
+    const mismatch = () => new Error('Native solver output does not match the tree');
+    if (allRegrets !== !!keepRegrets || u32() !== total(withSum)) throw mismatch();
+    const sumsAt = at;
+    at += 4 * total(withSum);
+    if (u32() !== total(withRegret)) throw mismatch();
+    if (at + 4 * total(withRegret) !== fs.fstatSync(fd).size) throw mismatch();
+    for (const node of acts) node.sum = node.regret = null;
+    readFloats(fd, sumsAt, withSum.map(size)).forEach((x, k) => (withSum[k].sum = x));
+    readFloats(fd, at, withRegret.map(size)).forEach((x, k) => (withRegret[k].regret = x));
+    return { iterations, exploitability, ms, peakMB, threads, history };
+  } finally {
+    fs.closeSync(fd);
   }
-  const allRegrets = dv.getUint32(o, true) === 1; o += 4;
-  const sumLen = dv.getUint32(o, true); o += 4;
-  const sums = new Float32Array(ab.buffer, ab.byteOffset + o, sumLen); o += 4 * sumLen;
-  const regLen = dv.getUint32(o, true); o += 4;
-  const regs = new Float32Array(ab.buffer, ab.byteOffset + o, regLen); o += 4 * regLen;
-  if (o !== ab.byteLength || allRegrets !== !!keepRegrets) throw new Error('Native solver output does not match the tree');
-  let so = 0;
-  let ro = 0;
-  for (const node of solver.nodes) {
-    if (node.kind !== KIND.ACT) continue;
-    const size = node.types.length * solver.n[node.player];
-    const hasSum = node.s < solver.sumStreets;
-    node.sum = hasSum ? sums.subarray(so, so + size) : null;
-    if (hasSum) so += size;
-    if (allRegrets || !hasSum) {
-      node.regret = regs.subarray(ro, ro + size);
-      ro += size;
-    } else node.regret = null;
-  }
-  if (so !== sumLen || ro !== regLen) throw new Error('Native solver output does not match the tree');
-  return { iterations, exploitability, ms, peakMB, threads, history };
 }
 
 // Free the JavaScript heap before a long native run (best effort).

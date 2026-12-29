@@ -1081,10 +1081,9 @@ impl<'t> Solver<'t> {
 
 // ---- output -------------------------------------------------------------------------
 
-fn put_f32s(out: &mut Vec<u8>, xs: &[f32]) {
-    out.reserve(xs.len() * 4);
+fn put_f32s(out: &mut impl Write, xs: &[f32]) {
     for x in xs {
-        out.extend_from_slice(&x.to_le_bytes());
+        out.write_all(&x.to_le_bytes()).expect("write output");
     }
 }
 
@@ -1179,27 +1178,28 @@ fn main() {
         return;
     }
     drop(solver);
-    // Output: header, history, then the arrays JavaScript needs.
-    let mut out: Vec<u8> = Vec::new();
-    out.extend_from_slice(MAGIC);
-    out.extend_from_slice(&VERSION.to_le_bytes());
-    out.extend_from_slice(&(iter as u32).to_le_bytes());
-    out.extend_from_slice(&expl.to_le_bytes());
-    out.extend_from_slice(&ms.to_le_bytes());
-    out.extend_from_slice(&peak_rss_mb().to_le_bytes());
-    out.extend_from_slice(&(threads as u32).to_le_bytes());
-    out.extend_from_slice(&(history.len() as u32).to_le_bytes());
+    // Output: header, history, then the arrays JavaScript needs. Straight to the file: on
+    // the biggest trees a copy in memory would be gigabytes.
+    let mut out = std::io::BufWriter::with_capacity(1 << 20, std::fs::File::create(&args[2]).expect("create output"));
+    out.write_all(MAGIC).expect("write output");
+    out.write_all(&VERSION.to_le_bytes()).expect("write output");
+    out.write_all(&(iter as u32).to_le_bytes()).expect("write output");
+    out.write_all(&expl.to_le_bytes()).expect("write output");
+    out.write_all(&ms.to_le_bytes()).expect("write output");
+    out.write_all(&peak_rss_mb().to_le_bytes()).expect("write output");
+    out.write_all(&(threads as u32).to_le_bytes()).expect("write output");
+    out.write_all(&(history.len() as u32).to_le_bytes()).expect("write output");
     for (it, e, m) in &history {
-        out.extend_from_slice(&it.to_le_bytes());
-        out.extend_from_slice(&e.to_le_bytes());
-        out.extend_from_slice(&m.to_le_bytes());
+        out.write_all(&it.to_le_bytes()).expect("write output");
+        out.write_all(&e.to_le_bytes()).expect("write output");
+        out.write_all(&m.to_le_bytes()).expect("write output");
     }
-    out.extend_from_slice(&(plan.keep_regrets as u32).to_le_bytes());
-    out.extend_from_slice(&(sum.len() as u32).to_le_bytes());
+    out.write_all(&(plan.keep_regrets as u32).to_le_bytes()).expect("write output");
+    out.write_all(&(sum.len() as u32).to_le_bytes()).expect("write output");
     put_f32s(&mut out, &sum);
     drop(sum);
     if plan.keep_regrets {
-        out.extend_from_slice(&(reg.len() as u32).to_le_bytes());
+        out.write_all(&(reg.len() as u32).to_le_bytes()).expect("write output");
         put_f32s(&mut out, &reg);
     } else {
         // Regrets only where no average is kept (play there uses the current strategy).
@@ -1211,7 +1211,7 @@ fn main() {
                 }
             }
         }
-        out.extend_from_slice(&len.to_le_bytes());
+        out.write_all(&len.to_le_bytes()).expect("write output");
         for node in &tree.nodes {
             if let Node::Act(nd) = node {
                 if nd.soff.is_none() {
@@ -1220,6 +1220,5 @@ fn main() {
             }
         }
     }
-    let mut f = std::fs::File::create(&args[2]).expect("create output");
-    f.write_all(&out).expect("write output");
+    out.flush().expect("write output");
 }
