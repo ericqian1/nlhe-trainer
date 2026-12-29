@@ -26,7 +26,7 @@ The bank is the drill content. Every file is a seeded scenario plus its flop→r
 ## Specific spots
 
 - One-off: `npm run bank -- --pot 3BP --oop --stack 200 --texture monotone --profile casual --count 2 --seed 77`.
-- `"solvedLine": true` in a spec: only preflop lines read from the exact solved charts (`js/scenario.js#lineProblems`). Use it for every new spec unless the spot needs a rule-based chart (limpers other than the SB, cold 4-bets).
+- `"solvedLine": true` in a spec: only preflop lines read from the exact solved charts (`js/scenario.js#lineProblems`). Use it for every new spec unless the spot needs a rule-based chart (limpers other than the SB, an open and a caller).
 - By facet: a plan spec with `require`, e.g. `{ "pot": "SRP", "heroIP": false, "require": { "role": "caller", "suits": "monotone", "heroHand": ["flush-draw", "combo-draw"] } }`. Values are listed in `js/taxonomy.js#DIMENSIONS`.
 - A fixed flop: `"flop": ["Ah", "Kd", "2c"]` in a spec.
 - Sweeps: `"sweep": { "axes": { "pot": ["3BP", "4BP"], "heroIP": [true, false], "stackBB": [100, 200] }, "count": 2, "seed": 9000 }` expands to 16 specs with consecutive seeds. See `plans/example-sweep.json`.

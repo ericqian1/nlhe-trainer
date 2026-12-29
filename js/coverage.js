@@ -20,7 +20,7 @@ const POSTFLOP_POTS = ['SRP', '3BP', '4BP'];
 const CORE_MATCHUPS = {
   SRP: ['LPvBB', 'SBvBB', 'EPvBB', 'MPvBB', 'LPvSB', 'EPvLP', 'MPvLP', 'LPvLP'],
   '3BP': ['BBvLP', 'SBvLP', 'BBvSB', 'LPvMP', 'LPvEP', 'BBvEP', 'SBvEP', 'MPvEP'],
-  // No BB or SB 4-bets: from there it is a cold 4-bet, which has no exact solved chart.
+  // No BB or SB 4-bets: against a late 3-bet that is nearly always a cold 4-bet, too rare to plan for.
   '4BP': ['LPvBB', 'MPvLP', 'EPvLP', 'LPvSB'],
 };
 
